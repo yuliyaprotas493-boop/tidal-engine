@@ -174,7 +174,7 @@ fn atmosphere(base:vec3f,ray:vec3f,limit:f32,s:vec3f,day:f32,warm:f32,haze:vec3f
    let height=clamp((p.y-FLOOR)/1100.,0.,1.);
    let illumination=clamp(.14+height*.48+beer*(.46+.38*powder)+.26*forward*beer,0.,1.35);
    let light=mix(shade,edge,clamp(illumination,0.,1.))+day*forward*beer*(1.-rho*.65)*mix(vec3f(.28,.22,.16),vec3f(.52,.28,.11),warm);
-   let tint=mix(light,haze,smoothstep(2400.,25500.,d)*.88);
+   let tint=mix(light,haze,smoothstep(2400.,25500.,d)*.5);
    let opacity=1.-exp(-rho*ds*.0048);
    radiance+=through*opacity*tint;
    through*=1.-opacity;
@@ -287,7 +287,7 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  let warm=(1.-smoothstep(.035,.4,sun.y))*smoothstep(-.21,-.025,sun.y);
  let mu=max(dot(ray,sun),0.);
  let glow=pow(mu,7.);
- let horizon=mix(vec3f(.753,.804,.87),vec3f(.835,.73,.652),warm*(.28+.72*glow));
+ let horizon=mix(vec3f(.60,.68,.79),vec3f(.835,.73,.652),warm*(.28+.72*glow));
  let haze=mix(vec3f(.068,.105,.173),horizon,day)+vec3f(.204,.123,.048)*glow*direct+vec3f(.265,.123,.034)*glow*warm;
  let ambient=mix(vec3f(.16,.24,.435),vec3f(1.),day);
  let drift=vec2f(f.eye.w*6.,0.);
@@ -326,10 +326,10 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
   var c=alb_a.rgb*(sky_amb+sun_tint*wrap_ndl*vis*.92)+sun_tint*pow(ndl,5.)*.06*vis*alb_a.rgb+sss+bounce;
   // 统一空气透视与低空林间雾。
   let dist=length(i.rel);
-  let t_air=1.-exp(-dist*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
+  let t_air=1.-exp(-dist*mix(.000034,.000020,smoothstep(2000.,7000.,f.eye.y)));
   let t_mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(350.,4200.,dist);
   let t_scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
-  c=mix(c,t_scatter,t_air+(1.-t_air)*t_mist*.105);
+  c=mix(c,t_scatter,t_air+(1.-t_air)*t_mist*.04);
   return vec4f(c,1.);
  }
  if(i.sky>.5){
@@ -486,12 +486,12 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
   let farColor=farLand*(fill*.41+tint*light*diffuse*.73)+lift*(1.-coarse.a)+water*coarse.a;
   col=mix(col,farColor,smoothstep(10500.,14900.,range));
  }
- let air=1.-exp(-range*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
+ let air=1.-exp(-range*mix(.000034,.000020,smoothstep(2000.,7000.,f.eye.y)));
  let edge=max(abs(world.x),abs(world.y));
- let rim=max(smoothstep(22500.,34000.,range),smoothstep(39900.,45200.,edge));
+ let rim=max(smoothstep(32000.,48000.,range),smoothstep(46000.,54000.,edge));
  // 低处水汽更浓，远处林线逐渐偏冷。
  let mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(600.,5200.,range);
  let scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
- col=mix(mix(col,scatter,air+(1.-air)*mist*.105),haze,rim);
+ col=mix(mix(col,scatter,air+(1.-air)*mist*.04),haze,rim);
  return vec4f(atmosphere(col,ray,length(i.rel),sun,day,warm,haze,i.pos.xy),1.);
 }
