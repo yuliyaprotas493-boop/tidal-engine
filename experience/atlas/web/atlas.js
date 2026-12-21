@@ -33,23 +33,24 @@ for(let i=0;i<ESCORT_W.length-1;i++){const d=Math.hypot(ESCORT_W[i+1][0]-ESCORT_
 const ESCORT_LEN=ESCORT_CUM[ESCORT_CUM.length-1];
 let escort=false,escortPaused=false,escortS=0,escortYawOff=0,escortPitchOff=0,escortHScale=1,escortYawPrev=null;
 let audioOn=false; // 空间音频(集成第三片):默认关,合成示意音非真实录音
+let arrivalOpen=false,arrivalPending=false; // 抵达面板(集成第四片)
 function escortLabel(){
  el('escort').textContent=escort?'退出伴飞':'3104 伴飞';
  el('escort').setAttribute('aria-pressed',String(escort));
  el('fly').textContent=escort?(escortPaused?'继续伴飞':'暂停伴飞'):(auto?'暂停巡航':'开始巡航');
  el('fly').setAttribute('aria-pressed',String(escort?!escortPaused:auto));
  el('subtitle').hidden=!escort;
- if(escort)el('subtitle').textContent=escortS>=ESCORT_LEN?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放）· 点「继续伴飞」重飞，或点其他机位退出':('S3 黄昏伴飞 · 示意段（非真实轨迹回放）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+(audioOn?' · 合成示意音（非真实录音）':''));
+ if(escort)el('subtitle').textContent=escortS>=ESCORT_LEN?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放）· 点「继续伴飞」重飞，或点其他机位退出'+(audioOn?' · 合成示意音（非真实录音）':''):('S3 黄昏伴飞 · 示意段（非真实轨迹回放）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+(audioOn?' · 合成示意音（非真实录音）':''));
  audioSync(); // 伴飞进/退/暂停即时同步音频,不等120ms tick
 }
-function exitEscort(){if(!escort)return;escort=false;escortPaused=false;escortLabel();dirty=true}
+function exitEscort(){if(!escort)return;escort=false;escortPaused=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
 function toggleEscortPause(){
  if(escortS>=ESCORT_LEN&&escortPaused){escortS=0;escortYawOff=0;escortPitchOff=0;escortHScale=1}
  escortPaused=!escortPaused;escortLabel();dirty=true;
 }
 function enterEscort(){
  auto=false;cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false');
- escort=true;escortPaused=false;escortS=0;audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;
+ escort=true;escortPaused=false;escortS=0;arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;
  escortLabel();dirty=true;
 }
 // 空间音频（集成第三片）：WebAudio 合成风声/水声底噪+振翅脉冲，无录音素材，明标合成示意音。
@@ -71,7 +72,7 @@ function audioSync(){
  if(escort&&!escortPaused){const remain=ESCORT_LEN-escortS;speedN=remain<400?Math.max(.15,remain/400):1}
  else if(auto)speedN=.4;
  const pausedBed=escort&&escortPaused?.45:1; // 暂停:振翅停,底噪保留低音量
- const duck=routesOpen?.35:1; // 路线面板打开时压低,不关声
+ const duck=(routesOpen||arrivalOpen)?.35:1; // 路线/抵达面板打开时压低,不关声
  n.master.gain.setTargetAtTime(AUDIO_MASTER_MAX*duck,t,.15);
  n.windGain.gain.setTargetAtTime(clamp((.035+.075*hN+.05*speedN)*pausedBed,0,.16),t,.25);
  n.waterGain.gain.setTargetAtTime(clamp((.05*(1-hN)+.012)*(escort&&escortPaused?.6:1),0,.07),t,.25);
@@ -152,7 +153,7 @@ function audioOnStart(){
   all:[master,windFilter,windGain,windPan,lfoGain,waterFilter,waterGain,wingPan,wingGain]};
  audioOn=true;audioResumeFailed=false;audioNextWing=0;audioLabel();escortLabel();
  audioResume(ctx);
- master.gain.setTargetAtTime(AUDIO_MASTER_MAX*(routesOpen?.35:1),ctx.currentTime,.25); // 淡入
+ master.gain.setTargetAtTime(AUDIO_MASTER_MAX*((routesOpen||arrivalOpen)?.35:1),ctx.currentTime,.25); // 淡入
  audioSync();audioTimer=setInterval(audioTick,120);
 }
 el('sound').onclick=()=>{
@@ -190,7 +191,7 @@ function escortStep(dt){
  x=q.pos[0];z=q.pos[1];targetHeight=clamp(q.pos[2]*escortHScale,300,9000);
  let ty=q.yaw+escortYawOff;if(escortYawPrev!==null){while(ty-escortYawPrev>Math.PI)ty-=2*Math.PI;while(ty-escortYawPrev<-Math.PI)ty+=2*Math.PI}escortYawPrev=ty;yaw=ty;pitch=clamp(-.23+escortPitchOff,-1.55,.24);
  day=16.5+2.25*escortS/ESCORT_LEN;
- if(escortS>=ESCORT_LEN&&!escortPaused){escortPaused=true;escortLabel()}
+ if(escortS>=ESCORT_LEN&&!escortPaused){escortPaused=true;escortLabel();showArrival()} // 抵达:自动停住并弹面板(只此转换触发一次;关面板后停终点不重弹,重飞到终点再弹)
  dirty=true;
 }
 pose(initial);
@@ -208,14 +209,41 @@ function setRoutes(open,restoreFocus=true){
  el('routesBackdrop').hidden=!open;
  el('routes').setAttribute('aria-expanded',String(open));
  document.querySelectorAll('header,footer').forEach(n=>n.inert=open);
- audioSync(); // 面板开合即时压低/恢复,不等tick
+ const willArrive=!open&&arrivalPending; // 关路线即补弹抵达:跳过焦点/duck瞬切,直达抵达面板
+ if(!willArrive)audioSync(); // 面板开合即时压低/恢复,不等tick
  if(open){keys.clear();touch.clear();el('routesClose').focus()}
+ else if(willArrive){arrivalPending=false;showArrival()}
  else if(restoreFocus)el('routes').focus();
 }
 el('routes').onclick=()=>setRoutes(!routesOpen);
 el('routesClose').onclick=()=>setRoutes(false);
 el('routesBackdrop').onclick=e=>{if(e.target===el('routesBackdrop'))setRoutes(false)};
-el('route3104').onclick=()=>{setRoutes(false,false);enterEscort();document.activeElement?.blur()};
+el('route3104').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort();document.activeElement?.blur()}; // 先清抵达排队,防关路线面板瞬间闪弹
+// 抵达面板（集成第四片）：终点自动弹；与路线面板互斥（路线面板开着时排队，关路线面板后补弹）。
+// 科研数字出处：项目研究报告主结论（Movebank 真轨迹）——10 km 模拟站 scenario=all、五折留一布站，
+// 科研六物种八组追踪 409 只、检出 283 只（69.2%）、入圈 5,184 次、同站再访 4,321 次；
+// 虚假繁荣未确认、无跨物种稳健去重区间。3104 个体真实观测统计待接入，不以示意飞行冒充。
+function setArrival(open,restoreFocus=true){
+ if(arrivalOpen===open)return;
+ arrivalOpen=open;
+ el('arrivalBackdrop').hidden=!open;
+ document.querySelectorAll('header,footer').forEach(n=>n.inert=open);
+ audioSync(); // 面板开合即时 duck/恢复;抵达时振翅已停(终点暂停),底噪低音量保留
+ if(open){keys.clear();touch.clear();el('arrivalRefly').focus()}
+ else if(restoreFocus)el('fly').focus(); // 焦点回「继续伴飞」:空格即重飞,不落escort按钮误退伴飞
+}
+function showArrival(){
+ if(!escort||escortS<ESCORT_LEN)return;
+ if(routesOpen){arrivalPending=true;return} // 两面板不叠开
+ // 示意段小结由现有航线参数算出:全长 ESCORT_LEN;时长按 escortStep 速度剖面(75 m/s,末400m减速至15%)积分
+ const dur=(ESCORT_LEN-400)/75+(400/75)*Math.log(400/60)+60/11.25;
+ el('arrivalSummary').textContent='示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km · 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 16:30 → 18:45（黄昏→暮光）';
+ setArrival(true);
+}
+el('arrivalRefly').onclick=()=>{setArrival(false,false);toggleEscortPause();document.activeElement?.blur()}; // 复用现有重飞(终点暂停态空格同款)
+el('arrivalRoutes').onclick=()=>{setArrival(false,false);setRoutes(true)}; // 返回地球/路线总览:关抵达面板,打开路线选择面板
+el('arrivalClose').onclick=()=>setArrival(false); // 关闭:留在终点画面自由看,空格或「继续伴飞」可重飞
+el('arrivalBackdrop').onclick=e=>{if(e.target===el('arrivalBackdrop'))setArrival(false)};
 function lapse(on){if(on)exitEscort();cycle=on;el('cycle').ariaPressed=String(on);el('cycle').textContent=on?'暂停':'延时';dirty=true}
 function setHour(value){exitEscort();day=value;lapse(false)}
 el('hour').oninput=e=>setHour(+e.target.value);
@@ -224,6 +252,15 @@ el('cloud').onclick=()=>pose([5900,3100,2300,-1.18,-.16]);
 el('dusk').onclick=()=>setHour(18.75);
 el('sun').onclick=()=>setHour(12);
 onkeydown=e=>{
+ if(e.code==='Escape'&&arrivalOpen){e.preventDefault();setArrival(false);return}
+ if(e.code==='Tab'&&arrivalOpen){
+  const btns=[...el('arrivalPanel').querySelectorAll('button:not([disabled])')];
+  const i=btns.indexOf(document.activeElement);
+  e.preventDefault();
+  btns[(i+(e.shiftKey?-1:1)+btns.length)%btns.length].focus();
+  return;
+ }
+ if(arrivalOpen)return; // 面板开时空格/WASD不作用于画面(按钮自身空格/回车不受影响)
  if(e.code==='Escape'&&routesOpen){e.preventDefault();setRoutes(false);return}
  if(e.code==='Tab'&&routesOpen){
   const btns=[...el('routesPanel').querySelectorAll('button:not([disabled])')];
@@ -239,10 +276,11 @@ onkeydown=e=>{
 onkeyup=e=>keys.delete(e.code);
 onblur=()=>{keys.clear();touch.clear()};
 function altitude(f){if(escort){escortHScale=clamp(escortHScale*f,.45,2.2)}else{targetHeight=clamp(targetHeight*f,300,9000)}dirty=true}
-canvas.onwheel=e=>{e.preventDefault();altitude(Math.exp(e.deltaY*.0013))};
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touch.set(e.pointerId,e)};
+canvas.onwheel=e=>{e.preventDefault();if(routesOpen||arrivalOpen)return;altitude(Math.exp(e.deltaY*.0013))};
+canvas.onpointerdown=e=>{if(routesOpen||arrivalOpen)return;canvas.setPointerCapture(e.pointerId);touch.set(e.pointerId,e)};
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
 canvas.onpointermove=e=>{
+ if(routesOpen||arrivalOpen)return;
  const prev=touch.get(e.pointerId);if(!prev)return;
  if(touch.size===2){
   const other=[...touch.values()].find(p=>p.pointerId!==e.pointerId);
@@ -306,7 +344,7 @@ async function run(){
   dirty=true;
  };
  addEventListener('keydown',e=>{
-  if(e.code==='KeyG'&&!routesOpen&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
+  if(e.code==='KeyG'&&!routesOpen&&!arrivalOpen&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
  });
  el('quality').onclick=e=>{
   if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;

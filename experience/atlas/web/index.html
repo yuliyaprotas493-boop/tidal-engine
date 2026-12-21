@@ -23,6 +23,15 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 .routeWait{border:1px solid #ede8d644;min-height:44px;opacity:.55;cursor:not-allowed}
 .routeWait:hover{background:transparent;color:inherit}
 @media(max-width:740px){#routesPanel{padding:14px}.routeOverview{gap:10px}}
+#arrivalBackdrop{position:fixed;inset:0;z-index:6;background:#091c2466;display:flex;align-items:center;justify-content:center}
+#arrivalBackdrop[hidden]{display:none}
+#arrivalPanel{box-sizing:border-box;width:min(92vw,460px);max-height:84vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#102528ec;border:1px solid #ede8d655;border-radius:14px;padding:18px;box-shadow:0 12px 40px #0009}
+#arrivalPanel h2{font:400 21px serif;letter-spacing:.08em;margin:0}
+#arrivalPanel h3{margin:14px 0 6px;font-size:15px}
+.arrivalBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.arrivalBtns button{min-height:44px;border:1px solid #ede8d655}
+#arrivalRefly{background:#ede8d6;color:#183231;font-weight:600;border:none}
+@media(max-width:740px){#arrivalPanel{padding:14px}}
 </style>
 <canvas id="view"></canvas>
 <header><div><small>潮汐重影　 /　区域航览</small><h1>卡累利阿湖区</h1><small id="season">地表覆盖 · 2021　/　区域宽约 91 km</small></div><div id="coord"></div></header>
@@ -40,5 +49,15 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 <p>更多物种与路线正在接入中，暂不可飞，不作示意冒充。</p>
 <button class="routeWait" disabled>待接入</button></div>
 <p>点「关闭」、面板外或按 Esc 回到当前画面。面板打开时空格与 W A S D 暂不作用于画面。</p>
+</section></div>
+<div id="arrivalBackdrop" hidden><section id="arrivalPanel" role="dialog" aria-modal="true" aria-label="抵达终点与科研结论">
+<small>S3 黄昏伴飞 · 示意段终点</small><h2>抵达终点</h2>
+<p id="arrivalSummary"></p>
+<p>本段为示意段，非真实轨迹回放，私有轨迹不入公开仓；3104 白额雁是体验首例、非唯一。章节衔接：S5 月落后暗夜、S6 黎明降落（示意）尚未接入本页，待接入。</p>
+<h3>科研结论（科研六物种口径，与体验九物种分开）</h3>
+<p>10 km 模拟站（scenario=all、五折留一布站）下，八组共追踪 409 只鸟、检出 283 只（覆盖率 69.2%），触发 5,184 次入圈，其中 4,321 次为同站再访。这是模拟中的重复计数，不是真实种群高估；「虚假繁荣」未被确认，去重无跨物种稳健区间。</p>
+<p>出处：项目研究报告主结论（Movebank 真轨迹）。3104 个体真实观测统计待接入，不以本次示意飞行冒充真实观测。</p>
+<div class="arrivalBtns"><button id="arrivalRefly">再飞一次</button><button id="arrivalRoutes">返回地球 / 路线总览</button><button id="arrivalClose">关闭</button></div>
+<p>点「关闭」、面板外或按 Esc 留在终点画面自由看（空格可重飞）；面板打开时空格与 W A S D 暂不作用于画面。</p>
 </section></div>
 <script type="module" src="atlas.js"></script></html>
