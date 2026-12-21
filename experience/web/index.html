@@ -26,15 +26,17 @@ function syncBirdMotion(){
  engine?.set_replay_motion_playing?.(validated&&playing&&flightMode&&!document.hidden);
  renderMotionStatus();
 }
+const motionBadge=$('motionBadge'),motionControl=$('motionEnabled');
+let motionLabel=motionBadge.textContent;
 function renderMotionStatus(snapshot){
- const input=$('motionEnabled');
- if(!validated || typeof engine?.set_replay_motion_enabled!=='function'){
-  input.disabled=true;$('motionBadge').textContent='拍翼动作 · 示意';return;
- }
- const s=snapshot??JSON.parse(engine.replay_snapshot_json());
- input.disabled=!s.motion_ready;
- $('motionBadge').textContent=s.motion_ready?(input.checked?'拍翼动作 · 示意':'固定滑翔 · 对照')
+ const s=validated&&typeof engine?.set_replay_motion_enabled==='function'
+  ?snapshot??JSON.parse(engine.replay_snapshot_json()):null;
+ const ready=s?.motion_ready===true;
+ const label=!s?'拍翼动作 · 示意':ready
+  ?(motionControl.checked?'拍翼动作 · 示意':'固定滑翔 · 对照')
   :s.bird_mesh_loading?'正在加载飞行动作…':'动作未载入 · 固定姿态';
+ if(motionControl.disabled===ready)motionControl.disabled=!ready;
+ if(label!==motionLabel){motionBadge.textContent=label;motionLabel=label;}
 }
 $('motionEnabled').addEventListener('change',syncBirdMotion);
 function parseTrack(text){
@@ -156,6 +158,8 @@ function renderRoute(sample){
  ctx.fillStyle='#fff1c9';ctx.beginPath();ctx.arc(q[0],q[1],4.2,0,Math.PI*2);ctx.fill();
  ctx.strokeStyle='#f2d8a1';ctx.strokeRect(q[0]-4,q[1]-4,8,8);
 }
+const pointInfo=$('pointInfo');
+let pointLabel=pointInfo.textContent;
 function drawTime(){
  if(!points.length)return;
  const start=+points[0].time,end=+points.at(-1).time;utc=Math.round(Math.max(start,Math.min(end,utc||start)));
@@ -164,7 +168,8 @@ function drawTime(){
  const local=sampleAt(utc), snap=validated?JSON.parse(engine.replay_snapshot_json()):null;
  const state=snap?.utc_ms===utc?snap.state:local.state;
  const height=state==='observed'?(snap?.utc_ms===utc?snap.height_m:local.point?.height):null;
- $('pointInfo').textContent=state==='nodata'?'无记录的定位断点：不连线、不补高度。':state==='observed'?'实测定位 · '+(height==null?'高度缺失':height.toFixed(1)+' m（椭球高，非离地高度）'):'两点间球面估算 · 高度未知';
+ const label=state==='nodata'?'无记录的定位断点：不连线、不补高度。':state==='observed'?'实测定位 · '+(height==null?'高度缺失':height.toFixed(1)+' m（椭球高，非离地高度）'):'两点间球面估算 · 高度未知';
+ if(label!==pointLabel){pointInfo.textContent=label;pointLabel=label;}
  renderRoute(local);
  return snap;
 }
