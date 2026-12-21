@@ -3,22 +3,176 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 use wgpu::{util::DeviceExt, *};
 
+struct PostTargets {
+    hdr: TextureView,
+    depth: TextureView,
+    history: [TextureView; 2],
+    bloom_a: TextureView,
+    bloom_b: TextureView,
+    taa_groups: [BindGroup; 2],
+    bloom_extract_groups: [BindGroup; 2],
+    bloom_h_group: BindGroup,
+    bloom_v_group: BindGroup,
+    composite_groups: [BindGroup; 2],
+}
+
 #[wasm_bindgen]
 pub struct Atlas {
     device: Device,
     queue: Queue,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    pipeline: RenderPipeline,
-    group: BindGroup,
-    uniform: Buffer,
-    depth: TextureView,
+    scene_pipeline: RenderPipeline,
+    scene_group: BindGroup,
+    scene_uniform: Buffer,
+    post_layout: BindGroupLayout,
+    post_uniform: Buffer,
+    post_sampler: Sampler,
+    taa_pipeline: RenderPipeline,
+    bloom_extract_pipeline: RenderPipeline,
+    bloom_h_pipeline: RenderPipeline,
+    bloom_v_pipeline: RenderPipeline,
+    composite_pipeline: RenderPipeline,
+    targets: PostTargets,
     indices: Buffer,
     count: u32,
     side: u32,
     indirect: bool,
     dem: TextureView,
     land: TextureView,
+    // Temporal state for TAA reprojection
+    frame_index: u32,
+    history_idx: usize,
+    prev_vp: Mat4,
+    prev_eye: Vec3,
+    prev_origin: (i32, i32),
+    taa_reset: bool,
+}
+
+fn build_post_targets(
+    device: &Device,
+    layout: &BindGroupLayout,
+    post_uniform: &Buffer,
+    sampler: &Sampler,
+    width: u32,
+    height: u32,
+) -> PostTargets {
+    let w = width.max(1);
+    let h = height.max(1);
+    let bw = (w / 2).max(1);
+    let bh = (h / 2).max(1);
+
+    let hdr_usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+    let make_hdr = |tw, th| {
+        device
+            .create_texture(&texture(tw, th, TextureFormat::Rgba16Float, hdr_usage))
+            .create_view(&Default::default())
+    };
+    let hdr = make_hdr(w, h);
+    let history = [make_hdr(w, h), make_hdr(w, h)];
+    let bloom_a = make_hdr(bw, bh);
+    let bloom_b = make_hdr(bw, bh);
+    let depth = device
+        .create_texture(&texture(
+            w,
+            h,
+            TextureFormat::Depth32Float,
+            TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+        ))
+        .create_view(&Default::default());
+
+    let make_group = |a: &TextureView, b: &TextureView| {
+        device.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: post_uniform.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::TextureView(a),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: BindingResource::TextureView(b),
+                },
+                BindGroupEntry {
+                    binding: 3,
+                    resource: BindingResource::TextureView(&depth),
+                },
+                BindGroupEntry {
+                    binding: 4,
+                    resource: BindingResource::Sampler(sampler),
+                },
+            ],
+        })
+    };
+
+    // taa_groups[0]: reads hdr + history[1] -> writes history[0]
+    // taa_groups[1]: reads hdr + history[0] -> writes history[1]
+    let taa_groups = [
+        make_group(&hdr, &history[1]),
+        make_group(&hdr, &history[0]),
+    ];
+    let bloom_extract_groups = [
+        make_group(&history[0], &hdr),
+        make_group(&history[1], &hdr),
+    ];
+    let bloom_h_group = make_group(&bloom_a, &hdr);
+    let bloom_v_group = make_group(&bloom_b, &hdr);
+    let composite_groups = [
+        make_group(&history[0], &bloom_a),
+        make_group(&history[1], &bloom_a),
+    ];
+
+    PostTargets {
+        hdr,
+        depth,
+        history,
+        bloom_a,
+        bloom_b,
+        taa_groups,
+        bloom_extract_groups,
+        bloom_h_group,
+        bloom_v_group,
+        composite_groups,
+    }
+}
+
+fn make_post_pipeline(
+    device: &Device,
+    layout: &PipelineLayout,
+    shader: &ShaderModule,
+    entry: &str,
+    format: TextureFormat,
+) -> RenderPipeline {
+    device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(entry),
+        layout: Some(layout),
+        vertex: VertexState {
+            module: shader,
+            entry_point: Some("vs_full"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(FragmentState {
+            module: shader,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &[Some(ColorTargetState {
+                format,
+                blend: None,
+                write_mask: ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 #[wasm_bindgen]
@@ -47,7 +201,11 @@ pub async fn open_atlas(
         .map_err(|e| JsValue::from_str(&format!("create surface: {e}")))?;
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
+            power_preference: if low {
+                wgpu::PowerPreference::LowPower
+            } else {
+                wgpu::PowerPreference::HighPerformance
+            },
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
             apply_limit_buckets: true,
@@ -63,15 +221,16 @@ pub async fn open_atlas(
         .ok_or_else(|| JsValue::from_str("surface has no compatible color format"))?;
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
-            label: Some("tidal-engine-web-device"),
+            label: Some("tidal-atlas-hdr-device"),
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::downlevel_webgl2_defaults()
                 .using_resolution(adapter.limits()),
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            memory_hints: wgpu::MemoryHints::Performance,
             ..Default::default()
         })
         .await
         .map_err(|e| JsValue::from_str(&format!("request device: {e}")))?;
+
     let width = canvas.width().max(1);
     let height = canvas.height().max(1);
     let config = wgpu::SurfaceConfiguration {
@@ -96,27 +255,20 @@ pub async fn open_atlas(
         view_formats: vec![],
     };
     surface.configure(&device, &config);
-    let depth = device
-        .create_texture(&texture(
-            width,
-            height,
-            TextureFormat::Depth32Float,
-            TextureUsages::RENDER_ATTACHMENT,
-        ))
-        .create_view(&Default::default());
-    let layer = |n, format| {
+
+    let layer = |n, fmt| {
         device
             .create_texture(&texture(
                 n,
                 n,
-                format,
+                fmt,
                 TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             ))
             .create_view(&Default::default())
     };
     let dem = layer(640, TextureFormat::R16Uint);
     let land = layer(2560, TextureFormat::R8Uint);
-    // 可重复的三维随机场，仅启动时构造一次，硬件三线性插值。
+
     let mut seed = 0x728f131bu32;
     let field: Vec<u8> = (0..64 * 64 * 64)
         .map(|_| {
@@ -126,12 +278,7 @@ pub async fn open_atlas(
             (seed >> 24) as u8
         })
         .collect();
-    let mut desc = texture(
-        64,
-        64,
-        TextureFormat::R8Unorm,
-        TextureUsages::TEXTURE_BINDING,
-    );
+    let mut desc = texture(64, 64, TextureFormat::R8Unorm, TextureUsages::TEXTURE_BINDING);
     desc.dimension = TextureDimension::D3;
     desc.size.depth_or_array_layers = 64;
     let volume = device
@@ -140,12 +287,7 @@ pub async fn open_atlas(
     let horizon = device
         .create_texture_with_data(
             &queue,
-            &texture(
-                320,
-                320,
-                TextureFormat::Rgba8Unorm,
-                TextureUsages::TEXTURE_BINDING,
-            ),
+            &texture(320, 320, TextureFormat::Rgba8Unorm, TextureUsages::TEXTURE_BINDING),
             Default::default(),
             horizon_bytes,
         )
@@ -153,12 +295,7 @@ pub async fn open_atlas(
     let lighting = device
         .create_texture_with_data(
             &queue,
-            &texture(
-                640,
-                320,
-                TextureFormat::Rgba8Unorm,
-                TextureUsages::TEXTURE_BINDING,
-            ),
+            &texture(640, 320, TextureFormat::Rgba8Unorm, TextureUsages::TEXTURE_BINDING),
             Default::default(),
             light_bytes,
         )
@@ -166,16 +303,12 @@ pub async fn open_atlas(
     let bounce = device
         .create_texture_with_data(
             &queue,
-            &texture(
-                640,
-                640,
-                TextureFormat::Rgba8Unorm,
-                TextureUsages::TEXTURE_BINDING,
-            ),
+            &texture(640, 640, TextureFormat::Rgba8Unorm, TextureUsages::TEXTURE_BINDING),
             Default::default(),
             bounce_bytes,
         )
         .create_view(&Default::default());
+
     let sample = device.create_sampler(&SamplerDescriptor {
         address_mode_u: AddressMode::Repeat,
         address_mode_v: AddressMode::Repeat,
@@ -184,21 +317,36 @@ pub async fn open_atlas(
         min_filter: FilterMode::Linear,
         ..Default::default()
     });
-    let uniform = device.create_buffer(&BufferDescriptor {
-        label: None,
+    let post_sampler = device.create_sampler(&SamplerDescriptor {
+        address_mode_u: AddressMode::ClampToEdge,
+        address_mode_v: AddressMode::ClampToEdge,
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        ..Default::default()
+    });
+
+    let scene_uniform = device.create_buffer(&BufferDescriptor {
+        label: Some("scene_uniform"),
         size: 176,
         usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let shader = device.create_shader_module(ShaderModuleDescriptor {
-        label: Some("区域地形"),
+    let post_uniform = device.create_buffer(&BufferDescriptor {
+        label: Some("post_uniform"),
+        size: 176,
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+
+    let scene_shader = device.create_shader_module(ShaderModuleDescriptor {
+        label: Some("区域地形HDR"),
         source: ShaderSource::Wgsl(include_str!("land.wgsl").into()),
     });
-    let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-        label: None,
+    let scene_pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("scene_hdr"),
         layout: None,
         vertex: VertexState {
-            module: &shader,
+            module: &scene_shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
             buffers: &[],
@@ -213,11 +361,11 @@ pub async fn open_atlas(
         }),
         multisample: Default::default(),
         fragment: Some(FragmentState {
-            module: &shader,
+            module: &scene_shader,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
             targets: &[Some(ColorTargetState {
-                format,
+                format: TextureFormat::Rgba16Float,
                 blend: None,
                 write_mask: ColorWrites::ALL,
             })],
@@ -225,60 +373,151 @@ pub async fn open_atlas(
         multiview_mask: None,
         cache: None,
     });
-    let group = device.create_bind_group(&BindGroupDescriptor {
+
+    let scene_group = device.create_bind_group(&BindGroupDescriptor {
         label: None,
-        layout: &pipeline.get_bind_group_layout(0),
+        layout: &scene_pipeline.get_bind_group_layout(0),
         entries: &[
-            BindGroupEntry {
+            BindGroupEntry { binding: 0, resource: scene_uniform.as_entire_binding() },
+            BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&dem) },
+            BindGroupEntry { binding: 2, resource: BindingResource::TextureView(&land) },
+            BindGroupEntry { binding: 3, resource: BindingResource::TextureView(&volume) },
+            BindGroupEntry { binding: 4, resource: BindingResource::Sampler(&sample) },
+            BindGroupEntry { binding: 5, resource: BindingResource::TextureView(&horizon) },
+            BindGroupEntry { binding: 6, resource: BindingResource::TextureView(&lighting) },
+            BindGroupEntry { binding: 7, resource: BindingResource::TextureView(&bounce) },
+        ],
+    });
+
+    let post_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+        label: Some("post_layout"),
+        entries: &[
+            BindGroupLayoutEntry {
                 binding: 0,
-                resource: uniform.as_entire_binding(),
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
             },
-            BindGroupEntry {
+            BindGroupLayoutEntry {
                 binding: 1,
-                resource: BindingResource::TextureView(&dem),
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Texture {
+                    sample_type: TextureSampleType::Float { filterable: true },
+                    view_dimension: TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
             },
-            BindGroupEntry {
+            BindGroupLayoutEntry {
                 binding: 2,
-                resource: BindingResource::TextureView(&land),
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Texture {
+                    sample_type: TextureSampleType::Float { filterable: true },
+                    view_dimension: TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
             },
-            BindGroupEntry {
+            BindGroupLayoutEntry {
                 binding: 3,
-                resource: BindingResource::TextureView(&volume),
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Texture {
+                    sample_type: TextureSampleType::Depth,
+                    view_dimension: TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
             },
-            BindGroupEntry {
-                binding: 7,
-                resource: BindingResource::TextureView(&bounce),
-            },
-            BindGroupEntry {
-                binding: 6,
-                resource: BindingResource::TextureView(&lighting),
-            },
-            BindGroupEntry {
-                binding: 5,
-                resource: BindingResource::TextureView(&horizon),
-            },
-            BindGroupEntry {
+            BindGroupLayoutEntry {
                 binding: 4,
-                resource: BindingResource::Sampler(&sample),
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                count: None,
             },
         ],
     });
+    let post_pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+        label: Some("post_pipeline_layout"),
+        bind_group_layouts: &[Some(&post_layout)],
+        immediate_size: 0,
+    });
+    let post_shader = device.create_shader_module(ShaderModuleDescriptor {
+        label: Some("post_optics"),
+        source: ShaderSource::Wgsl(include_str!("post.wgsl").into()),
+    });
+
+    let taa_pipeline = make_post_pipeline(
+        &device,
+        &post_pipeline_layout,
+        &post_shader,
+        "fs_taa",
+        TextureFormat::Rgba16Float,
+    );
+    let bloom_extract_pipeline = make_post_pipeline(
+        &device,
+        &post_pipeline_layout,
+        &post_shader,
+        "fs_bloom_extract",
+        TextureFormat::Rgba16Float,
+    );
+    let bloom_h_pipeline = make_post_pipeline(
+        &device,
+        &post_pipeline_layout,
+        &post_shader,
+        "fs_bloom_blur_h",
+        TextureFormat::Rgba16Float,
+    );
+    let bloom_v_pipeline = make_post_pipeline(
+        &device,
+        &post_pipeline_layout,
+        &post_shader,
+        "fs_bloom_blur_v",
+        TextureFormat::Rgba16Float,
+    );
+    let composite_pipeline = make_post_pipeline(
+        &device,
+        &post_pipeline_layout,
+        &post_shader,
+        "fs_composite",
+        format,
+    );
+
+    let targets = build_post_targets(&device, &post_layout, &post_uniform, &post_sampler, width, height);
     let (indices, count, side) = mesh(&device, low);
+
     Ok(Atlas {
         device,
         queue,
         surface,
         config,
-        pipeline,
-        group,
-        uniform,
-        depth,
+        scene_pipeline,
+        scene_group,
+        scene_uniform,
+        post_layout,
+        post_uniform,
+        post_sampler,
+        taa_pipeline,
+        bloom_extract_pipeline,
+        bloom_h_pipeline,
+        bloom_v_pipeline,
+        composite_pipeline,
+        targets,
         indices,
         count,
         side,
+        indirect: true,
         dem,
         land,
-        indirect: true,
+        frame_index: 0,
+        history_idx: 0,
+        prev_vp: Mat4::IDENTITY,
+        prev_eye: Vec3::ZERO,
+        prev_origin: (0, 0),
+        taa_reset: true,
     })
 }
 
@@ -307,7 +546,6 @@ fn texture(
 
 #[wasm_bindgen]
 impl Atlas {
-    // 两层纹理共用固定的 4×4 环形槽。按全局块号取余，不搬移重叠区。
     pub fn install(&self, x: u32, z: u32, data: &[u8]) -> Result<(), JsValue> {
         if x >= 8 || z >= 8 || data.len() != 460800 {
             return Err("瓦片格式异常".into());
@@ -341,11 +579,14 @@ impl Atlas {
         }
         Ok(())
     }
+
     pub fn quality(&mut self, low: bool) {
         if low != (self.side < 200) {
             (self.indices, self.count, self.side) = mesh(&self.device, low);
+            self.taa_reset = true;
         }
     }
+
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -353,22 +594,24 @@ impl Atlas {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
-        self.depth = self
-            .device
-            .create_texture(&texture(
-                width,
-                height,
-                TextureFormat::Depth32Float,
-                TextureUsages::RENDER_ATTACHMENT,
-            ))
-            .create_view(&Default::default());
+        self.targets = build_post_targets(
+            &self.device,
+            &self.post_layout,
+            &self.post_uniform,
+            &self.post_sampler,
+            width,
+            height,
+        );
+        self.taa_reset = true;
     }
 
     pub fn bounce(&mut self, enabled: bool) {
         self.indirect = enabled;
+        self.taa_reset = true;
     }
+
     pub fn draw(
-        &self,
+        &mut self,
         x: f32,
         z: f32,
         h: f32,
@@ -383,11 +626,13 @@ impl Atlas {
             CurrentSurfaceTexture::Success(f) | CurrentSurfaceTexture::Suboptimal(f) => f,
             CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
+                self.taa_reset = true;
                 return Ok(false);
             }
             CurrentSurfaceTexture::Validation => return Err("绘制验证失败".into()),
             _ => return Ok(false),
         };
+
         let eye = Vec3::new(x, h, z);
         let ray = Vec3::new(
             yaw.sin() * pitch.cos(),
@@ -395,39 +640,96 @@ impl Atlas {
             -yaw.cos() * pitch.cos(),
         );
         let view = Mat4::look_to_rh(Vec3::ZERO, ray, Vec3::Y);
-        let vp = Mat4::perspective_rh(
+        let proj = Mat4::perspective_rh(
             0.91 + 0.16 * ((950. - eye.y) / 650.).clamp(0., 1.),
             self.config.width as f32 / self.config.height as f32,
             5.,
             65000.,
-        ) * view;
+        );
+        let vp_unjittered = proj * view;
+
+        // Halton(2,3) 8-sample sub-pixel TAA jitter on PC High mode
+        let use_taa = self.side >= 200;
+        let vp_jittered = if use_taa {
+            const HALTON: [(f32, f32); 8] = [
+                (0.0, 0.0),
+                (-0.25, 0.166667),
+                (0.25, -0.333333),
+                (-0.375, -0.166667),
+                (0.125, 0.333333),
+                (-0.125, -0.444444),
+                (0.375, -0.055556),
+                (-0.4375, 0.277778),
+            ];
+            let (jx, jy) = HALTON[(self.frame_index as usize) & 7];
+            let tx = (jx * 2.0) / self.config.width as f32;
+            let ty = (jy * 2.0) / self.config.height as f32;
+            Mat4::from_translation(Vec3::new(tx, ty, 0.0)) * vp_unjittered
+        } else {
+            vp_unjittered
+        };
+
+        let sdir = solar_direction_local(62.19979, 121.0, sun as f64);
         let mut data = [0f32; 44];
-        data[..16].copy_from_slice(&vp.to_cols_array());
-        data[16..32].copy_from_slice(&vp.inverse().to_cols_array());
+        data[..16].copy_from_slice(&vp_jittered.to_cols_array());
+        data[16..32].copy_from_slice(&vp_jittered.inverse().to_cols_array());
         data[32..35].copy_from_slice(&eye.to_array());
         data[35..40].copy_from_slice(&[
             time,
             self.side as f32,
             if self.indirect { 1. } else { 0. },
             71.29892,
-            0.,
+            sdir[0],
         ]);
         data[40] = ox as f32 * 160.;
         data[41] = oz as f32 * 160.;
-        // 真实 NOAA/Spencer 太阳星历：北卡累利阿 62.19979°N, 30.32295°E，春季迁徙窗口（5月1日 DOY=121），Z 轴朝南。
-        let sdir = solar_direction_local(62.19979, 121.0, sun as f64);
-        data[39] = sdir[0];
         data[42] = sdir[1];
         data[43] = sdir[2];
         self.queue
-            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
+            .write_buffer(&self.scene_uniform, 0, bytemuck::cast_slice(&data));
+
+        // Reset TAA if origin shifted, camera teleported (> 400m), or Low mode
+        let eye_delta = eye - self.prev_eye;
+        let reset = self.taa_reset
+            || !use_taa
+            || (ox, oz) != self.prev_origin
+            || eye_delta.length_squared() > 400.0 * 400.0;
+
+        // Smooth documentary exposure adapted to solar elevation
+        let day_t = ((sdir[1] + 0.14) / 0.34).clamp(0.0, 1.0);
+        let exposure = 1.65 - 0.55 * day_t;
+        let bloom_strength = if use_taa { 0.14 } else { 0.08 };
+        let is_srgb = if matches!(self.config.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) { 1.0 } else { 0.0 };
+
+        let mut post_data = [0f32; 44];
+        post_data[..16].copy_from_slice(&vp_unjittered.inverse().to_cols_array());
+        post_data[16..32].copy_from_slice(&self.prev_vp.to_cols_array());
+        post_data[32..36].copy_from_slice(&[
+            eye_delta.x,
+            eye_delta.y,
+            eye_delta.z,
+            if reset { 1.0 } else { 0.0 },
+        ]);
+        post_data[36..40].copy_from_slice(&[
+            self.config.width as f32,
+            self.config.height as f32,
+            1.0 / self.config.width as f32,
+            1.0 / self.config.height as f32,
+        ]);
+        post_data[40..44].copy_from_slice(&[sdir[1], exposure, bloom_strength, is_srgb]);
+        self.queue
+            .write_buffer(&self.post_uniform, 0, bytemuck::cast_slice(&post_data));
+
+        let curr_hist = self.history_idx;
         let target = frame.texture.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());
+
+        // Pass 1: HDR Scene Render (Rgba16Float + Depth32Float)
         {
             let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
-                label: None,
+                label: Some("scene_hdr_pass"),
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &target,
+                    view: &self.targets.hdr,
                     depth_slice: None,
                     resolve_target: None,
                     ops: Operations {
@@ -436,10 +738,10 @@ impl Atlas {
                     },
                 })],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: &self.depth,
+                    view: &self.targets.depth,
                     depth_ops: Some(Operations {
                         load: LoadOp::Clear(1.),
-                        store: StoreOp::Discard,
+                        store: StoreOp::Store,
                     }),
                     stencil_ops: None,
                 }),
@@ -447,11 +749,10 @@ impl Atlas {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.group, &[]);
+            pass.set_pipeline(&self.scene_pipeline);
+            pass.set_bind_group(0, &self.scene_group, &[]);
             pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
             pass.draw_indexed(0..self.count, 0, 0..1);
-            // 林地近景单次实例绘制，镜头升高后完全跳过。
             if h < 2100.0 {
                 let n = if self.side < 200 { 128 } else { 256 };
                 pass.draw(0..6, 1..1 + n * n);
@@ -462,14 +763,89 @@ impl Atlas {
                 }
             }
         }
+
+        // Helper for full-screen post passes
+        let run_full = |enc: &mut CommandEncoder,
+                        label: &str,
+                        view: &TextureView,
+                        pipeline: &RenderPipeline,
+                        group: &BindGroup| {
+            let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
+                label: Some(label),
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::DontCare(unsafe { LoadOpDontCare::enabled() }),
+                        store: StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
+        };
+
+        // Pass 2: TAA Temporal Reprojection & Resolve -> history[curr_hist]
+        run_full(
+            &mut enc,
+            "taa_pass",
+            &self.targets.history[curr_hist],
+            &self.taa_pipeline,
+            &self.targets.taa_groups[curr_hist],
+        );
+
+        // Pass 3: Half-Res Physical Bloom (Extract -> H Blur -> V Blur)
+        run_full(
+            &mut enc,
+            "bloom_extract",
+            &self.targets.bloom_a,
+            &self.bloom_extract_pipeline,
+            &self.targets.bloom_extract_groups[curr_hist],
+        );
+        run_full(
+            &mut enc,
+            "bloom_blur_h",
+            &self.targets.bloom_b,
+            &self.bloom_h_pipeline,
+            &self.targets.bloom_h_group,
+        );
+        run_full(
+            &mut enc,
+            "bloom_blur_v",
+            &self.targets.bloom_a,
+            &self.bloom_v_pipeline,
+            &self.targets.bloom_v_group,
+        );
+
+        // Pass 4: Cinema AgX Optical Composite -> Swapchain
+        run_full(
+            &mut enc,
+            "composite_agx",
+            &target,
+            &self.composite_pipeline,
+            &self.targets.composite_groups[curr_hist],
+        );
+
         self.queue.submit(Some(enc.finish()));
         self.queue.present(frame);
+
+        self.prev_vp = vp_unjittered;
+        self.prev_eye = eye;
+        self.prev_origin = (ox, oz);
+        self.history_idx = 1 - curr_hist;
+        self.frame_index = self.frame_index.wrapping_add(1);
+        self.taa_reset = false;
         Ok(true)
     }
 }
 
 fn mesh(device: &Device, low: bool) -> (Buffer, u32, u32) {
-    // 前三个索引画天空。切换画质时只重建索引，顶点由显卡按相机位置生成。
     let side: u32 = if low { 144 } else { 256 };
     let mut grid = Vec::with_capacity((side * side * 6 + 3) as usize);
     grid.extend([0, 1, 2]);

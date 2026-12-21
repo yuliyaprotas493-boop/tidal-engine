@@ -144,39 +144,43 @@ fn shadow(p:vec3f,s:vec3f)->f32{
  return exp(-1.75*d*smoothstep(.01,.145,s.y));
 }
 // 只在视线与云层相交的区间累积透射率。
-fn atmosphere(base:vec3f,ray:vec3f,limit:f32,s:vec3f,day:f32,warm:f32,haze:vec3f)->vec3f{
+// V11 体积云：Beer-Powder 银边散射 + 双瓣前向散射 + 像素抖动消色带（PC 16 步 / 节能 6 步）。
+fn atmosphere(base:vec3f,ray:vec3f,limit:f32,s:vec3f,day:f32,warm:f32,haze:vec3f,pix:vec2f)->vec3f{
  let y=select(-1.,1.,ray.y>=0.)*max(.00001,abs(ray.y));
  let t=vec2f(FLOOR-f.eye.y,ROOF-f.eye.y)/y;
  let nearT=max(0.,min(t.x,t.y));
- let farT=min(min(limit,23000.),max(t.x,t.y));
+ let farT=min(min(limit,26000.),max(t.x,t.y));
  if(nearT>=farT){return base;}
- let count=select(12,5,f.cfg.x<200.);
- // 长视线优先解析近处云团，云内限制单步跨越距离。
- let span=min(farT-nearT,mix(23000.,8500.,smoothstep(1650.,1950.,f.eye.y)*(1.-smoothstep(2650.,2950.,f.eye.y))));
+ let count=select(16,6,f.cfg.x<200.);
+ let span=min(farT-nearT,mix(26000.,9200.,smoothstep(1650.,1950.,f.eye.y)*(1.-smoothstep(2650.,2950.,f.eye.y))));
  let bias=smoothstep(1400.,8000.,span)*.87;
  let step=1./f32(count);
+ let jitter=fract(52.9829189*fract(dot(pix,vec2f(.06711056,.00583715))));
  let origin=vec3f(f.eye.xz+f.origin.xy*f.cfg.z,f.eye.y).xzy;
- let forward=pow(max(dot(ray,s),0.),8.);
- let shade=mix(vec3f(.034,.052,.097),vec3f(.335,.403,.516),day);
- let edge=mix(vec3f(.082,.122,.205),mix(vec3f(1.,.997,.966),vec3f(1.08,.849,.63),warm),day);
+ let cos_t=max(dot(ray,s),0.);
+ let forward=pow(cos_t,6.)*.65+pow(cos_t,24.)*1.15;
+ let shade=mix(vec3f(.028,.044,.086),vec3f(.28,.35,.47),day);
+ let edge=mix(vec3f(.075,.115,.195),mix(vec3f(1.22,1.20,1.15),vec3f(1.42,1.02,.70),warm),day);
  var through=1.;
  var radiance=vec3f(0.);
  for(var j=0;j<count;j++){
-  let u=f32(j)*step;
+  let u=(f32(j)+jitter)*step;
   let ds=span*step*(1.+bias*(2.*u+step-1.));
-  let d=nearT+span*mix(u,u*u,bias)+.5*ds;
+  let d=nearT+span*mix(u,u*u,bias);
   let p=origin+ray*d;
   let rho=density(p);
   if(rho>.001){
-   let occ=density(p+s*325.);
+   let occ=density(p+s*290.)+.5*density(p+s*640.);
+   let beer=exp(-occ*1.45);
+   let powder=1.-exp(-rho*2.6);
    let height=clamp((p.y-FLOOR)/1100.,0.,1.);
-   let illumination=clamp(.16+height*.61+(rho-occ)*.52-occ*.34+.23*forward,0.,1.);
-   let light=mix(shade,edge,illumination)+day*forward*(1.-rho)*vec3f(.19,.11,.045);
-   let tint=mix(light,haze,smoothstep(2000.,23800.,d)*.92);
-   let opacity=1.-exp(-rho*ds*.0046);
+   let illumination=clamp(.14+height*.48+beer*(.46+.38*powder)+.26*forward*beer,0.,1.35);
+   let light=mix(shade,edge,clamp(illumination,0.,1.))+day*forward*beer*(1.-rho*.65)*mix(vec3f(.28,.22,.16),vec3f(.52,.28,.11),warm);
+   let tint=mix(light,haze,smoothstep(2400.,25500.,d)*.88);
+   let opacity=1.-exp(-rho*ds*.0048);
    radiance+=through*opacity*tint;
    through*=1.-opacity;
-   if(through<.02){break;}
+   if(through<.015){break;}
   }
  }
  return radiance+through*base;
@@ -230,7 +234,7 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  var col=mix(night_sky,scatter*2.65+multi,day);
  // 太阳本盘与克制日晕（受太阳路径透射率调制，落日自然偏暖不刺眼）。
  let sun_vis=direct*trans_s;
- col+=sun_vis*(vec3f(1.35,1.12,.88)*smoothstep(.99995,.999996,cos_t)+vec3f(.28,.19,.11)*pow(max(cos_t,0.),96.));
+ col+=sun_vis*(vec3f(7.5,6.2,4.8)*smoothstep(.99994,.999995,cos_t)+vec3f(.42,.27,.15)*pow(max(cos_t,0.),72.));
  // 深夜示意星点。
  let grid=ray.xz/(1.+max(ray.y,0.))*176.;
  let star=hash(floor(grid));
@@ -265,14 +269,17 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
   let tone=mix(vec3f(.052,.105,.095),vec3f(.231,.291,.135),patchColor*.44+q.z*.42+.14*needles);
   let diffuse=tone*ambient*vec3f(.72,.81,.88)*(.88+.55*q.z);
   let edge=mix(vec3f(.19,.196,.094),vec3f(.31,.188,.063),warm)*lit*facing*(.44+.56*q.z);
-  let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.46*(1.-q.z);
-  var c=(diffuse+edge)*(.68+.55*branch+.23*needles)+bounce;
+  let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.48*(1.-q.z);
+  // 针叶逆光次表面透射（SSS）：逆光穿过松针边缘时透出自然黄绿暖光。
+  let sss=pow(clamp(dot(ray,sun),0.,1.),4.)*(.35+.65*needles)*(1.-.45*q.z)*lit*mix(vec3f(.24,.34,.08),vec3f(.48,.30,.07),warm);
+  let ao=.62+.38*q.z;
+  var c=((diffuse*ao+edge)*(.68+.55*branch+.23*needles)+sss+bounce);
   let dist=length(i.rel);
   let t_air=1.-exp(-dist*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
   let t_mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(350.,4200.,dist);
   let t_scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
   c=mix(c,t_scatter,t_air+(1.-t_air)*t_mist*.105);
-  return vec4f(shoulder(c),1.);
+  return vec4f(c,1.);
  }
  if(i.sky>1.5){
   let q=i.tree;
@@ -288,16 +295,17 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
   let treeLight=terrainLight(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,sun).x*shadow(vec3f(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,i.rel.y+f.eye.y).xzy,sun);
   let scatter=indirect(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z);
   let under=scatter.rgb*f.cfg.y*day*(1.-q.y)*.52;
-  let lit=under+pine*ambient*(vec3f(.55,.62,.73)+.45*direct*treeLight)*(.71+.54*grove+.16*foliage)+rimLight*direct*treeLight;
+  let bb_sss=pow(clamp(dot(ray,sun),0.,1.),4.)*(.35+.65*foliage)*direct*treeLight*mix(vec3f(.18,.26,.06),vec3f(.38,.23,.06),warm);
+  let lit=under+pine*ambient*(vec3f(.55,.62,.73)+.45*direct*treeLight)*(.71+.54*grove+.16*foliage)+rimLight*direct*treeLight+bb_sss;
   let dist=length(i.rel);
   let b_air=1.-exp(-dist*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
   let b_mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(350.,4200.,dist);
   let b_scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
-  return vec4f(shoulder(mix(lit,b_scatter,b_air+(1.-b_air)*b_mist*.105)),1.);
+  return vec4f(mix(lit,b_scatter,b_air+(1.-b_air)*b_mist*.105),1.);
  }
  if(i.sky>.5){
   let col=physical_sky(ray,sun,f.eye.y,day,direct,warm);
-  return vec4f(shoulder(atmosphere(col,ray,23000.,sun,day,warm,haze)),1.);
+  return vec4f(atmosphere(col,ray,26000.,sun,day,warm,haze,i.pos.xy),1.);
  }
  let local=i.rel.xz+f.eye.xz;
  let world=local+f.origin.xy*f.cfg.z;
@@ -373,22 +381,32 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  var water=vec3f(.082,.138,.155)*ambient;
  if(lake>0. || range>10500.){
   let rip=noise(world*vec2f(.047,.255)+drift*.04)-.5;
+  let cap=noise(world*vec2f(.29,.19)-drift*.085)-.5;
   let swell=noise(world*vec2f(.018,.053)-drift*.015)-.5;
-  let micro=1.-smoothstep(2.,32.,footprint);
-  let wave=normalize(vec3f(swell*.057*micro,1.,(rip*.061+swell*.032)*micro));
+  let micro=1.-smoothstep(1.5,38.,footprint);
+  let wave=normalize(vec3f((swell*.052+cap*.026)*micro,1.,(rip*.058+swell*.030+cap*.022)*micro));
   let refl=reflect(ray,wave);
-  let rise=max(.035,refl.y);
-  let dist=clamp((2210.-surface.y)/rise,0.,23000.);
+  let rise=max(.03,refl.y);
+  let dist=clamp((2210.-surface.y)/rise,0.,24000.);
   let skyPoint=surface+refl*dist;
   let fog=density(skyPoint);
-  let sky=mix(haze,vec3f(.31,.412,.547)*ambient,1.-exp(-rise*3.8));
-  let cloud=mix(vec3f(.71,.766,.846),vec3f(.265,.324,.411),fog)*ambient;
-  let mirror=mix(sky,cloud,smoothstep(.04,.45,fog)*smoothstep(.07,.24,rise));
-  let fresnel=.235+.674*pow(1.-clamp(-dot(ray,wave),0.,1.),3.);
-  let align=clamp(dot(refl,sun),0.,1.);
-  let sparkle=pow(align,1100.)*.87+pow(align,72.)*.157;
-  water=mix(water,mirror,fresnel)*(.75+.25*cloudLight)*(1.-shade*.5);
-  water+=sparkle*tint*light+day*rip*.029*micro;
+  // 水面直接反射物理大气天空与云底，彻底消除水天色温割裂。
+  let sky=physical_sky(normalize(vec3f(refl.x,rise,refl.z)),sun,f.eye.y,day,0.,warm);
+  let cloud=mix(vec3f(.82,.87,.94),vec3f(.24,.30,.39),fog)*ambient;
+  let mirror=mix(sky,cloud,smoothstep(.04,.45,fog)*smoothstep(.06,.24,rise));
+  let ndv=clamp(-dot(ray,wave),0.,1.);
+  let fresnel=.025+.975*pow(1.-ndv,5.);
+  // GGX 微表面太阳碎金高光（HDR 输出，交由物理 Bloom 产生真实光学波光）。
+  let half_v=normalize(sun-ray);
+  let ndh=max(dot(wave,half_v),0.);
+  let a1=.045; let a2=.16;
+  let d1=(a1*a1)/(3.14159*pow(ndh*ndh*(a1*a1-1.)+1.,2.));
+  let d2=(a2*a2)/(3.14159*pow(ndh*ndh*(a2*a2-1.)+1.,2.));
+  let glitter=(min(d1,18.)*.22+d2*.18)*direct*cloudLight*light;
+  // 北欧冰川湖深水冷青色调。
+  let deep_water=vec3f(.018,.048,.072)*ambient;
+  water=mix(deep_water,mirror,clamp(fresnel*.92+.08,0.,1.))*(.74+.26*cloudLight)*(1.-shade*.45);
+  water+=glitter*mix(vec3f(1.2,1.12,.96),vec3f(1.65,1.02,.52),warm)+day*rip*.022*micro;
  }
  // 漫反射在暗面更易辨认，水面保留镜面反射。
  let lift=bounce.rgb*day*f.cfg.y*(.69-.39*light);
@@ -400,7 +418,9 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  col*=1.+grit*.39*(1.-forest)*day;
  let bank=smoothstep(.03,.4,wet)*(1.-smoothstep(.42,.58,wet))*near;
  let shallow=smoothstep(.4,.63,wet)*(1.-smoothstep(.64,.97,wet))*near;
- col=mix(col,mix(vec3f(.122,.125,.103),vec3f(.328,.283,.185),clamp(.52+grit*.38+detail*.85+(canopy-.5)*.45,0.,1.))*fill*(.54+.46*light),bank*.78);
+ let wet_half=normalize(sun-ray);
+ let wet_spec=pow(max(dot(normal,wet_half),0.),36.)*.42*direct*light*bank*near;
+ col=mix(col,mix(vec3f(.085,.088,.072),vec3f(.245,.212,.142),clamp(.52+grit*.38+detail*.85+(canopy-.5)*.45,0.,1.))*fill*(.54+.46*light),bank*.82)+wet_spec*tint;
  col=mix(col,water+vec3f(.017,.064,.032)*shallow*day,mix(lake,smoothstep(.37,.59,wet),near));
  if(range>10500.){
   let coarse=overview(world);
@@ -415,5 +435,5 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  let mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(600.,5200.,range);
  let scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
  col=mix(mix(col,scatter,air+(1.-air)*mist*.105),haze,rim);
- return vec4f(shoulder(atmosphere(col,ray,length(i.rel),sun,day,warm,haze)),1.);
+ return vec4f(atmosphere(col,ray,length(i.rel),sun,day,warm,haze,i.pos.xy),1.);
 }

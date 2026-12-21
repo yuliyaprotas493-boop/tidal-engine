@@ -8,7 +8,7 @@ el('quality').textContent=lite?'切换精细画质':'切换节能画质';
 }
 qualityLabel();
 function size(){
- const ratio=Math.min((lite?960:1536)/innerWidth,(lite?600:960)/innerHeight,devicePixelRatio);
+ const ratio=Math.min((lite?960:2560)/innerWidth,(lite?600:1440)/innerHeight,devicePixelRatio);
  canvas.width=Math.round(innerWidth*ratio);canvas.height=Math.round(innerHeight*ratio);
 }
 size();
@@ -120,10 +120,10 @@ async function run(){
   resize=setTimeout(()=>{size();atlas.resize(canvas.width,canvas.height);dirty=true},150);
  });
  const [lat,lon]=meta.center, cos=Math.cos(lat*Math.PI/180);
- let last=0,waiting=false;
+ let last=0,waiting=false,settle=8;
  function frame(now){
   const dt=last?Math.min(.15,(now-last)/1000):0;
-  if(!dirty&&!cycle&&!auto&&!keys.size||!dirty&&dt<(lite?1/25:1/45)){requestAnimationFrame(frame);return}
+  if(!dirty&&!cycle&&!auto&&!keys.size&&settle<=0||!dirty&&settle<=0&&dt<(lite?1/25:1/60)){requestAnimationFrame(frame);return}
   last=now;
   const zooming=Math.abs(targetHeight-h)>.5;
   h=zooming?h+(targetHeight-h)*(1-Math.exp(-dt*6)):targetHeight;
@@ -154,6 +154,7 @@ async function run(){
   try{dirty=!atlas.draw(x-origin.x*grid.step,z-origin.z*grid.step,h,yaw,pitch,elapsed,day,origin.x,origin.z)}
   catch(e){status.hidden=false;status.textContent=String(e);console.error(e);return}
   if(!dirty){status.hidden=true;canvas.dataset.ready='1';canvas.dataset.frames=String(Number(canvas.dataset.frames||0)+1)}
+  if(dirty||zooming||cycle||auto||keys.size){settle=lite?0:8}else if(settle>0){settle--}
   dirty=dirty||zooming;
   canvas.dataset.zooming=String(zooming);
   requestAnimationFrame(frame);
