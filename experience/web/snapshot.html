@@ -3,7 +3,7 @@
 <div id="engineState">INITIALIZING</div>
 <script type="module">
 const m = await import('./pkg/tidal_engine.js');
-const __b64=async u=>{const t=await (await fetch(u)).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};await m.default(await __b64('./pkg/tidal_engine_bg.wasm.b64'));
+await m.default();
 await m.start_snapshot(document.getElementById('scene'));
 window.__tidal = m;
 m.set_sun_phase(0.76);

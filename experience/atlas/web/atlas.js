@@ -59,7 +59,7 @@ canvas.onpointermove=e=>{
 };
 async function run(){
  if(!navigator.gpu)throw Error('请使用支持 WebGPU 的浏览器，通过本机启动脚本打开。');
- const [meta]=await Promise.all([fetch('source.json').then(r=>r.json()),(async()=>{const t=await (await fetch('tidal_atlas_bg.wasm.b64')).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return init(a)})()]);
+ const [meta]=await Promise.all([fetch('source.json').then(r=>r.json()),init()]);
  const saved=location.hash.slice(1).split(',').map(Number);
  if([6,7].includes(saved.length)&&saved.every(Number.isFinite)&&Math.abs(saved[0])<=28500&&Math.abs(saved[1])<=28500&&Math.abs(saved[3])<1e5){
   pose(saved);altitude(1);h=targetHeight;pitch=clamp(pitch,-1.55,.24);day=clamp(saved[5],0,24);elapsed=clamp(saved[6]||0,0,1e6);
