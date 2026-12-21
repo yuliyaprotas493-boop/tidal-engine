@@ -79,18 +79,23 @@ async function loadWasm(){
 }
 async function run(){
  if(!navigator.gpu)throw Error('请使用支持 WebGPU 的浏览器，通过本机启动脚本打开。');
- const [meta,,horizonMap,lightMap,bounceMap]=await Promise.all([
+ status.hidden=false;status.textContent='正在加载物理光照、八面体林冠与北欧 PBR 地表…';
+ const [meta,,horizonMap,lightMap,bounceMap,impAlb,impNrm,gndAlb,gndNrm]=await Promise.all([
   fetch('source.json').then(r=>r.json()),
   loadWasm(),
   loadMap('horizon'),
   loadMap('light'),
   loadMap('bounce'),
+  loadMap('impostor_albedo'),
+  loadMap('impostor_normal'),
+  loadMap('ground_albedo'),
+  loadMap('ground_normal'),
  ]);
  const saved=location.hash.slice(1).split(',').map(Number);
  if([6,7].includes(saved.length)&&saved.every(Number.isFinite)&&Math.abs(saved[0])<=28500&&Math.abs(saved[1])<=28500&&Math.abs(saved[3])<1e5){
   pose(saved);altitude(1);h=targetHeight;pitch=clamp(pitch,-1.55,.24);day=clamp(saved[5],0,24);elapsed=clamp(saved[6]||0,0,1e6);
  }
- const atlas=await open_atlas(canvas,lite,horizonMap,lightMap,bounceMap);
+ const atlas=await open_atlas(canvas,lite,horizonMap,lightMap,bounceMap,impAlb,impNrm,gndAlb,gndNrm);
  const grid=new WindowGrid(atlas,meta);
  const bounce=el('bounce');
  bounce.onclick=()=>{

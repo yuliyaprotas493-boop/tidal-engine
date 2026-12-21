@@ -4,7 +4,7 @@ struct Frame {
 @group(0) @binding(0) var<uniform> f:Frame;
 @group(0) @binding(1) var dem:texture_2d<u32>;
 @group(0) @binding(2) var cover:texture_2d<u32>;
-struct V { @builtin(position) pos:vec4f,@location(0) rel:vec3f,@location(1) sky:f32,@location(2) tree:vec3f }
+struct V { @builtin(position) pos:vec4f,@location(0) rel:vec3f,@location(1) sky:f32,@location(2) tree:vec4f,@location(3) tdir:vec4f }
 fn elevation(p:vec2i)->f32{
  return f32(textureLoad(dem,(p+vec2i(1280))%vec2i(640),0).r)*0.1;
 }
@@ -18,51 +18,40 @@ fn ground(world:vec2f)->f32{
 @vertex fn vs(@builtin(vertex_index) id:u32,@builtin(instance_index) instance:u32)->V {
  var o:V;
  if(instance>0u){
+  // V12 统一八面体 Impostor 真实林冠（Layer 0=北欧云杉, Layer 1=北欧白桦）。
   let count=select(256u,128u,f.cfg.x<200.);
-  let mesh=instance>count*count;
-  let span=select(80u,40u,count==128u);
-  let width=select(count,span,mesh);
-  let idx=instance-1u-select(0u,count*count,mesh);
-  let tile=vec2f(f32(idx%width),f32(idx/width))-f32(width)/2.;
-  let step=select(10.,14.,count==128u);
+  let idx=instance-1u;
+  let tile=vec2f(f32(idx%count),f32(idx/count))-f32(count)/2.;
+  let step=select(10.5,14.5,count==128u);
   let origin=f.origin.xy*f.cfg.z;
   let cell=floor((f.eye.xz+origin)/step)+tile;
   let seed=hash(cell);
   let at=(cell+vec2f(seed,hash(cell+63.)))*step;
   let delta=(at-origin)-f.eye.xz;
-  // 每棵树独立决定切换距离，两批绘制共用同一个判定。
-  let reach=step*f32(span)*(.31+.15*hash(cell+18.));
-  let solid=length(delta)<reach*(1.-smoothstep(550.,900.,f.eye.y));
-  if(mesh!=solid){o.pos=vec4f(2,2,2,1);return o;}
-  let fade=(1.-smoothstep(.34,.48,length(delta)/(step*f32(count))))*(1.-smoothstep(950.,2100.,f.eye.y));
+  let dist_xz=length(delta);
+  let fade=(1.-smoothstep(.35,.49,dist_xz/(step*f32(count))))*(1.-smoothstep(1050.,2200.,f.eye.y));
   let biome_id=textureLoad(cover,vec2i(at*(4./f.cfg.z)+5120.)%vec2i(2560),0).r;
-  if(biome_id!=10u||fade<=.001){o.pos=vec4f(2,2,2,1);return o;}
-  if(mesh){
-   // 三层交叠五棱冠，角度和轮廓固定在地理网格。
-   let tier=f32(id/15u);
-   let apex=id%3u==2u;
-   let edge=f32(((id%15u)/3u+id%3u)%5u);
-   let angle=seed*6.283185+tier*.71+edge*1.256637;
-   let radial=vec2f(cos(angle),sin(angle));
-   let radius=step*(.59-.115*tier)*(.83+.29*hash(cell+edge));
-   let level=select(.095+.208*tier,.627+.1865*tier,apex);
-   let offset=select(radial*radius,vec2f(0.),apex);
-   let point=delta+offset;
-   let y=ground(at-origin)-f.eye.y-3.+level*(14.+seed*11.);
-   o.rel=vec3f(point.x,y,point.y);
-   o.pos=f.vp*vec4f(o.rel,1);
-   o.tree=vec3f(offset/step,level);
-   o.sky=3.;
-   return o;
-  }
-  let corner=array<vec2f,6>(vec2f(-1,0),vec2f(1,0),vec2f(1,1),vec2f(-1,0),vec2f(1,1),vec2f(-1,1));
+  if(biome_id!=10u||fade<=.002){o.pos=vec4f(2,2,2,1);return o;}
+  let corner=array<vec2f,6>(vec2f(-1,-1),vec2f(1,-1),vec2f(1,1),vec2f(-1,-1),vec2f(1,1),vec2f(-1,1));
   let q=corner[id];
-  let across=normalize(vec2f(-delta.y,delta.x)+.0001);
-  let point=delta+across*q.x*step*.72;
-  let y=ground(at-origin)-f.eye.y-3.+q.y*(14.+seed*11.)*fade;
-  o.rel=vec3f(point.x,y,point.y);
-  o.pos=f.vp*vec4f(o.rel,1);
-  o.tree=vec3f(q,seed);
+  let tree_h=(15.5+seed*11.5)*fade;
+  let base_y=ground(at-origin)-f.eye.y-1.6;
+  let center=vec3f(delta.x,base_y+.48*tree_h,delta.y);
+  let v_dir=normalize(-center);
+  var right=vec3f(1.,0.,0.);
+  var up=vec3f(0.,0.,-1.);
+  if(v_dir.y<.999){
+   right=normalize(cross(vec3f(0.,1.,0.),v_dir));
+   up=normalize(cross(v_dir,right));
+  }
+  let rad=tree_h*.56;
+  o.rel=center+(right*q.x+up*q.y)*rad;
+  o.pos=f.vp*vec4f(o.rel,1.);
+  let yaw_t=seed*6.2831853;
+  // 白桦在林缘/空地占比略高，模拟真实北卡累利阿混交林分布。
+  let species=select(0.,1.,hash(cell+91.7)>.76);
+  o.tree=vec4f(q.x*.5+.5,.5-q.y*.5,yaw_t,species);
+  o.tdir=vec4f(v_dir,dist_xz);
   o.sky=2.;
   return o;
  }
@@ -70,7 +59,9 @@ fn ground(world:vec2f)->f32{
   let q=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
   o.pos=vec4f(q[id],1,1);
   o.rel=(f.inv*vec4f(q[id],0,1)).xyz;
-  o.sky=1;
+  o.tree=vec4f(0.);
+  o.tdir=vec4f(0.);
+  o.sky=1.;
   return o;
  }
  // 相机周边密集，向远处逐渐放宽网格间距。
@@ -87,7 +78,9 @@ fn ground(world:vec2f)->f32{
  }
  o.rel=vec3f(xz.x,h-f.eye.y,xz.y);
  o.pos=f.vp*vec4f(o.rel,1);
- o.sky=0;
+ o.tree=vec4f(0.);
+ o.tdir=vec4f(0.);
+ o.sky=0.;
  return o;
 }
 fn hash(x:vec2f)->f32{
@@ -106,6 +99,11 @@ fn noise(x:vec2f)->f32{
 @group(0) @binding(6) var lighting:texture_2d<f32>;
 // 八向遮挡斜率插值。返回直射光可见度和天空遮挡比例。
 @group(0) @binding(7) var bounced:texture_2d<f32>;
+@group(0) @binding(8) var impostor_albedo:texture_2d_array<f32>;
+@group(0) @binding(9) var impostor_normal:texture_2d_array<f32>;
+@group(0) @binding(10) var ground_albedo:texture_2d_array<f32>;
+@group(0) @binding(11) var ground_normal:texture_2d_array<f32>;
+@group(0) @binding(12) var clamp_samp:sampler;
 fn indirect(world:vec2f)->vec4f{
  let uv=clamp(world/(1280.*f.cfg.z)+.5,vec2f(.5/640.),vec2f(319.75/320.));
  return textureSampleLevel(bounced,tri,uv,0.)*.25;
@@ -204,6 +202,45 @@ fn shoulder(rgb:vec3f)->vec3f{
  let extra=max(0.,peak-.74);
  return rgb*((min(peak,.74)+extra/(1.+extra*3.85))/max(.0001,peak));
 }
+// V12 半球八面体编码（与 bake_impostor.py 完全一致）。
+fn hemi_oct_encode(d:vec3f)->vec2f{
+ let dd=vec3f(d.x,max(d.y,0.),d.z);
+ let l1=abs(dd.x)+abs(dd.y)+abs(dd.z);
+ let oct=dd.xz/max(l1,1e-6);
+ return clamp(vec2f(.5*(oct.x+oct.y)+.5,.5*(oct.x-oct.y)+.5),vec2f(0.),vec2f(1.));
+}
+
+fn sample_impostor_cell(cell_ij:vec2f,local_uv:vec2f,layer:i32)->mat2x4<f32>{
+ let uv=(cell_ij+clamp(local_uv,vec2f(.01),vec2f(.99)))/8.;
+ let a=textureSampleLevel(impostor_albedo,clamp_samp,uv,layer,0.);
+ let n=textureSampleLevel(impostor_normal,clamp_samp,uv,layer,0.);
+ return mat2x4<f32>(a,n);
+}
+
+fn sample_octahedral_impostor(v_local:vec3f,local_uv:vec2f,layer:i32,near_blend:bool)->mat2x4<f32>{
+ let oct_uv=hemi_oct_encode(v_local)*7.;
+ let f0=floor(oct_uv);
+ let fr=oct_uv-f0;
+ if(!near_blend){
+  let c=clamp(round(oct_uv),vec2f(0.),vec2f(7.));
+  return sample_impostor_cell(c,local_uv,layer);
+ }
+ // Ryan Brucks 三视角重心插值：近中景绕树旋转或俯冲零跳变。
+ let upper=fr.x>=fr.y;
+ let c0=clamp(f0,vec2f(0.),vec2f(7.));
+ let c1=clamp(f0+vec2f(1.,1.),vec2f(0.),vec2f(7.));
+ let c2=clamp(f0+select(vec2f(0.,1.),vec2f(1.,0.),upper),vec2f(0.),vec2f(7.));
+ let w1=select(fr.x,fr.y,upper);
+ let w2=abs(fr.x-fr.y);
+ let w0=max(0.,1.-w1-w2);
+ let s0=sample_impostor_cell(c0,local_uv,layer);
+ let s1=sample_impostor_cell(c1,local_uv,layer);
+ let s2=sample_impostor_cell(c2,local_uv,layer);
+ let alb=s0[0]*w0+s1[0]*w1+s2[0]*w2;
+ let nrm=s0[1]*w0+s1[1]*w1+s2[1]*w2;
+ return mat2x4<f32>(alb,nrm);
+}
+
 // 物理瑞利 + 米氏 + 臭氧大气散射近似（高度相关光学厚度 + 多重散射柔和底光）。
 fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  let h_km=clamp(eye_y*.001,0.,12.);
@@ -256,52 +293,44 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  let drift=vec2f(f.eye.w*6.,0.);
  let normal=normalize(cross(dpdy(i.rel),dpdx(i.rel)));
  let footprint=max(length(dpdx(i.rel)),length(dpdy(i.rel)));
- if(i.sky>2.5){
-  let q=i.tree;
+ if(i.sky>1.5){
+  let local_uv=i.tree.xy;
+  let yaw_t=i.tree.z;
+  let layer=i32(i.tree.w+.5);
+  let v_world=normalize(i.tdir.xyz);
+  let dist_xz=i.tdir.w;
+  // 将视线旋入每棵树自身的随机偏航空间，采样八面体图集。
+  let cy=cos(yaw_t);
+  let sy=sin(yaw_t);
+  let v_local=vec3f(cy*v_world.x+sy*v_world.z,v_world.y,-sy*v_world.x+cy*v_world.z);
+  let near_blend=(dist_xz<440.)&&(f.cfg.x>=200.);
+  let samp=sample_octahedral_impostor(v_local,local_uv,layer,near_blend);
+  let alb_a=samp[0];
+  if(alb_a.a<.42){discard;}
+  let nrm_t=samp[1];
+  let n_loc=normalize(nrm_t.xyz*2.-1.);
+  // 将烘焙法线旋回世界空间做真实太阳方向 PBR 光照。
+  let n_world=normalize(vec3f(cy*n_loc.x-sy*n_loc.z,n_loc.y,sy*n_loc.x+cy*n_loc.z));
+  let transl=nrm_t.a;
   let pos=i.rel+f.eye.xyz+vec3f(f.origin.x,0.,f.origin.y)*f.cfg.z;
-  let radial=normalize(vec3f(q.x,.255,q.y));
-  let branch=noise(pos.xz*.86+pos.y*.36);
-  let needles=noise(pos.xz*.49-pos.y*.67);
-  if(length(q.xy)>.245+.26*needles+.084*branch){discard;}
-  let patchColor=noise(pos.xz*.011);
-  let facing=clamp(.34+dot(radial,sun)*.66,0.,1.);
-  let lit=shadow(pos,sun)*terrainLight(pos.xz,sun).x*direct;
-  let tone=mix(vec3f(.052,.105,.095),vec3f(.231,.291,.135),patchColor*.44+q.z*.42+.14*needles);
-  let diffuse=tone*ambient*vec3f(.72,.81,.88)*(.88+.55*q.z);
-  let edge=mix(vec3f(.19,.196,.094),vec3f(.31,.188,.063),warm)*lit*facing*(.44+.56*q.z);
-  let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.48*(1.-q.z);
-  // 针叶逆光次表面透射（SSS）：逆光穿过松针边缘时透出自然黄绿暖光。
-  let sss=pow(clamp(dot(ray,sun),0.,1.),4.)*(.35+.65*needles)*(1.-.45*q.z)*lit*mix(vec3f(.24,.34,.08),vec3f(.48,.30,.07),warm);
-  let ao=.62+.38*q.z;
-  var c=((diffuse*ao+edge)*(.68+.55*branch+.23*needles)+sss+bounce);
+  let tlight=terrainLight(pos.xz,sun);
+  let vis=shadow(pos,sun)*tlight.x*direct;
+  let ndl=max(dot(n_world,sun),0.);
+  let wrap_ndl=clamp((dot(n_world,sun)+.28)/1.28,0.,1.);
+  let sky_hemi=.55+.45*n_world.y;
+  let sky_amb=ambient*mix(vec3f(.32,.40,.54),vec3f(.86,.92,1.),sky_hemi)*(1.-tlight.y*.55);
+  let sun_tint=mix(vec3f(1.38,1.32,1.20),vec3f(1.75,1.02,.48),warm);
+  // 针叶/白桦叶逆光次表面透射（由烘焙透光通道调制）。
+  let sss=pow(clamp(dot(ray,sun),0.,1.),4.)*transl*vis*mix(vec3f(.28,.40,.10),vec3f(.56,.34,.08),warm);
+  let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.52*(1.-max(n_world.y,0.)*.5);
+  var c=alb_a.rgb*(sky_amb+sun_tint*wrap_ndl*vis*.92)+sun_tint*pow(ndl,5.)*.06*vis*alb_a.rgb+sss+bounce;
+  // 统一空气透视与低空林间雾。
   let dist=length(i.rel);
   let t_air=1.-exp(-dist*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
   let t_mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(350.,4200.,dist);
   let t_scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
   c=mix(c,t_scatter,t_air+(1.-t_air)*t_mist*.105);
   return vec4f(c,1.);
- }
- if(i.sky>1.5){
-  let q=i.tree;
-  let foliage=noise(vec2f(q.x*6.+q.z*132.,q.y*13.));
-  let width=(.84+.16*fract(q.y*5.+q.z))*pow(max(0.,1.-q.y),.52)*(.54+.49*foliage);
-  if(abs(q.x)>width){discard;}
-  let sunward=.5+.5*dot(normalize(ray.xz),normalize(sun.xz));
-  let grove=noise((i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z)*.006);
-  let pine=mix(vec3f(.055,.105,.101),vec3f(.24,.31,.189),q.y*(.39+foliage*.57)+q.z*.15);
-  let side=dot(normalize(vec2f(-ray.z,ray.x)),sun.xz);
-  let crown=smoothstep(.15,.9,q.y+.42*q.x*side+.26*(foliage-.5));
-  let rimLight=mix(vec3f(.102,.109,.054),vec3f(.237,.157,.06),warm)*crown*(.52+.48*sunward);
-  let treeLight=terrainLight(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,sun).x*shadow(vec3f(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,i.rel.y+f.eye.y).xzy,sun);
-  let scatter=indirect(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z);
-  let under=scatter.rgb*f.cfg.y*day*(1.-q.y)*.52;
-  let bb_sss=pow(clamp(dot(ray,sun),0.,1.),4.)*(.35+.65*foliage)*direct*treeLight*mix(vec3f(.18,.26,.06),vec3f(.38,.23,.06),warm);
-  let lit=under+pine*ambient*(vec3f(.55,.62,.73)+.45*direct*treeLight)*(.71+.54*grove+.16*foliage)+rimLight*direct*treeLight+bb_sss;
-  let dist=length(i.rel);
-  let b_air=1.-exp(-dist*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
-  let b_mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(350.,4200.,dist);
-  let b_scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
-  return vec4f(mix(lit,b_scatter,b_air+(1.-b_air)*b_mist*.105),1.);
  }
  if(i.sky>.5){
   let col=physical_sky(ray,sun,f.eye.y,day,direct,warm);
@@ -412,15 +441,44 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  let lift=bounce.rgb*day*f.cfg.y*(.69-.39*light);
  col+=lift;
  // 只在分类交界处模拟湿岸和浅水，远处恢复覆盖率。
- let near=1.-smoothstep(6.,34.,footprint);
+ let near=1.-smoothstep(4.,32.,footprint);
  let wet=lake+detail*.16;
- let grit=(noise(world*.57)-.5)*near;
- col*=1.+grit*.39*(1.-forest)*day;
  let bank=smoothstep(.03,.4,wet)*(1.-smoothstep(.42,.58,wet))*near;
  let shallow=smoothstep(.4,.63,wet)*(1.-smoothstep(.64,.97,wet))*near;
- let wet_half=normalize(sun-ray);
- let wet_spec=pow(max(dot(normal,wet_half),0.),36.)*.42*direct*light*bank*near;
- col=mix(col,mix(vec3f(.085,.088,.072),vec3f(.245,.212,.142),clamp(.52+grit*.38+detail*.85+(canopy-.5)*.45,0.,1.))*fill*(.54+.46*light),bank*.82)+wet_spec*tint;
+ // V12 四层无缝北欧 PBR 地表纹理融合（0=林地苔藓针叶, 1=湿岸砾石, 2=草甸, 3=冰川花岗岩）。
+ if(near>.005){
+  let puv=world*.062;
+  let a0=textureSampleLevel(ground_albedo,tri,puv,0,0.);
+  let n0=textureSampleLevel(ground_normal,tri,puv,0,0.);
+  let a1=textureSampleLevel(ground_albedo,tri,puv*1.35,1,0.);
+  let n1=textureSampleLevel(ground_normal,tri,puv*1.35,1,0.);
+  let a2=textureSampleLevel(ground_albedo,tri,puv,2,0.);
+  let n2=textureSampleLevel(ground_normal,tri,puv,2,0.);
+  let a3=textureSampleLevel(ground_albedo,tri,puv*.72,3,0.);
+  let n3=textureSampleLevel(ground_normal,tri,puv*.72,3,0.);
+  let rock_w=smoothstep(.12,.38,1.-normal.y);
+  let w_shore=bank*.92;
+  let w_rock=rock_w*(1.-w_shore);
+  let w_for=forest*(1.-w_shore)*(1.-w_rock);
+  let w_mead=max(0.,1.-w_shore-w_rock-w_for);
+  // 高度差权重（Height-based splatting）让砾石/岩块自然压过苔藓草甸。
+  let h0=n0.a*w_for; let h1=n1.a*w_shore*1.25; let h2=n2.a*w_mead; let h3=n3.a*w_rock*1.3;
+  let hmax=max(max(h0,h1),max(h2,h3))-.18;
+  let b0=max(0.,h0-hmax); let b1=max(0.,h1-hmax); let b2=max(0.,h2-hmax); let b3=max(0.,h3-hmax);
+  let bsum=max(b0+b1+b2+b3,1e-4);
+  let pbr_alb=(a0.rgb*b0+a1.rgb*b1+a2.rgb*b2+a3.rgb*b3)/bsum;
+  let pbr_rough=(a0.a*b0+a1.a*b1+a2.a*b2+a3.a*b3)/bsum;
+  let t_n=((n0.xyz*b0+n1.xyz*b1+n2.xyz*b2+n3.xyz*b3)/bsum)*2.-1.;
+  let detail_n=normalize(vec3f(normal.x+t_n.x*.55*near,normal.y,normal.z+t_n.y*.55*near));
+  let pbr_ndl=max(dot(detail_n,sun),0.);
+  let pbr_half=normalize(sun-ray);
+  let pbr_ndh=max(dot(detail_n,pbr_half),0.);
+  let r2=max(pbr_rough*pbr_rough,.02);
+  let ggx_d=(r2*r2)/(3.14159*pow(pbr_ndh*pbr_ndh*(r2*r2-1.)+1.,2.));
+  let pbr_spec=min(ggx_d,12.)*.14*(1.-pbr_rough*.7)*direct*light;
+  let pbr_lit=pbr_alb*(fill*.56+tint*light*pbr_ndl*.95)+pbr_spec*tint+lift;
+  col=mix(col,pbr_lit,near*.88*(1.-lake));
+ }
  col=mix(col,water+vec3f(.017,.064,.032)*shallow*day,mix(lake,smoothstep(.37,.59,wet),near));
  if(range>10500.){
   let coarse=overview(world);

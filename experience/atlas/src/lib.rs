@@ -182,6 +182,10 @@ pub async fn open_atlas(
     horizon_bytes: &[u8],
     light_bytes: &[u8],
     bounce_bytes: &[u8],
+    impostor_albedo_bytes: &[u8],
+    impostor_normal_bytes: &[u8],
+    ground_albedo_bytes: &[u8],
+    ground_normal_bytes: &[u8],
 ) -> Result<Atlas, JsValue> {
     if horizon_bytes.len() != 320 * 320 * 4 {
         return Err("远景高程图长度异常".into());
@@ -191,6 +195,12 @@ pub async fn open_atlas(
     }
     if bounce_bytes.len() != 640 * 640 * 4 {
         return Err("漫反射反弹光图长度异常".into());
+    }
+    if impostor_albedo_bytes.len() != 2 * 1024 * 1024 * 4 || impostor_normal_bytes.len() != 2 * 1024 * 1024 * 4 {
+        return Err("八面体林冠图集长度异常".into());
+    }
+    if ground_albedo_bytes.len() != 4 * 512 * 512 * 4 || ground_normal_bytes.len() != 4 * 512 * 512 * 4 {
+        return Err("北欧PBR地表图集长度异常".into());
     }
     console_error_panic_hook::set_once();
     let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -308,6 +318,20 @@ pub async fn open_atlas(
             bounce_bytes,
         )
         .create_view(&Default::default());
+    let make_array = |w: u32, h: u32, layers: u32, fmt: TextureFormat, bytes: &[u8]| {
+        let mut d = texture(w, h, fmt, TextureUsages::TEXTURE_BINDING);
+        d.size.depth_or_array_layers = layers;
+        device
+            .create_texture_with_data(&queue, &d, Default::default(), bytes)
+            .create_view(&TextureViewDescriptor {
+                dimension: Some(TextureViewDimension::D2Array),
+                ..Default::default()
+            })
+    };
+    let impostor_albedo = make_array(1024, 1024, 2, TextureFormat::Rgba8UnormSrgb, impostor_albedo_bytes);
+    let impostor_normal = make_array(1024, 1024, 2, TextureFormat::Rgba8Unorm, impostor_normal_bytes);
+    let ground_albedo = make_array(512, 512, 4, TextureFormat::Rgba8UnormSrgb, ground_albedo_bytes);
+    let ground_normal = make_array(512, 512, 4, TextureFormat::Rgba8Unorm, ground_normal_bytes);
 
     let sample = device.create_sampler(&SamplerDescriptor {
         address_mode_u: AddressMode::Repeat,
@@ -386,6 +410,11 @@ pub async fn open_atlas(
             BindGroupEntry { binding: 5, resource: BindingResource::TextureView(&horizon) },
             BindGroupEntry { binding: 6, resource: BindingResource::TextureView(&lighting) },
             BindGroupEntry { binding: 7, resource: BindingResource::TextureView(&bounce) },
+            BindGroupEntry { binding: 8, resource: BindingResource::TextureView(&impostor_albedo) },
+            BindGroupEntry { binding: 9, resource: BindingResource::TextureView(&impostor_normal) },
+            BindGroupEntry { binding: 10, resource: BindingResource::TextureView(&ground_albedo) },
+            BindGroupEntry { binding: 11, resource: BindingResource::TextureView(&ground_normal) },
+            BindGroupEntry { binding: 12, resource: BindingResource::Sampler(&post_sampler) },
         ],
     });
 
@@ -753,14 +782,9 @@ impl Atlas {
             pass.set_bind_group(0, &self.scene_group, &[]);
             pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
             pass.draw_indexed(0..self.count, 0, 0..1);
-            if h < 2100.0 {
+            if h < 2200.0 {
                 let n = if self.side < 200 { 128 } else { 256 };
                 pass.draw(0..6, 1..1 + n * n);
-                if h < 900.0 {
-                    let m = if self.side < 200 { 40 } else { 80 };
-                    let start = 1 + n * n;
-                    pass.draw(0..45, start..start + m * m);
-                }
             }
         }
 
