@@ -77,6 +77,25 @@ fn noise(x:vec2f)->f32{
 @group(0) @binding(4) var tri:sampler;
 @group(0) @binding(5) var distant:texture_2d<f32>;
 // 半像素收边，防止共用的循环采样器读到对岸。
+@group(0) @binding(6) var lighting:texture_2d<f32>;
+// 八向遮挡斜率插值。返回直射光可见度和天空遮挡比例。
+@group(0) @binding(7) var bounced:texture_2d<f32>;
+fn indirect(world:vec2f)->vec4f{
+ let uv=clamp(world/(1280.*f.cfg.z)+.5,vec2f(.5/640.),vec2f(319.75/320.));
+ return textureSampleLevel(bounced,tri,uv,0.)*.25;
+}
+fn terrainLight(world:vec2f,s:vec3f)->vec2f{
+ let uv=clamp(world/(1280.*f.cfg.z)+.5,vec2f(.5/320.),vec2f(319.5/320.))*vec2f(.5,1.);
+ let a=textureSampleLevel(lighting,tri,uv,0.)*(255./96.);
+ let b=textureSampleLevel(lighting,tri,uv+vec2f(.5,0.),0.)*(255./96.);
+ let dir=fract(atan2(s.z,s.x)*.159154943)*8.;
+ let slopes=array<f32,9>(a.x,a.y,a.z,a.w,b.x,b.y,b.z,b.w,a.x);
+ let k=min(u32(dir),7u);
+ let slope=mix(slopes[k],slopes[k+1u],fract(dir));
+ let clearance=s.y-slope*length(s.xz);
+ let sky=dot(a*inverseSqrt(1.+a*a)+b*inverseSqrt(1.+b*b),vec4f(.125));
+ return vec2f(smoothstep(-.012,.012,clearance),sky);
+}
 fn overview(world:vec2f)->vec4f{
  let uv=clamp(world/(1280.*f.cfg.z)+.5,vec2f(.5/320.),vec2f(319.5/320.));
  return textureSampleLevel(distant,tri,uv,0.);
@@ -180,8 +199,10 @@ fn shoulder(rgb:vec3f)->vec3f{
   let side=dot(normalize(vec2f(-ray.z,ray.x)),sun.xz);
   let crown=smoothstep(.15,.9,q.y+.42*q.x*side+.26*(foliage-.5));
   let rimLight=mix(vec3f(.102,.109,.054),vec3f(.237,.157,.06),warm)*crown*(.52+.48*sunward);
-  let treeLight=shadow(vec3f(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,i.rel.y+f.eye.y).xzy,sun);
-  let lit=pine*ambient*(vec3f(.55,.62,.73)+.45*direct*treeLight)*(.71+.54*grove+.16*foliage)+rimLight*direct*treeLight;
+  let treeLight=terrainLight(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,sun).x*shadow(vec3f(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,i.rel.y+f.eye.y).xzy,sun);
+  let scatter=indirect(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z);
+  let under=scatter.rgb*f.cfg.y*day*(1.-q.y)*.52;
+  let lit=under+pine*ambient*(vec3f(.55,.62,.73)+.45*direct*treeLight)*(.71+.54*grove+.16*foliage)+rimLight*direct*treeLight;
   return vec4f(mix(lit,haze,.08*length(i.rel.xz)/1200.),1.);
  }
  if(i.sky>.5){
@@ -214,7 +235,11 @@ fn shoulder(rgb:vec3f)->vec3f{
  let n=normal*sign(normal.y);
  // 沿太阳方向估计林缘遮光。林高取示意值 18 米。
  let surface=vec3f(world.x,i.rel.y+f.eye.y,world.y);
- let cloudLight=shadow(surface,sun);
+ let exposure=terrainLight(world,sun);
+ let cloudLight=shadow(surface,sun)*exposure.x;
+ // 邻坡遮蔽偏冷的天空光，同时给暗面少量地表色补光。
+ let bounce=indirect(world);
+ let fill=ambient*(1.-max(exposure.y,bounce.a));
  var shade=0.;
  if(range<6400. && sun.y>.0){
   let path=sun.xz*(18./max(.115,sun.y));
@@ -236,7 +261,7 @@ fn shoulder(rgb:vec3f)->vec3f{
  let stand=noise(world*.0019)*.63+noise(world*.007)*.37;
  let relief=canopy-noise((world+sun.xz*13.)*.024);
  let mottling=(canopy-.5)*.34+detail*.36+(noise(world*.003)-.5)*.35;
- var col=land.rgb*(vec3f(.45,.505,.61)*ambient+tint*light*diffuse*.709)*(1.+mottling);
+ var col=land.rgb*(vec3f(.45,.505,.61)*fill+tint*light*diffuse*.709)*(1.+mottling);
  col+=forest*(vec3f(.114,.127,.042)*(stand-.46)*ambient+vec3f(.106,.131,.079)*relief*light*(1.-smoothstep(10.,48.,footprint)));
  col+=forest*vec3f(.12,.105,.047)*max(0.,detail+canopy-.43)*light;
  let treegrain=noise(world*.115)*.7+noise(world*.174)*.3;
@@ -262,17 +287,20 @@ fn shoulder(rgb:vec3f)->vec3f{
   water=mix(water,mirror,fresnel)*(.75+.25*cloudLight)*(1.-shade*.5);
   water+=sparkle*tint*light+day*rip*.029*micro;
  }
+ // 漫反射在暗面更易辨认，水面保留镜面反射。
+ let lift=bounce.rgb*day*f.cfg.y*(.69-.39*light);
+ col+=lift;
  // 只在分类交界处模拟湿岸和浅水，远处恢复覆盖率。
  let near=1.-smoothstep(6.,34.,footprint);
  let wet=lake+detail*.16;
  let bank=smoothstep(.03,.4,wet)*(1.-smoothstep(.42,.58,wet))*near;
  let shallow=smoothstep(.4,.63,wet)*(1.-smoothstep(.64,.97,wet))*near;
- col=mix(col,vec3f(.205,.18,.114)*ambient*(.54+.46*light),bank*.78);
+ col=mix(col,vec3f(.205,.18,.114)*fill*(.54+.46*light),bank*.78);
  col=mix(col,water+vec3f(.017,.064,.032)*shallow*day,mix(lake,smoothstep(.37,.59,wet),near));
  if(range>10500.){
   let coarse=overview(world);
   let farLand=vec3f(.395,.408,.27)*(1.-coarse.b-coarse.a)+vec3f(.105,.185,.158)*coarse.b;
-  let farColor=farLand*(ambient*.41+tint*light*diffuse*.73)+water*coarse.a;
+  let farColor=farLand*(fill*.41+tint*light*diffuse*.73)+lift*(1.-coarse.a)+water*coarse.a;
   col=mix(col,farColor,smoothstep(10500.,14900.,range));
  }
  let air=1.-exp(-range*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));

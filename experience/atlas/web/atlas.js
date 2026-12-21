@@ -66,6 +66,16 @@ async function run(){
  }
  const atlas=await open_atlas(canvas,lite);
  const grid=new WindowGrid(atlas,meta);
+ const bounce=el('bounce');
+ bounce.onclick=()=>{
+  const on=bounce.getAttribute('aria-pressed')!=='true';
+  atlas.bounce(on);
+  bounce.setAttribute('aria-pressed',String(on));
+  dirty=true;
+ };
+ addEventListener('keydown',e=>{
+  if(e.code==='KeyG'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
+ });
  el('quality').onclick=e=>{
   if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
   e.preventDefault();

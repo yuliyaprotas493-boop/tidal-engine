@@ -16,6 +16,7 @@ pub struct Atlas {
     indices: Buffer,
     count: u32,
     side: u32,
+    indirect: bool,
     dem: TextureView,
     land: TextureView,
 }
@@ -131,7 +132,33 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
                 TextureUsages::TEXTURE_BINDING,
             ),
             Default::default(),
-            &horizon_bytes(),
+            &bin_bytes(include_str!("horizon.bin.b64")),
+        )
+        .create_view(&Default::default());
+    let lighting = device
+        .create_texture_with_data(
+            &queue,
+            &texture(
+                640,
+                320,
+                TextureFormat::Rgba8Unorm,
+                TextureUsages::TEXTURE_BINDING,
+            ),
+            Default::default(),
+            &bin_bytes(include_str!("light.bin.b64")),
+        )
+        .create_view(&Default::default());
+    let bounce = device
+        .create_texture_with_data(
+            &queue,
+            &texture(
+                640,
+                640,
+                TextureFormat::Rgba8Unorm,
+                TextureUsages::TEXTURE_BINDING,
+            ),
+            Default::default(),
+            &bin_bytes(include_str!("bounce.bin.b64")),
         )
         .create_view(&Default::default());
     let sample = device.create_sampler(&SamplerDescriptor {
@@ -204,6 +231,14 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
                 resource: BindingResource::TextureView(&volume),
             },
             BindGroupEntry {
+                binding: 7,
+                resource: BindingResource::TextureView(&bounce),
+            },
+            BindGroupEntry {
+                binding: 6,
+                resource: BindingResource::TextureView(&lighting),
+            },
+            BindGroupEntry {
                 binding: 5,
                 resource: BindingResource::TextureView(&horizon),
             },
@@ -228,6 +263,7 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
         side,
         dem,
         land,
+        indirect: true,
     })
 }
 
@@ -313,6 +349,9 @@ impl Atlas {
             .create_view(&Default::default());
     }
 
+    pub fn bounce(&mut self, enabled: bool) {
+        self.indirect = enabled;
+    }
     pub fn draw(
         &self,
         x: f32,
@@ -351,7 +390,13 @@ impl Atlas {
         data[..16].copy_from_slice(&vp.to_cols_array());
         data[16..32].copy_from_slice(&vp.inverse().to_cols_array());
         data[32..35].copy_from_slice(&eye.to_array());
-        data[35..40].copy_from_slice(&[time, self.side as f32, sun, 71.29892, 0.]);
+        data[35..40].copy_from_slice(&[
+            time,
+            self.side as f32,
+            if self.indirect { 1. } else { 0. },
+            71.29892,
+            0.,
+        ]);
         data[40] = ox as f32 * 160.;
         data[41] = oz as f32 * 160.;
         // 太阳时按小时输入；北纬 62.2 度，示意赤纬 +10 度，Z 轴朝南。
@@ -426,9 +471,9 @@ fn mesh(device: &Device, low: bool) -> (Buffer, u32, u32) {
     (indices, count, side)
 }
 
-fn horizon_bytes() -> Vec<u8> {
-    // horizon.bin 入仓为 .b64 文本（连接器只推 UTF-8），运行时解码。
-    let s: Vec<u8> = include_str!("horizon.bin.b64").bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+fn bin_bytes(text: &str) -> Vec<u8> {
+    // .bin 入仓为 .b64 文本（连接器只推 UTF-8），运行时解码。
+    let s: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     let val = |b: u8| -> u32 { match b { b'A'..=b'Z' => (b-b'A') as u32, b'a'..=b'z' => (b-b'a'+26) as u32, b'0'..=b'9' => (b-b'0'+52) as u32, b'+' => 62, b'/' => 63, _ => 0 } };
     let mut out = Vec::with_capacity(s.len()/4*3);
     for c in s.chunks(4) { let n = (val(c[0])<<18)|(val(c[1])<<12)|(val(c[2])<<6)|val(c[3]); out.push((n>>16) as u8); if c[2]!=b'=' { out.push((n>>8) as u8); } if c[3]!=b'=' { out.push(n as u8); } }
