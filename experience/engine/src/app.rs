@@ -427,6 +427,7 @@ pub fn set_replay_follow(on: bool) {
     ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
         let on = on && e.replay.is_some();
         if on != e.replay_follow {
+            e.follow_cam.set_orbit(0.0, 0.0, 1.0);
             e.follow_cam.reset();
             e.follow_pose = None;
             e.last_replay_frame_utc_ms = None;
@@ -438,6 +439,14 @@ pub fn set_replay_follow(on: bool) {
                 e.turn = 0.0;
             }
         }
+    });
+}
+
+/// User camera offsets do not edit the sampled track, animation clock or history.
+#[wasm_bindgen]
+pub fn set_replay_orbit(yaw: f32, elevation: f32, zoom: f32) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        if e.replay_follow { e.follow_cam.set_orbit(yaw, elevation, zoom); }
     });
 }
 
@@ -753,7 +762,12 @@ impl Engine {
                     self.replay_bird_visible = true;
                 }
                 // Keep world +Y as the camera's up; bird roll never tilts view.
-                let pose = self.follow_cam.update_route_pose(bird, heading, snap, active_dt);
+                let mut pose = self.follow_cam.update_route_pose(bird, heading, snap, active_dt);
+                if self.follow_cam.orbit_active() {
+                    // Eye-height clearance affects only the visual view, never the bird or sample.
+                    let surface = self.terrain.sample_height(pose.position.x, pose.position.z).max(WATER_LEVEL_M);
+                    pose.position.y = pose.position.y.max(surface + 0.7);
+                }
                 self.position = pose.position;
                 let d = (pose.target - pose.position).normalize_or_zero();
                 self.yaw = (-d.x).atan2(-d.z);

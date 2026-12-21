@@ -175,6 +175,9 @@ pub struct FollowCamera {
     previous_sample_time_seconds: Option<f64>,
     smoothed_velocity: Vec3,
     heading: Vec3,
+    orbit_yaw: f32,
+    orbit_elevation: f32,
+    orbit_zoom: f32,
 }
 
 impl FollowCamera {
@@ -187,6 +190,9 @@ impl FollowCamera {
             previous_sample_time_seconds: None,
             smoothed_velocity: Vec3::ZERO,
             heading: Vec3::NEG_Z,
+            orbit_yaw: 0.0,
+            orbit_elevation: 0.0,
+            orbit_zoom: 1.0,
         }
     }
 
@@ -272,6 +278,22 @@ impl FollowCamera {
         self.pose_for_heading(bird, dt.clamp(0.0, 0.25))
     }
 
+    /// View only: free look is independent of the historical playback clock.
+    pub(crate) fn set_orbit(&mut self, yaw: f32, elevation: f32, zoom: f32) {
+        if !yaw.is_finite() || !elevation.is_finite() || !zoom.is_finite() { return; }
+        let yaw = yaw % std::f32::consts::TAU;
+        let elevation = elevation.clamp(-0.30, 0.85);
+        let zoom = zoom.clamp(0.65, 2.0);
+        if (yaw, elevation, zoom) == (self.orbit_yaw, self.orbit_elevation, self.orbit_zoom) { return; }
+        self.orbit_yaw = yaw;
+        self.orbit_elevation = elevation;
+        self.orbit_zoom = zoom;
+    }
+
+    pub(crate) fn orbit_active(&self) -> bool {
+        (self.orbit_yaw, self.orbit_elevation, self.orbit_zoom) != (0.0, 0.0, 1.0)
+    }
+
     fn pose_for_heading(&mut self, bird_scene: Vec3, frame_dt: f32) -> FollowPose {
         let right = self.heading.cross(Vec3::Y).normalize_or_zero();
         let desired_position = bird_scene
@@ -279,7 +301,6 @@ impl FollowCamera {
             + right * self.config.side_offset_m
             + Vec3::Y * self.config.height_m;
         let desired_target = bird_scene + self.heading * self.config.look_ahead_m.max(0.0);
-
         let pose = match (self.position, self.target) {
             (Some(position), Some(target)) => {
                 let alpha = smoothing_alpha(frame_dt, self.config.damping_seconds);
@@ -296,7 +317,25 @@ impl FollowCamera {
 
         self.position = Some(pose.position);
         self.target = Some(pose.target);
-        pose
+        if !self.orbit_active() { return pose; }
+
+        // Add the explicit camera input after damping the legacy follow pose.
+        // This responds even at dt=0 and reset recovers the exact base pose.
+        let local = desired_position - bird_scene;
+        let flat = Vec3::new(local.x, 0.0, local.z);
+        let length = local.length().max(1.0) * self.orbit_zoom;
+        let bearing = glam::Quat::from_rotation_y(self.orbit_yaw) *
+            flat.try_normalize().unwrap_or(Vec3::Z);
+        let elevation = (local.y.atan2(flat.length()) + self.orbit_elevation).clamp(0.10, 1.2);
+        let offset = (bearing * elevation.cos() + Vec3::Y * elevation.sin()) * length;
+        let adjustment = ((self.orbit_yaw * 0.5).sin().abs() * 4.0)
+            .max(self.orbit_elevation.abs() * 4.0)
+            .max((self.orbit_zoom - 1.0).abs() * 2.0)
+            .clamp(0.0, 1.0);
+        FollowPose {
+            position: pose.position + (offset - local),
+            target: pose.target.lerp(bird_scene, adjustment),
+        }
     }
 
     /// 清除位置、目标、速度与朝向历史。
@@ -667,5 +706,41 @@ mod tests {
         assert_eq!(seek_timeline.time_seconds, 100.0);
         seek_timeline.seek(-10.0, Some(range));
         assert_eq!(seek_timeline.time_seconds, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod orbit_tests {
+    use super::*;
+
+    #[test]
+    fn orbit_changes_only_the_rendered_pose_and_reset_restores_base() {
+        let mut cfg = FollowCameraConfig::default();
+        cfg.trailing_distance_m = 10.5;
+        cfg.side_offset_m = 3.3;
+        cfg.height_m = 3.0;
+        cfg.look_ahead_m = 1.8;
+        let headings = [Vec3::NEG_Z, Vec3::X, Vec3::Z, Vec3::NEG_X];
+        for h in headings {
+            let mut camera = FollowCamera::new(cfg);
+            let bird = Vec3::new(9.0, 20.0, 3.0);
+            camera.update_route_pose(bird, Some(h), true, 0.0);
+            // Nonzero damping history must remain untouched even while paused.
+            let bird = bird + h * 18.0;
+            let base = camera.update_route_pose(bird, Some(h), false, 0.016);
+            let p = camera.position;
+            let t = camera.target;
+            camera.set_orbit(0.7, 0.25, 1.4);
+            let pose = camera.update_route_pose(bird, Some(h), false, 0.0);
+            assert!(pose.position.is_finite() && pose.target.is_finite());
+            assert!(pose.position.distance(base.position) > 1.0);
+            assert_eq!(camera.position, p);
+            assert_eq!(camera.target, t);
+            assert_eq!(camera.heading, h);
+            camera.set_orbit(f32::NAN, 1.0, 9.0);
+            assert_eq!(camera.update_route_pose(bird, Some(h), false, 0.0), pose);
+            camera.set_orbit(0.0, 0.0, 1.0);
+            assert_eq!(camera.update_route_pose(bird, Some(h), false, 0.0), base);
+        }
     }
 }

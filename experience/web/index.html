@@ -7,7 +7,7 @@
 </style></head><body>
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · M1.5</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>BUILD 0.1</span></div></header>
 <main class="wrap"><div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">Light over the reed line.</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">FIELD · FINLAND</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">TRACK · 3104 FOLLOW</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
-<div class="desk-controls" aria-label="场景操作"><button id="enterLook" class="btn" type="button" disabled>进入键鼠操控</button><span id="desktopStatus" role="status">点画面也可拖动视角；聚焦画面后用 WASD 移动。</span><details><summary>镜头设置</summary><label>鼠标灵敏度 <input id="lookSens" type="range" min="25" max="250" value="100" step="5"></label><label><input id="invertLook" type="checkbox"> 反转上下视角</label></details></div>
+<div class="desk-controls" aria-label="场景操作"><button id="enterLook" class="btn" type="button" disabled>进入键鼠操控</button><button id="resetOrbit" class="btn" type="button" hidden>回到雁后</button><span id="desktopStatus" role="status">点画面也可拖动视角；聚焦画面后用 WASD 移动。</span><details><summary>镜头设置</summary><label>鼠标灵敏度 <input id="lookSens" type="range" min="25" max="250" value="100" step="5"></label><label><input id="invertLook" type="checkbox"> 反转上下视角</label></details></div>
 <div class="workspace"><section class="visual"><canvas id="scene" tabindex="0" aria-describedby="desktopStatus" aria-label="实时 WebGPU 芬兰环境场景"></canvas><div class="hud-top"><span class="chip" id="sceneBadge">LIVE FIELD · REAL DEM 129 × 129</span><span class="chip" id="qualityChip">LOW · 1280 × 720</span></div><div class="cross"></div><div class="hud-bottom"><span class="viewname" id="viewName">Observation point / 01</span><span class="telemetry" id="telemetry">CAM 00.00 · 01.62 · 03.00<br>FRAME -- ms</span></div></section>
 <aside class="aside"><div class="aside-head"><div><div class="eyebrow">FIELD NOTE 01 / ILLUSTRATIVE</div><h2 id="locationTitle">North Karelia</h2></div><div class="coord" id="fieldCoord">62°19′ N<br>30°14′ E</div></div><p class="description" id="sceneDescription">A 9.13 km real-DEM crop (129 × 129 terrarium samples, raw metres 78.78–161.20 m) shown at native elevation: a meadow slope above a lake whose horizontal water surface sits at world y = 79.30 m (visual level, not surveyed). Birches, a timber barn, an observation post and five geese are illustrative props; not a surveyed wildlife site.</p><div class="mode-note" id="modeNote">Real DEM 129 × 129 raw metres · props, water level &amp; flow are visual parameters.</div><div class="fact-grid"><div class="fact"><label>Ground tile</label><strong>9.13 × 9.13 km</strong></div><div class="fact"><label id="cameraLabel">Eye height</label><strong id="cameraMeasure">1.62 m</strong></div><div class="fact"><label>DEM grid</label><strong>129 × 129</strong></div><div class="fact"><label>Renderer</label><strong id="backend">WebGPU / pending</strong></div></div><section class="dem-panel"><div class="section-title"><span>Real DEM / Martini RTIN</span><button id="demRun" class="btn">RUN WASM CHECK</button><span id="demState">READY</span></div><div class="dem-meta" id="demMeta">Terrarium · 129 × 129 · ~71.3 m samples · regional 9.13 km crop</div><div id="demRows" class="dem-rows">Click RUN to compute all six RTIN thresholds.</div><div class="dem-foot">Input-grid interpolation error only; XY + index bytes exclude height/material. 3104 remains a separate geographic mode.</div></section><div class="section-title"><span id="sunModeLabel">Sun phase / A-B</span><strong id="sunLabel">MORNING · 08:00</strong></div><input id="sun" class="slider" type="range" min="0" max="100" value="36"><div class="range-labels"><span>05:00</span><span>12:00</span><span>19:00</span></div><div class="section-title"><span>View position</span><span>W A S D · ARROWS</span></div><div class="keyline"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span><span>drag to look · WASD walk · arrows turn</span></div><div class="controls"><div class="actions"><button id="reset" class="btn primary">RESET VIEW</button><button id="low720" class="btn">720P LOW</button><button id="full1080" class="btn">1080P</button><button id="togglePerf" class="btn">MEASURE FPS</button></div></div></aside></div>
 <section class="replay"><div><div class="eyebrow">INDEPENDENT HISTORY · S04 / 3104</div><div class="replay-title">One night, a goose.</div><div class="replay-sub">2014-09-30 → 2014-10-01 UTC · 3104</div>
@@ -170,7 +170,7 @@ function drawTime(){
  renderRoute(local);
  return snap;
 }
-const FIELD_DESC='A 9.13 km real-DEM crop (129 × 129 terrarium samples, raw metres 78.78–161.20 m) shown at native elevation: a meadow slope above a lake whose horizontal water surface sits at world y = 79.30 m (visual level, not surveyed). Birches, a timber barn, an observation post and five geese are illustrative props; not a surveyed wildlife site.';const FOLLOW_DESC='3104 历史定位驱动跟随镜头。三维路线压缩至约 220 米并以固定展示高度绘制；借用芬兰 DEM 与水面，不是 3104 航线实地地貌。天气、光照与鸟的姿态均为示意，非 3104 历史实测。实测点只显示椭球高，点间插值不提供高度。';function setSceneMode(follow){if(follow&&!validated)return;if(!follow)pauseReplay();releaseDesktop();flightMode=follow;updateDesktop();syncBirdMotion();
+const FIELD_DESC='A 9.13 km real-DEM crop (129 × 129 terrarium samples, raw metres 78.78–161.20 m) shown at native elevation: a meadow slope above a lake whose horizontal water surface sits at world y = 79.30 m (visual level, not surveyed). Birches, a timber barn, an observation post and five geese are illustrative props; not a surveyed wildlife site.';const FOLLOW_DESC='3104 历史定位驱动跟随镜头。三维路线压缩至约 220 米并以固定展示高度绘制；借用芬兰 DEM 与水面，不是 3104 航线实地地貌。天气、光照与鸟的姿态均为示意，非 3104 历史实测。实测点只显示椭球高，点间插值不提供高度。';function setSceneMode(follow){if(follow&&!validated)return;if(!follow)pauseReplay();releaseDesktop();if(follow!==flightMode)resetOrbit();flightMode=follow;updateDesktop();syncBirdMotion();
  $('fieldCoord').hidden=follow;
  $('viewName').textContent=follow?'3104 压缩回放 · 示意底景':'Observation point / 01';
  $('cameraLabel').textContent=follow?'镜头':'Eye height';
@@ -219,18 +219,40 @@ function releaseDesktop(){
  wantLock=false;lockRequest++;clearMovement();clearDrag();lookDx=lookDy=0;
  if(locked())document.exitPointerLock();
 }
+let orbitYaw=0,orbitElevation=0,orbitZoom=1;
+const hasOrbit=()=>typeof engine?.set_replay_orbit==='function';
 function updateDesktop(){
  enterLook.disabled=!engine||flightMode;
- desktopStatus.textContent=flightMode?'聚焦画面后按空格播放或暂停。':fieldHint;
+ $('resetOrbit').hidden=!(flightMode&&hasOrbit());
+ desktopStatus.textContent=flightMode?(hasOrbit()?'拖动绕雁 · 滚轮远近 · 空格播放／暂停':'聚焦画面后按空格播放或暂停。'):fieldHint;
 }
+function resetOrbit(){
+ orbitYaw=orbitElevation=0;orbitZoom=1;
+ engine?.set_replay_orbit?.(0,0,1);
+}
+$('resetOrbit').addEventListener('click',()=>{resetOrbit();sceneCanvas.focus({preventScroll:true});});
+sceneCanvas.addEventListener('wheel',e=>{
+ if(!flightMode||!hasOrbit()||document.activeElement!==sceneCanvas||e.ctrlKey||e.metaKey||!Number.isFinite(e.deltaY))return;
+ e.preventDefault();
+ const unit=e.deltaMode===1?16:e.deltaMode===2?sceneCanvas.clientHeight:1;
+ orbitZoom=Math.max(.65,Math.min(2,orbitZoom*Math.exp(Math.max(-.25,Math.min(.25,e.deltaY*unit*.0015)))));
+ engine.set_replay_orbit(orbitYaw,orbitElevation,orbitZoom);
+},{passive:false});
 function readLook(){
  try{const m=JSON.parse(engine.metrics_json());if(Number.isFinite(m.yaw)&&Number.isFinite(m.pitch)){lookYaw=m.yaw;lookPitch=m.pitch;}}catch(_){}
 }
 function flushLook(){
  if(!lookDx&&!lookDy)return;
  const dx=lookDx,dy=lookDy;lookDx=lookDy=0;
- if(!inputAllowed())return;
  const sens=.0035*Number($('lookSens').value)/100;
+ if(flightMode){
+  if(!hasOrbit()||document.hidden||document.activeElement!==sceneCanvas)return;
+  orbitYaw=(orbitYaw-dx*sens)%(2*Math.PI);
+  orbitElevation=Math.max(-.30,Math.min(.85,orbitElevation-dy*sens*($('invertLook').checked?-1:1)));
+  engine.set_replay_orbit(orbitYaw,orbitElevation,orbitZoom);
+  return;
+ }
+ if(!inputAllowed())return;
  lookYaw=(lookYaw-dx*sens)%(2*Math.PI);
  lookPitch=Math.max(-1.4,Math.min(1.4,lookPitch-dy*sens*($('invertLook').checked?-1:1)));
  engine.set_look(lookYaw,lookPitch);
@@ -263,8 +285,8 @@ document.addEventListener('mousemove',e=>{
 sceneCanvas.addEventListener('pointerdown',e=>{
  if(e.button!==0||!engine||locked())return;
  sceneCanvas.focus({preventScroll:true});
- if(flightMode||dragId!==null)return;
- clearMovement();readLook();dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;
+ if((flightMode&&!hasOrbit())||dragId!==null)return;
+ clearMovement();if(!flightMode)readLook();dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;
  sceneCanvas.setPointerCapture(e.pointerId);sceneCanvas.classList.add('dragging');e.preventDefault();
 });
 sceneCanvas.addEventListener('pointermove',e=>{
