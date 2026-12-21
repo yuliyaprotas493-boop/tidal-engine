@@ -186,6 +186,7 @@ pub async fn open_atlas(
     impostor_normal_bytes: &[u8],
     ground_albedo_bytes: &[u8],
     ground_normal_bytes: &[u8],
+    cloud_volume_bytes: &[u8],
 ) -> Result<Atlas, JsValue> {
     if horizon_bytes.len() != 320 * 320 * 4 {
         return Err("远景高程图长度异常".into());
@@ -201,6 +202,9 @@ pub async fn open_atlas(
     }
     if ground_albedo_bytes.len() != 4 * 512 * 512 * 4 || ground_normal_bytes.len() != 4 * 512 * 512 * 4 {
         return Err("北欧PBR地表图集长度异常".into());
+    }
+    if cloud_volume_bytes.len() != 128 * 128 * 128 {
+        return Err("三维体积云噪点图长度异常".into());
     }
     console_error_panic_hook::set_once();
     let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -279,20 +283,11 @@ pub async fn open_atlas(
     let dem = layer(640, TextureFormat::R16Uint);
     let land = layer(2560, TextureFormat::R8Uint);
 
-    let mut seed = 0x728f131bu32;
-    let field: Vec<u8> = (0..64 * 64 * 64)
-        .map(|_| {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            (seed >> 24) as u8
-        })
-        .collect();
-    let mut desc = texture(64, 64, TextureFormat::R8Unorm, TextureUsages::TEXTURE_BINDING);
+    let mut desc = texture(128, 128, TextureFormat::R8Unorm, TextureUsages::TEXTURE_BINDING);
     desc.dimension = TextureDimension::D3;
-    desc.size.depth_or_array_layers = 64;
+    desc.size.depth_or_array_layers = 128;
     let volume = device
-        .create_texture_with_data(&queue, &desc, Default::default(), &field)
+        .create_texture_with_data(&queue, &desc, Default::default(), cloud_volume_bytes)
         .create_view(&Default::default());
     let horizon = device
         .create_texture_with_data(
@@ -670,7 +665,7 @@ impl Atlas {
         );
         let view = Mat4::look_to_rh(Vec3::ZERO, ray, Vec3::Y);
         let proj = Mat4::perspective_rh(
-            0.91 + 0.16 * ((950. - eye.y) / 650.).clamp(0., 1.),
+            0.66 + 0.10 * ((950. - eye.y) / 650.).clamp(0., 1.),
             self.config.width as f32 / self.config.height as f32,
             5.,
             65000.,

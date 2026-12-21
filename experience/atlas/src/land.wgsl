@@ -15,6 +15,17 @@ fn ground(world:vec2f)->f32{
            mix(elevation(ij+vec2i(0,1)),elevation(ij+vec2i(1,1)),t.x),t.y);
  return h;
 }
+// V12.2 森林冠层高度场（CHM）：在 3D 网格上为林地抬升 19 米真实树冠厚度，彻底告别“平面贴图感”。
+fn canopy_height(local:vec2f)->f32{
+ let uv=local*(4./f.cfg.z)+4.*f.origin.xy-.5;
+ let ij=vec2i(floor(uv));
+ let t=fract(uv);
+ let f00=select(0.,1.,textureLoad(cover,(ij+vec2i(5120))%vec2i(2560),0).r==10u);
+ let f10=select(0.,1.,textureLoad(cover,(ij+vec2i(5121,5120))%vec2i(2560),0).r==10u);
+ let f01=select(0.,1.,textureLoad(cover,(ij+vec2i(5120,5121))%vec2i(2560),0).r==10u);
+ let f11=select(0.,1.,textureLoad(cover,(ij+vec2i(5121,5121))%vec2i(2560),0).r==10u);
+ return mix(mix(f00,f10,t.x),mix(f01,f11,t.x),t.y)*19.0;
+}
 @vertex fn vs(@builtin(vertex_index) id:u32,@builtin(instance_index) instance:u32)->V {
  var o:V;
  if(instance>0u){
@@ -74,12 +85,19 @@ fn ground(world:vec2f)->f32{
  let r=length(xz);
  let local=xz+f.eye.xz;
  var h=0.;
- if(r<14900.){h=ground(local);}
+ if(r<14900.){
+  // 真实 DEM 高程 + 19 米林冠三维抬升（近景 320m 降低网格抬升避免遮挡八面体树干，中远景完全抬升形成立体林墙）。
+  let chm_w=smoothstep(750.,1450.,r)*(1.-smoothstep(11500.,14900.,r));
+  h=ground(local)+canopy_height(local)*chm_w;
+ }
  if(r>10500.){
   let coarse=overview(local+f.origin.xy*f.cfg.z);
-  h=mix(h,dot(coarse.rg,vec2f(6528.,25.5)),smoothstep(10500.,14900.,r));
+  let far_h=dot(coarse.rg,vec2f(6528.,25.5))+coarse.b*19.0;
+  h=mix(h,far_h,smoothstep(10500.,14900.,r));
  }
- o.rel=vec3f(xz.x,h-f.eye.y,xz.y);
+ // 真实地球曲率下沉（R = 6,371 km -> -r^2 / 2R），高空俯瞰呈现自然球面地平线。
+ let earth_drop=(r*r)/12742000.0;
+ o.rel=vec3f(xz.x,h-earth_drop-f.eye.y,xz.y);
  o.pos=f.vp*vec4f(o.rel,1);
  o.tree=vec4f(0.);
  o.tdir=vec4f(0.);
@@ -129,39 +147,42 @@ fn overview(world:vec2f)->vec4f{
 }
 const FLOOR=1750.;
 const ROOF=2850.;
+// V13 电影级 128^3 Perlin-Worley 散积云密度场（~26% 覆盖率，平底积云 + 立体花椰菜穹顶）。
 fn density(p:vec3f)->f32{
- let v=(p+vec3f(f.eye.w*11.,0.,f.eye.w*3.))*vec3f(.00039,.00085,.00039)/64.;
- let a=textureSampleLevel(field,tri,v,0.).r;
- let b=textureSampleLevel(field,tri,v*2.48+.41,0.).r;
- let c=textureSampleLevel(field,tri,v*6.43+.18,0.).r;
- let edge=smoothstep(FLOOR,FLOOR+230.,p.y)*(1.-smoothstep(ROOF-420.,ROOF,p.y));
- return smoothstep(.542,.795,a*.59+b*.27+c*.14)*edge;
+ let drift_p=p+vec3f(f.eye.w*12.,0.,f.eye.w*4.);
+ let v=drift_p*vec3f(.000185,.00046,.000185);
+ let shape=textureSampleLevel(field,tri,v,0.).r;
+ let detail=textureSampleLevel(field,tri,v*4.1+vec3f(.31,.17,.53),0.).r;
+ let h_norm=clamp((p.y-FLOOR)/(ROOF-FLOOR),0.,1.);
+ // 平直凝结云底 + 饱满蓬松穹顶。
+ let h_prof=smoothstep(0.,.15,h_norm)*(1.-smoothstep(.50,1.,h_norm));
+ let base_c=shape*h_prof;
+ let carved=base_c-(1.-detail)*.28*smoothstep(.30,.76,base_c);
+ return smoothstep(.58,.82,carved);
 }
-// 从地面沿光线反向寻找云层遮挡。低太阳高度时平滑减弱投影。
 fn shadow(p:vec3f,s:vec3f)->f32{
  if(s.y<=.01){return 1.;}
- let at=p+s*((2240.-p.y)/max(.05,s.y));
- let d=density(at)+.53*density(at+s*(235./max(.05,s.y)));
- return exp(-1.75*d*smoothstep(.01,.145,s.y));
+ let at=p+s*((2220.-p.y)/max(.06,s.y));
+ let d=density(at)+.62*density(at+s*(260./max(.06,s.y)));
+ return exp(-2.9*d*smoothstep(.01,.145,s.y));
 }
-// 只在视线与云层相交的区间累积透射率。
-// V11 体积云：Beer-Powder 银边散射 + 双瓣前向散射 + 像素抖动消色带（PC 16 步 / 节能 6 步）。
+// V13 体积云：24 步 PC 步进 + 多重散射雪白云顶 + 冷蓝云底 + 地平线平滑融合。
 fn atmosphere(base:vec3f,ray:vec3f,limit:f32,s:vec3f,day:f32,warm:f32,haze:vec3f,pix:vec2f)->vec3f{
  let y=select(-1.,1.,ray.y>=0.)*max(.00001,abs(ray.y));
  let t=vec2f(FLOOR-f.eye.y,ROOF-f.eye.y)/y;
  let nearT=max(0.,min(t.x,t.y));
- let farT=min(min(limit,26000.),max(t.x,t.y));
+ let farT=min(min(limit,32000.),max(t.x,t.y));
  if(nearT>=farT){return base;}
- let count=select(16,6,f.cfg.x<200.);
- let span=min(farT-nearT,mix(26000.,9200.,smoothstep(1650.,1950.,f.eye.y)*(1.-smoothstep(2650.,2950.,f.eye.y))));
- let bias=smoothstep(1400.,8000.,span)*.87;
+ let count=select(32,8,f.cfg.x<200.);
+ let span=min(farT-nearT,mix(30000.,11000.,smoothstep(1650.,1950.,f.eye.y)*(1.-smoothstep(2650.,2950.,f.eye.y))));
+ let bias=smoothstep(1800.,9500.,span)*.82;
  let step=1./f32(count);
  let jitter=fract(52.9829189*fract(dot(pix,vec2f(.06711056,.00583715))));
  let origin=vec3f(f.eye.xz+f.origin.xy*f.cfg.z,f.eye.y).xzy;
  let cos_t=max(dot(ray,s),0.);
- let forward=pow(cos_t,6.)*.65+pow(cos_t,24.)*1.15;
- let shade=mix(vec3f(.012,.020,.045),mix(vec3f(.14,.19,.28),vec3f(.19,.16,.19),warm),day);
- let edge=mix(vec3f(.045,.070,.125),mix(vec3f(1.18,1.15,1.08),vec3f(1.68,.98,.52),warm),day);
+ let forward=pow(cos_t,6.)*.55+pow(cos_t,28.)*1.25;
+ let shade=mix(vec3f(.015,.026,.058),mix(vec3f(.24,.34,.52),vec3f(.28,.22,.26),warm),day);
+ let lit_top=mix(vec3f(.06,.09,.16),mix(vec3f(1.88,1.86,1.80),vec3f(2.25,1.18,.56),warm),day);
  var through=1.;
  var radiance=vec3f(0.);
  for(var j=0;j<count;j++){
@@ -170,16 +191,17 @@ fn atmosphere(base:vec3f,ray:vec3f,limit:f32,s:vec3f,day:f32,warm:f32,haze:vec3f
   let d=nearT+span*mix(u,u*u,bias);
   let p=origin+ray*d;
   let rho=density(p);
-  if(rho>.001){
-   let occ=density(p+s*290.)+.5*density(p+s*640.);
-   let beer=exp(-occ*1.45);
-   let powder=1.-exp(-rho*2.6);
-   let height=clamp((p.y-FLOOR)/1100.,0.,1.);
-   let illumination=clamp(.14+height*.48+beer*(.46+.38*powder)+.26*forward*beer,0.,1.35);
-   let light=mix(shade,edge,clamp(illumination,0.,1.))+day*forward*beer*(1.-rho*.65)*mix(vec3f(.28,.22,.16),vec3f(.52,.28,.11),warm);
-   let grazing=smoothstep(.025,.14,abs(ray.y));
-   let tint=mix(light,haze,smoothstep(2200.,23000.,d)*.90);
-   let opacity=(1.-exp(-rho*ds*.0038))*mix(.45,1.,grazing);
+  if(rho>.002){
+   let occ=density(p+s*220.)+.55*density(p+s*560.);
+   // 多重散射双指数近似：保留蓬松雪白亮度，绝不发黑发脏。
+   let beer=max(exp(-occ*1.65),.38*exp(-occ*.38));
+   let height=clamp((p.y-FLOOR)/(ROOF-FLOOR),0.,1.);
+   let illum=clamp(.16+height*.52+beer*.65+.22*forward*beer,0.,1.25);
+   let light=mix(shade,lit_top,clamp(illum,0.,1.))+day*forward*beer*(1.-rho*.55)*mix(vec3f(.32,.28,.22),vec3f(.62,.32,.12),warm);
+   let grazing=smoothstep(.02,.12,abs(ray.y));
+   let dist_fade=smoothstep(6000.,31000.,d);
+   let tint=mix(light,haze,dist_fade*.86);
+   let opacity=(1.-exp(-rho*ds*.0068))*mix(.38,1.,grazing);
    radiance+=through*opacity*tint;
    through*=1.-opacity;
    if(through<.015){break;}
@@ -257,22 +279,23 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  let air_v=1./(elev+.15*pow(max(elev*57.2958+3.885,.1),-1.253));
  let sun_elev=max(s.y,.005);
  let air_s=1./(sun_elev+.15*pow(max(sun_elev*57.2958+3.885,.1),-1.253));
- let beta_r=vec3f(.0058,.0135,.0331)*r_scale;
- let beta_m=vec3f(.0042,.0045,.0052)*m_scale;
+ let beta_r=vec3f(.0052,.0138,.0365)*r_scale;
+ let beta_m=vec3f(.0022,.0025,.0030)*m_scale;
  let beta_o=vec3f(.00065,.00188,.000085)*o_scale;
- let tau_v=(beta_r+beta_m*1.1+beta_o)*min(air_v,28.);
- let tau_s=(beta_r+beta_m*1.1+beta_o)*min(air_s,24.);
+ let tau_v=(beta_r+beta_m*1.05+beta_o)*min(air_v,28.);
+ let tau_s=(beta_r+beta_m*1.05+beta_o)*min(air_s,24.);
  let trans_v=exp(-tau_v);
  let trans_s=exp(-tau_s);
  let cos_t=clamp(dot(ray,s),-1.,1.);
  let phase_r=.059683*(1.+cos_t*cos_t);
  let g=.78;
  let phase_m=.079577*(1.-g*g)/pow(max(.001,1.+g*g-2.*g*cos_t),1.5);
- // 单次散射 + 柔和多重散射近似，避免过度饱和与硬色带。
+ // 通透北欧钴蓝天穹 + 亮青白地平线光带。
  let scatter=(beta_r*phase_r+beta_m*phase_m)*trans_s*(1.-trans_v)/max(beta_r+beta_m,vec3f(.0001));
- let multi=mix(vec3f(.09,.17,.34),vec3f(.38,.22,.11),warm)*(.22+.30*(1.-exp(-air_v*.38)))*day*r_scale;
+ let zenith_azure=mix(vec3f(.07,.24,.62),vec3f(.26,.18,.16),warm)*smoothstep(.05,.65,elev)*day*r_scale*.55;
+ let horiz_glow=mix(vec3f(.38,.56,.78),vec3f(.68,.36,.16),warm)*exp(-elev*6.5)*day*.58;
  let night_sky=mix(vec3f(.008,.015,.034),vec3f(.003,.007,.020),1.-exp(-elev*4.2));
- var col=mix(night_sky,scatter*3.45+multi,day);
+ var col=mix(night_sky,scatter*4.25+zenith_azure+horiz_glow,day);
  // 太阳本盘与克制日晕（受太阳路径透射率调制，落日自然偏暖不刺眼）。
  let sun_vis=direct*trans_s;
  col+=sun_vis*(vec3f(7.5,6.2,4.8)*smoothstep(.99994,.999995,cos_t)+vec3f(.42,.27,.15)*pow(max(cos_t,0.),72.));
@@ -322,13 +345,14 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
   let vis=shadow(pos,sun)*tlight.x*direct;
   let ndl=max(dot(n_world,sun),0.);
   let wrap_ndl=clamp((dot(n_world,sun)+.18)/1.18,0.,1.);
-  let sky_hemi=.35+.65*max(n_world.y,0.);
-  let sky_amb=ambient*mix(vec3f(.10,.15,.26),vec3f(.38,.48,.64),sky_hemi)*(1.-tlight.y*.65);
-  let sun_tint=mix(vec3f(1.85,1.72,1.48),vec3f(2.45,1.22,.48),warm);
-  // 针叶/白桦叶逆光次表面透射（由烘焙透光通道调制）。
-  let sss=pow(clamp(dot(ray,sun),0.,1.),4.)*transl*vis*mix(vec3f(.18,.28,.06),vec3f(.48,.24,.05),warm);
-  let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.26*(1.-max(n_world.y,0.)*.5);
-  var c=alb_a.rgb*(sky_amb+sun_tint*wrap_ndl*vis)+sun_tint*pow(ndl,5.)*.05*vis*alb_a.rgb+sss+bounce;
+  let sky_hemi=.22+.78*max(n_world.y,0.);
+  let sky_amb=ambient*mix(vec3f(.04,.07,.14),vec3f(.24,.34,.52),sky_hemi)*(1.-tlight.y*.70);
+  let sun_tint=mix(vec3f(1.95,1.80,1.52),vec3f(2.55,1.24,.48),warm);
+  // 压深冷杉墨绿底色，拉出真实北欧森林向阳尖顶 vs 深黑树隙反差。
+  let rich_alb=alb_a.rgb*select(vec3f(.62,.78,.58),vec3f(.86,.90,.74),layer==1);
+  let sss=pow(clamp(dot(ray,sun),0.,1.),4.)*transl*vis*mix(vec3f(.16,.26,.05),vec3f(.46,.22,.04),warm);
+  let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.18*(1.-max(n_world.y,0.)*.5);
+  var c=rich_alb*(sky_amb+sun_tint*wrap_ndl*vis)+sun_tint*pow(ndl,5.)*.05*vis*rich_alb+sss+bounce;
   // 透亮北欧空气透视（克制近景雾，保留远景深蓝层次）。
   let dist=length(i.rel);
   let t_air=1.-exp(-dist*mix(.000042,.000024,smoothstep(2000.,7000.,f.eye.y)));
@@ -342,7 +366,10 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  }
  let local=i.rel.xz+f.eye.xz;
  let world=local+f.origin.xy*f.cfg.z;
- let border=(vec2f(noise(world*.09),noise(world*.11+43.))-.5)*.53;
+ let b1=(vec2f(noise(world*.048),noise(world*.056+43.))-.5)*.62;
+ let b2=(vec2f(noise(world*.165+11.3),noise(world*.185+71.7))-.5)*.28;
+ let b3=(vec2f(noise(world*.46+29.1),noise(world*.49+97.4))-.5)*.11*(1.-smoothstep(4.,28.,footprint));
+ let border=b1+b2+b3;
  let uv=local*(4./f.cfg.z)+4.*f.origin.xy-.5+border;
  let k=vec2i(floor(uv));let w=smoothstep(vec2f(.02),vec2f(.98),fract(uv));
  // 水域和林地分别插值，避免把湖边误判为森林。
@@ -355,7 +382,25 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
  let range=length(i.rel.xz);
  let canopy=noise(world*.024);
  let detail=(noise(world*.172)-.5)*(1.-smoothstep(3.,23.,footprint));
- let n=normal*sign(normal.y);
+ // V12.2 逐像素高精度 DEM 差分法线 + 林墙边缘法线 + 树冠微起伏法线（替代粗糙三角面法线）。
+ let eps_h=clamp(footprint*1.2,24.,140.);
+ let h_l=ground(local-vec2f(eps_h,0.));
+ let h_r=ground(local+vec2f(eps_h,0.));
+ let h_d=ground(local-vec2f(0.,eps_h));
+ let h_u=ground(local+vec2f(0.,eps_h));
+ // 叠加林冠边缘的 19 米垂直林墙梯度，让湖岸与林缘在 1.2km-6km 也有清晰向阳/背阴立体棱线。
+ let c_eps=clamp(footprint*.8,12.,60.);
+ let c_l=canopy_height(local-vec2f(c_eps,0.));
+ let c_r=canopy_height(local+vec2f(c_eps,0.));
+ let c_d=canopy_height(local-vec2f(0.,c_eps));
+ let c_u=canopy_height(local+vec2f(0.,c_eps));
+ let wall_w=smoothstep(450.,1100.,range);
+ let dh_x=(h_r-h_l)/(2.*eps_h)*2.1+(c_r-c_l)/(2.*c_eps)*1.35*wall_w;
+ let dh_z=(h_u-h_d)/(2.*eps_h)*2.1+(c_u-c_d)/(2.*c_eps)*1.35*wall_w;
+ // 森林微冠层法线扰动（在 300m-6km 全高度赋予森林颗粒立体感而非纯色贴图）。
+ let crown_gx=(noise((world+vec2f(4.5,0.))*.095)-noise((world-vec2f(4.5,0.))*.095))*forest*.68;
+ let crown_gz=(noise((world+vec2f(0.,4.5))*.095)-noise((world-vec2f(0.,4.5))*.095))*forest*.68;
+ let n=normalize(vec3f(-(dh_x+crown_gx),1.,-(dh_z+crown_gz)));
  // 沿太阳方向估计林缘遮光。林高取示意值 18 米。
  let surface=vec3f(world.x,i.rel.y+f.eye.y,world.y);
  let exposure=terrainLight(world,sun);
@@ -399,47 +444,82 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
   shade+=mask*(1.-shade)*.68*(1.-smoothstep(390.,700.,range))*(1.-smoothstep(550.,900.,f.eye.y))*smoothstep(.06,.21,sun.y);
  }
  let light=cloudLight*direct*(1.-shade);
- let diffuse=clamp(.66+dot(n,sun)*1.7,.32,1.45);
+ let diffuse=clamp(.22+max(dot(n,sun),0.)*1.48,.16,1.55);
  let tint=mix(vec3f(1.80,1.65,1.40),vec3f(2.40,1.18,.46),warm);
  // 林分色差与背光侧暗部随地理坐标固定（线性空间克制增益）。
  let stand=noise(world*.0019)*.63+noise(world*.007)*.37;
  let relief=canopy-noise((world+sun.xz*13.)*.024);
  let mottling=(canopy-.5)*.36+detail*.40+(noise(world*.003)-.5)*.32;
- var col=land.rgb*(vec3f(.16,.23,.36)*fill+tint*light*diffuse*.88)*(1.+mottling);
- col+=forest*(vec3f(.032,.044,.012)*(stand-.46)*ambient+vec3f(.042,.058,.024)*relief*light*(1.-smoothstep(10.,48.,footprint)));
- col+=forest*vec3f(.038,.036,.014)*max(0.,detail+canopy-.43)*light;
- let treegrain=noise(world*.115)*.7+noise(world*.174)*.3;
- col+=forest*vec3f(.032,.028,.010)*smoothstep(.28,.84,treegrain)*light*warm*(1.-smoothstep(4.,35.,footprint));
+ // V13 针叶微尖顶视差 + 深黑树隙遮蔽（AO）：让中远景每座森林岛屿都呈现真实尖顶冷杉颗粒感。
+ let spire_a=noise(world*.165);
+ let spire_b=noise(world*.39+19.4);
+ let spire=pow(spire_a,1.5)*.68+spire_b*.32;
+ let spire_sun=pow(noise((world+sun.xz*5.5)*.165),1.5)*.68+noise((world+sun.xz*5.5)*.39+19.4)*.32;
+ let spire_lit=smoothstep(-.18,.28,spire-spire_sun);
+ let forest_ao=mix(1.,mix(.30,1.22,spire),forest*(1.-smoothstep(6000.,16000.,range)));
+ var col=land.rgb*(vec3f(.12,.19,.34)*fill+tint*light*diffuse*.92)*(1.+mottling)*forest_ao;
+ col+=forest*(vec3f(.026,.042,.010)*(stand-.46)*ambient+vec3f(.045,.072,.022)*spire_lit*light*(1.-smoothstep(20.,110.,footprint)));
+ col+=forest*vec3f(.036,.048,.014)*max(0.,detail+canopy-.42)*light;
  // 从水面出发，沿受风扰动的反射方向采样同一片云。
  var water=vec3f(.082,.138,.155)*ambient;
  if(lake>0. || range>10500.){
+  // V13 湖面真实岸线森林镜像倒影 + 近岸避风镜面分区：把岛屿和树墙真正“钉”进湖水里。
+  let r_xz=normalize(vec2f(ray.x,ray.z)+vec2f(1e-5));
+  var shore_hit=0.;
+  var hit_dist=260.;
+  if(range<12000.){
+   let steps=array<f32,6>(14.,32.,62.,110.,185.,280.);
+   let r_slope=max(abs(ray.y),.04);
+   for(var s_i=0;s_i<6;s_i++){
+    let sd=steps[s_i];
+    let sp=local+r_xz*sd;
+    let sh=ground(sp)+canopy_height(sp);
+    let ray_h=surface.y+r_slope*sd;
+    if(sh>ray_h){
+     shore_hit=max(shore_hit,clamp((sh-ray_h)/14.,0.,1.)*(1.-sd/320.));
+     hit_dist=min(hit_dist,sd);
+    }
+   }
+  }
+  // 近岸避风水面波纹减弱 70%，呈现玻璃般清晰倒影；湖心开阔水域保持真实风浪。
+  let calm=smoothstep(220.,24.,hit_dist);
+  let wave_amp=mix(1.,.28,calm);
   let rip=noise(world*vec2f(.047,.255)+drift*.04)-.5;
   let cap=noise(world*vec2f(.29,.19)-drift*.085)-.5;
   let swell=noise(world*vec2f(.018,.053)-drift*.015)-.5;
-  let micro=1.-smoothstep(1.5,38.,footprint);
-  let wave=normalize(vec3f((swell*.052+cap*.026)*micro,1.,(rip*.058+swell*.030+cap*.022)*micro));
+  let micro=(1.-smoothstep(1.5,42.,footprint))*wave_amp;
+  let wave=normalize(vec3f((swell*.048+cap*.024)*micro,1.,(rip*.054+swell*.028+cap*.020)*micro));
   let refl=reflect(ray,wave);
   let rise=max(.03,refl.y);
-  let dist=clamp((2210.-surface.y)/rise,0.,24000.);
-  let skyPoint=surface+refl*dist;
-  let fog=density(skyPoint);
-  // 水面直接反射物理大气天空与云底，彻底消除水天色温割裂。
+  // 用宏观柔和法线做云层倒影采样，消除微小波纹跨越云边时造成的锯齿硬斑。
+  let wave_soft=normalize(mix(vec3f(0.,1.,0.),wave,.15));
+  let refl_c=reflect(ray,wave_soft);
+  let rise_c=max(.04,refl_c.y);
+  let dist_c=clamp((2210.-surface.y)/rise_c,0.,24000.);
+  let sp0=surface+refl_c*dist_c;
+  let fog=(density(sp0)+density(sp0+vec3f(420.,0.,260.))+density(sp0+vec3f(-360.,0.,-310.)))*.3333;
+  // 湖面柔和反射钴蓝天空 + 漫散雪白云影（保留北欧深钴水色，绝不出现硬切灰斑）。
   let sky=physical_sky(normalize(vec3f(refl.x,rise,refl.z)),sun,f.eye.y,day,0.,warm);
-  let cloud=mix(vec3f(.82,.87,.94),vec3f(.24,.30,.39),fog)*ambient;
-  let mirror=mix(sky,cloud,smoothstep(.04,.45,fog)*smoothstep(.06,.24,rise));
+  let cloud_ref=mix(vec3f(.22,.34,.54),mix(vec3f(1.08,1.10,1.12),vec3f(1.42,.82,.42),warm),smoothstep(.08,.75,fog))*ambient;
+  var mirror=mix(sky,cloud_ref,smoothstep(.04,.72,fog)*smoothstep(.05,.32,rise_c)*.50);
+  // 叠加密实深墨绿岸线森林与丘陵的水面镜像倒影。
+  let refl_forest=vec3f(.010,.032,.018)*(vec3f(.16,.24,.38)*ambient+tint*direct*.36);
+  mirror=mix(mirror,refl_forest,clamp(shore_hit*.90,0.,.90));
   let ndv=clamp(-dot(ray,wave),0.,1.);
-  let fresnel=.025+.975*pow(1.-ndv,5.);
-  // GGX 微表面太阳碎金高光（HDR 输出，交由物理 Bloom 产生真实光学波光）。
+  let fresnel=.025+.975*pow(1.-ndv,4.8);
+  // GGX 微表面太阳碎金高光（HDR 输出交由物理 Bloom）。
   let half_v=normalize(sun-ray);
   let ndh=max(dot(wave,half_v),0.);
-  let a1=.045; let a2=.16;
+  let a1=.042; let a2=.15;
   let d1=(a1*a1)/(3.14159*pow(ndh*ndh*(a1*a1-1.)+1.,2.));
   let d2=(a2*a2)/(3.14159*pow(ndh*ndh*(a2*a2-1.)+1.,2.));
-  let glitter=(min(d1,20.)*.28+d2*.22)*direct*cloudLight*light;
-  // 北欧冰川湖深邃冷靛蓝底色（真实线性反射率）。
-  let deep_water=mix(vec3f(.006,.024,.048),vec3f(.010,.020,.038),warm)*ambient;
-  water=mix(deep_water,mirror*.88,clamp(fresnel*.88+.06,0.,1.))*(.72+.28*cloudLight)*(1.-shade*.55);
-  water+=glitter*mix(vec3f(1.65,1.52,1.25),vec3f(2.65,1.28,.46),warm)+day*rip*.014*micro;
+  let glitter=(min(d1,20.)*.28+d2*.22)*direct*cloudLight*light*(1.-shore_hit*.85);
+  let deep_water=mix(vec3f(.005,.028,.066),vec3f(.008,.018,.040),warm)*ambient;
+  let water_refl=mix(deep_water,mirror*.88,clamp(fresnel*.82+.08,0.,1.));
+  // 岸线附近叠加柔和森林暗影倒映，让岛屿与湖面无缝咬合。
+  let shore_ao=1.-smoothstep(85.,8.,hit_dist)*.45;
+  water=water_refl*(.74+.26*cloudLight)*(1.-shade*.55)*shore_ao;
+  water+=glitter*mix(vec3f(1.65,1.52,1.25),vec3f(2.65,1.28,.46),warm)+day*rip*.012*micro;
  }
  // 漫反射在暗面更易辨认，水面保留镜面反射。
  let lift=bounce.rgb*day*f.cfg.y*(.34-.18*light);
@@ -492,11 +572,18 @@ fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
   let farColor=farLand*(vec3f(.16,.23,.36)*fill+tint*light*diffuse*.86)+lift*(1.-coarse.a)*.5+water*coarse.a;
   col=mix(col,farColor,smoothstep(10500.,14900.,range));
  }
- // 透亮北欧空气透视：远景自然融入物理地平线颜色，近景绝不发白发灰。
- let air=1.-exp(-range*mix(.000042,.000024,smoothstep(2000.,7000.,f.eye.y)));
+ // V12.2 真实三维斜距大气积分（随海拔 300m -> 1.2km -> 6km -> 10km 呈现真实对流层蓝移与分层空气透视）。
+ let dist3=length(i.rel);
+ let h_mid=max(0.,.5*(f.eye.y+max(0.,surface.y)));
+ let atm_density=exp(-h_mid/7800.0);
+ // 水平近中景保持通透；海拔越高，穿透整个对流层的蓝白瑞利散射面纱越自然（还原客机舷窗看地球的通透冷蓝感）。
+ let air_slant=1.-exp(-dist3*.000038*atm_density);
+ let alt_veil=smoothstep(1800.,9500.,f.eye.y)*smoothstep(2500.,16000.,dist3)*.26*day;
+ let rayleigh_tint=mix(haze,mix(vec3f(.24,.39,.62),vec3f(.52,.36,.26),warm),smoothstep(1800.,8000.,f.eye.y)*.42);
  let edge=max(abs(world.x),abs(world.y));
  let rim=max(smoothstep(24500.,35000.,range),smoothstep(39900.,45200.,edge));
- let mist=exp(-max(0.,i.rel.y+f.eye.y-60.)*.011)*smoothstep(800.,5800.,range);
- col=mix(mix(col,haze,clamp(air+(1.-air)*mist*.08,0.,1.)),haze,rim);
+ let mist=exp(-max(0.,surface.y-76.)*.014)*smoothstep(900.,6200.,range)*(1.-smoothstep(2200.,5500.,f.eye.y));
+ let total_air=clamp(air_slant+alt_veil+(1.-air_slant)*mist*.09,0.,.92);
+ col=mix(mix(col,rayleigh_tint,total_air),haze,rim);
  return vec4f(atmosphere(col,ray,length(i.rel),sun,day,warm,haze,i.pos.xy),1.);
 }
