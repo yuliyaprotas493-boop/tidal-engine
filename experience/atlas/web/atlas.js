@@ -1,9 +1,12 @@
 import {WindowGrid} from './stream.js';
 import init,{open_atlas} from './tidal_atlas.js';
 const el=id=>document.getElementById(id), canvas=el('view'), status=el('status');
-const lite=new URLSearchParams(location.search).get('q')==='low'||(!location.search&&innerWidth<750);
-el('quality').href=lite?'?q=high':'?q=low';
+let lite=new URLSearchParams(location.search).get('q')==='low'||(!location.search&&innerWidth<750);
+function qualityLabel(){
+ el('quality').href=lite?'?q=high':'?q=low';
 el('quality').textContent=lite?'切换精细画质':'切换节能画质';
+}
+qualityLabel();
 function size(){
  const ratio=Math.min((lite?960:1536)/innerWidth,(lite?600:960)/innerHeight,devicePixelRatio);
  canvas.width=Math.round(innerWidth*ratio);canvas.height=Math.round(innerHeight*ratio);
@@ -62,6 +65,19 @@ async function run(){
  }
  const atlas=await open_atlas(canvas,lite);
  const grid=new WindowGrid(atlas,meta);
+ el('quality').onclick=e=>{
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();
+  const url=el('quality').href;
+  lite=!lite;
+  atlas.quality(lite);
+  clearTimeout(resize);
+  size();atlas.resize(canvas.width,canvas.height);
+  history.replaceState(null,'',url);
+  qualityLabel();
+  el('quality').hash=location.hash;
+  dirty=true;
+ };
  addEventListener('resize',()=>{
   clearTimeout(resize);
   resize=setTimeout(()=>{size();atlas.resize(canvas.width,canvas.height);dirty=true},150);

@@ -36,6 +36,8 @@ with sync_playwright() as p:
             else None
         ),
     )
+    tiles = []
+    t.on("request", lambda r: tiles.append(r.url) if "/tiles/" in r.url else None)
     t.goto(sys.argv[1])
 
     def ready():
@@ -88,9 +90,18 @@ with sync_playwright() as p:
     advance(n)
     t.wait_for_function("document.querySelector('canvas').dataset.zooming==='false'")
     pos = t.inner_text("#coord")
+    count = len(tiles)
+    n = frames()
+    t.evaluate("window.samePage=true")
     t.click("#quality")
     t.wait_for_url("**/?q=low*")
-    ready()
+    advance(n)
+    require(
+        t.evaluate("window.samePage && document.querySelector('canvas').width===960")
+        and count == len(tiles),
+        "切档发生重载或重复请求",
+    )
+    print("切档新增地形请求", len(tiles) - count)
     require(t.inner_text("#coord") == pos, "切换画质丢失位置")
     n = frames()
     t.set_viewport_size(dict(width=412, height=820))

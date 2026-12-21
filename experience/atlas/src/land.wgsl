@@ -126,7 +126,7 @@ fn atmosphere(base:vec3f,ray:vec3f,limit:f32,s:vec3f,day:f32,warm:f32,haze:vec3f
 fn biome(p:vec2i)->vec4f{
  let id=textureLoad(cover,(p+vec2i(5120))%vec2i(2560),0).x;
  switch id{
- case 10u:{return vec4f(.105,.185,.158,0);}
+ case 10u:{return vec4f(.105,.185,.158,-1);}
  case 30u:{return vec4f(.36,.42,.25,0);}
  case 40u:{return vec4f(.57,.5,.276,0);}
  case 50u:{return vec4f(.4,.342,.30,0);}
@@ -179,16 +179,25 @@ fn biome(p:vec2i)->vec4f{
  let border=(vec2f(noise(world*.09),noise(world*.11+43.))-.5)*.53;
  let uv=local*(4./f.cfg.z)+4.*f.origin.xy-.5+border;
  let k=vec2i(floor(uv));let w=smoothstep(vec2f(.02),vec2f(.98),fract(uv));
- let land=mix(mix(biome(k),biome(k+vec2i(1,0)),w.x),mix(biome(k+vec2i(0,1)),biome(k+1),w.x),w.y);
+ // 水域和林地分别插值，避免把湖边误判为森林。
+ let a=biome(k);let b=biome(k+vec2i(1,0));let c=biome(k+vec2i(0,1));let d=biome(k+1);
+ let land=mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
+ let weights=vec4f(1.-w.x,w.x,1.-w.x,w.x)*vec4f(1.-w.y,1.-w.y,w.y,w.y);
+ let masks=vec4f(a.a,b.a,c.a,d.a);
+ let lake=dot(weights,max(masks,vec4f(0.)));
+ let forest=dot(weights,max(-masks,vec4f(0.)));
  let canopy=noise(world*.024);
  let detail=(noise(world*.172)-.5)*(1.-smoothstep(3.,23.,footprint));
  let n=normal*sign(normal.y);
  let light=shadow(vec3f(world.x,i.rel.y+f.eye.y,world.y),sun)*direct;
  let diffuse=clamp(.66+dot(n,sun)*1.7,.32,1.45);
  let tint=mix(vec3f(1.04,1.03,.98),vec3f(1.43,1.09,.73),warm);
- let forest=(1.-smoothstep(.13,.29,land.r))*(1.-land.a);
+ // 林分色差与背光侧暗部随地理坐标固定。
+ let stand=noise(world*.0019)*.63+noise(world*.007)*.37;
+ let relief=canopy-noise((world+sun.xz*13.)*.024);
  let mottling=(canopy-.5)*.47+detail*.56+(noise(world*.003)-.5)*.35;
  var col=land.rgb*(vec3f(.34,.39,.46)*ambient+tint*light*diffuse*.8)*(1.+mottling);
+ col+=forest*(vec3f(.114,.127,.042)*(stand-.46)*ambient+vec3f(.106,.131,.079)*relief*light*(1.-smoothstep(10.,48.,footprint)));
  col+=forest*vec3f(.12,.105,.047)*max(0.,detail+canopy-.43)*light;
  let treegrain=noise(world*.115)*.7+noise(world*.174)*.3;
  col+=forest*vec3f(.166,.113,.048)*smoothstep(.28,.84,treegrain)*light*warm*(1.-smoothstep(4.,35.,footprint));
@@ -197,10 +206,19 @@ fn biome(p:vec2i)->vec4f{
  let reflectivity=.1+.62*pow(1.-abs(ray.y),3.);
  let skyMirror=mix(vec3f(.34,.49,.58),haze,smoothstep(.18,.76,1.-abs(ray.y)));
  let water=mix(vec3f(.043,.151,.205)*ambient,skyMirror*mix(.22,1.,day),reflectivity)*(.76+.24*light)+ripple*.042*day+glitter*tint*(.47+.83*ripple)*light;
- col=mix(col,water,land.a);
+ // 只在分类交界处模拟湿岸和浅水，远处恢复覆盖率。
+ let near=1.-smoothstep(6.,34.,footprint);
+ let wet=lake+detail*.16;
+ let bank=smoothstep(.03,.4,wet)*(1.-smoothstep(.42,.58,wet))*near;
+ let shallow=smoothstep(.4,.63,wet)*(1.-smoothstep(.64,.97,wet))*near;
+ col=mix(col,vec3f(.205,.18,.114)*ambient*(.54+.46*light),bank*.78);
+ col=mix(col,water+vec3f(.017,.064,.032)*shallow*day,mix(lake,smoothstep(.37,.59,wet),near));
  let range=length(i.rel.xz);
  let air=1.-exp(-range*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
  let rim=smoothstep(11100.,15600.,range);
- col=mix(col,haze,mix(air,1.,rim));
+ // 低处水汽更浓，远处林线逐渐偏冷。
+ let mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(600.,5200.,range);
+ let scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
+ col=mix(mix(col,scatter,air+(1.-air)*mist*.105),haze,rim);
  return vec4f(atmosphere(col,ray,length(i.rel),sun,day,warm,haze),1.);
 }

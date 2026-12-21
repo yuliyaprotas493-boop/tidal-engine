@@ -11,8 +11,8 @@ export class WindowGrid {
   this.moves=0;
   this.peak=0;
  }
- async read(key) {
-  const response=await fetch('tiles/'+key+'.gz.b64',{signal:AbortSignal.timeout(15000)});
+ async read(key,signal) {
+  const response=await fetch('tiles/'+key+'.gz.b64',{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
   if(!response.ok)throw Error('读取失败 '+key);
   const b64=await response.text();const bin=atob(b64.replace(/\s/g,''));const gz=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)gz[i]=bin.charCodeAt(i);const raw=await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   if(raw.byteLength!==460800)throw Error('瓦片长度异常 '+key);
@@ -23,14 +23,25 @@ export class WindowGrid {
  }
  prepare(cx,cz) {
   const batch={cx,cz,done:false,tiles:[]};
+  // 保留交集，旧区域的慢请求不能阻塞新机位。
+  const old=new Map(this.pending?.tiles.map(t=>[t.key,t]));
   this.pending=batch;
   for(let z=cz+2;z<cz+6;z++)for(let x=cx+2;x<cx+6;x++){
    const key=x+'-'+z,slot=x%4+4*(z%4);
-   if(this.slots.get(slot)!==key)batch.tiles.push({key,slot,x,z});
+   if(this.slots.get(slot)===key)continue;
+   const tile=old.get(key)??{key,slot,x,z,controller:new AbortController()};
+   old.delete(key);
+   batch.tiles.push(tile);
   }
+  for(const tile of old.values())tile.controller.abort();
   this.peak=Math.max(this.peak,batch.tiles.length*460800);
-  Promise.allSettled(batch.tiles.map(async tile=>{tile.bytes=await this.read(tile.key)}))
-    .then(results=>{batch.error=results.find(r=>r.status==='rejected')?.reason;batch.done=true});
+  for(const t of batch.tiles){
+   t.job??=this.read(t.key,t.controller.signal).then(bytes=>{t.bytes=bytes});
+  }
+  Promise.all(batch.tiles.map(t=>t.job)).then(()=>{batch.done=true},error=>{
+   batch.error=error;batch.done=true;
+   if(this.pending===batch)for(const t of batch.tiles)t.controller.abort();
+  });
  }
  update(x,z) {
   const sx=x/this.step,sz=z/this.step;
@@ -42,12 +53,13 @@ export class WindowGrid {
   const dz=need?cz:pick(sz+.13*Math.sign(sz-c.z));
   if(!need&&dx===c.x&&dz===c.z)return true;
   let p=this.pending;
-  if(p&&!p.done)return !need;
+
   if(!p||p.cx!==dx||p.cz!==dz){
+   if(p?.error)this.pending=null;
    this.prepare(dx,dz);
    return !need;
   }
-  if(!need)return true;
+  if(!need||!p.done)return !need;
   if(p.error){this.pending=null;throw p.error}
   for(const tile of p.tiles){
    this.atlas.install(tile.x,tile.z,tile.bytes);

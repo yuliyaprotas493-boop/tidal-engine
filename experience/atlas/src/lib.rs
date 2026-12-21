@@ -196,22 +196,7 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
             },
         ],
     });
-    // 前三个索引画天空。地形只上传一次索引，顶点由显卡按相机位置生成。
-    let side: u32 = if low { 144 } else { 256 };
-    let mut grid = vec![0, 1, 2];
-    for y in 0..side {
-        for x in 0..side {
-            let a = 3 + y * (side + 1) + x;
-            let b = a + side + 1;
-            grid.extend([a, b, a + 1, a + 1, b, b + 1]);
-        }
-    }
-    let count = grid.len() as u32;
-    let indices = device.create_buffer_init(&util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&grid),
-        usage: BufferUsages::INDEX,
-    });
+    let (indices, count, side) = mesh(&device, low);
     Ok(Atlas {
         device,
         queue,
@@ -287,6 +272,11 @@ impl Atlas {
             );
         }
         Ok(())
+    }
+    pub fn quality(&mut self, low: bool) {
+        if low != (self.side < 200) {
+            (self.indices, self.count, self.side) = mesh(&self.device, low);
+        }
     }
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
@@ -396,4 +386,25 @@ impl Atlas {
         self.queue.present(frame);
         Ok(true)
     }
+}
+
+fn mesh(device: &Device, low: bool) -> (Buffer, u32, u32) {
+    // 前三个索引画天空。切换画质时只重建索引，顶点由显卡按相机位置生成。
+    let side: u32 = if low { 144 } else { 256 };
+    let mut grid = Vec::with_capacity((side * side * 6 + 3) as usize);
+    grid.extend([0, 1, 2]);
+    for y in 0..side {
+        for x in 0..side {
+            let a = 3 + y * (side + 1) + x;
+            let b = a + side + 1;
+            grid.extend([a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    let count = grid.len() as u32;
+    let indices = device.create_buffer_init(&util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::cast_slice(&grid),
+        usage: BufferUsages::INDEX,
+    });
+    (indices, count, side)
 }
