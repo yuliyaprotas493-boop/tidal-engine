@@ -290,9 +290,37 @@ fn build_specs() -> Vec<Spec> {
     // ---- M06 birdwatching tower: replaces the old procedural tower at (-34,-52) ----
     v.push(Spec::ground("M06", "BirdwatchingTower_LOD0", -33.0, -51.0, 25.0, 1.0, -0.10));
 
-    // M07 GLB birches retired in item 3: their solid ellipsoid crowns are
-    // replaced by procedural leaf-card birches (scene::foliage::build_birches),
-    // so the M07 flag stays false and the procedural group is built.
+    // V16: Re-enable V14 PBR M07 birches (curved alpha-cutout branch cards +
+    // peeling silver-birch bark) and add multi-biome groves across the flight corridor.
+    push_m07_specs(&mut v);
+    let m07_extra: [(&'static str, f32, f32, f32, f32); 14] = [
+        // Western birch-bog margin (breaks up homogeneous spruce wall)
+        ("Birch_V1_TallSlim", -42.0, -24.0, 30.0, 0.86),
+        ("Birch_V4_BroadCrown", -48.5, -16.0, 145.0, 0.88),
+        ("Birch_V2_TwinStem", -38.0, -8.5, 220.0, 0.84),
+        ("Birch_V5_CurvedSparse", -45.0, 4.0, 80.0, 0.85),
+        ("Birch_V3_Leaning", -34.0, 14.5, 310.0, 0.82),
+        // Southern farmstead birch windbreak
+        ("Birch_V4_BroadCrown", -44.0, 28.0, 110.0, 0.90),
+        ("Birch_V1_TallSlim", -26.0, 34.0, 195.0, 0.88),
+        ("Birch_V2_TwinStem", -12.0, 38.0, 45.0, 0.85),
+        // Eastern lakeshore sunlit birches (near sauna & dock)
+        ("Birch_V3_Leaning", 29.0, -14.0, 265.0, 0.84),
+        ("Birch_V1_TallSlim", 36.5, -6.0, 15.0, 0.88),
+        ("Birch_V5_CurvedSparse", 34.0, 6.5, 130.0, 0.82),
+        ("Birch_V4_BroadCrown", 42.0, -28.0, 70.0, 0.90),
+        // Northern distant mixed canopy breaks
+        ("Birch_V2_TwinStem", 12.0, -92.0, 180.0, 0.86),
+        ("Birch_V4_BroadCrown", -14.0, -96.0, 50.0, 0.88),
+    ];
+    for (part, x, z, yaw, scale) in m07_extra {
+        v.push(Spec::ground("M07", part, x, z, yaw, scale, -0.08));
+    }
+
+    // ---- Secondary farmstead & lakeside observation landmarks across flight corridor ----
+    v.push(Spec::ground("M04", "RedBarn_V1_Intact", -36.0, 25.0, 28.0, 0.94, -0.22));
+    v.push(Spec::ground("M05", "ObservationShedScope_LOD0", 24.5, 11.5, -142.0, 0.96, -0.05));
+    v.push(Spec::ground("M06", "BirdwatchingTower_LOD0", 41.0, -24.0, -68.0, 0.95, -0.10));
 
     // ---- M08 Scots pines: right mixed belt, orange upper trunks + umbrella crowns ----
     let m08: [(&'static str, f32, f32, f32, f32); 13] = [
@@ -338,7 +366,7 @@ fn build_specs() -> Vec<Spec> {
     }
 
     // ---- M10 grey alder / willow shrubs along field edges + ditch run ----
-    let m10: [(&'static str, f32, f32, f32, f32); 8] = [
+    let m10: [(&'static str, f32, f32, f32, f32); 13] = [
         ("AlderWillowShrub_V1_GreyAlderClump", -16.5, -27.5, 25.0, 1.00),
         ("AlderWillowShrub_V2_UprightWillow", -23.0, -31.0, 130.0, 1.05),
         ("AlderWillowShrub_V3_LowDenseShrub", -28.5, -35.5, 70.0, 1.15),
@@ -347,7 +375,39 @@ fn build_specs() -> Vec<Spec> {
         ("AlderWillowShrub_V2_UprightWillow", 31.0, -40.0, 15.0, 0.95),
         ("AlderWillowShrub_V3_LowDenseShrub", 35.5, -36.0, 100.0, 1.05),
         ("AlderWillowShrub_V2_UprightWillow", -18.5, -46.0, 310.0, 1.00),
+        // Eastern lakeshore & southern ditch willow thickets
+        ("AlderWillowShrub_V1_GreyAlderClump", 22.0, 6.5, 45.0, 1.05),
+        ("AlderWillowShrub_V3_LowDenseShrub", 18.5, 15.0, 160.0, 1.10),
+        ("AlderWillowShrub_V2_UprightWillow", 31.0, 19.5, 290.0, 1.00),
+        ("AlderWillowShrub_V1_GreyAlderClump", -24.0, 16.0, 85.0, 1.00),
+        ("AlderWillowShrub_V3_LowDenseShrub", -32.0, -14.0, 210.0, 1.12),
     ];
+    // Additional Scots pine dry-ridge clusters (south-west & far-east)
+    let m08_ridge: [(&'static str, f32, f32, f32, f32); 8] = [
+        ("ScotsPine_V4_OldBroad", 48.0, -44.0, 40.0, 0.92),
+        ("ScotsPine_V2_LeaningWindswept", 54.0, -34.0, 160.0, 0.90),
+        ("ScotsPine_V5_TallFlatTop", 45.0, -16.0, 250.0, 0.88),
+        ("ScotsPine_V1_YoungStraight", 52.0, -8.0, 85.0, 0.90),
+        ("ScotsPine_V3_ForkedCrown", -48.0, 12.0, 115.0, 0.92),
+        ("ScotsPine_V4_OldBroad", -52.0, 30.0, 230.0, 0.90),
+        ("ScotsPine_V2_LeaningWindswept", -22.0, 42.0, 305.0, 0.88),
+        ("ScotsPine_V5_TallFlatTop", 8.0, 40.0, 20.0, 0.86),
+    ];
+    for (part, x, z, yaw, scale) in m08_ridge {
+        v.push(Spec::ground("M08", part, x, z, yaw, scale, -0.10));
+    }
+    // Additional Norway spruce shelterbelts (far-west & north-east)
+    let m09_belt: [(&'static str, f32, f32, f32, f32); 6] = [
+        ("NorwaySpruce_V2_TallDense", -54.0, -42.0, 60.0, 0.86),
+        ("NorwaySpruce_V5_GiantSpire", -58.0, -28.0, 140.0, 0.84),
+        ("NorwaySpruce_V4_OldWide", -52.0, -4.0, 215.0, 0.85),
+        ("NorwaySpruce_V1_ClassicCone", 46.0, -56.0, 95.0, 0.86),
+        ("NorwaySpruce_V3_NarrowSparse", 58.0, -52.0, 185.0, 0.84),
+        ("NorwaySpruce_V5_GiantSpire", -8.0, 44.0, 310.0, 0.82),
+    ];
+    for (part, x, z, yaw, scale) in m09_belt {
+        v.push(Spec::ground("M09", part, x, z, yaw, scale, -0.12));
+    }
     for (part, x, z, yaw, scale) in m10 {
         v.push(Spec::ground("M10", part, x * 1.2 - 14.0, z - 17.0, yaw, scale * 0.72, -0.08));
     }
