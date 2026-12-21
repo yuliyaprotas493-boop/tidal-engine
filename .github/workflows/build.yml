@@ -1,8 +1,7 @@
 name: build
 
-# Cloud acceptance gate: every push to main and every PR must build the
-# WASM engine on a clean runner. A red run means not done, whatever a
-# local machine claimed. No private data or secrets are used here.
+# Cloud acceptance gate: every push to main and every PR must build both
+# main engine and Atlas WASM on a clean runner and pass all automated tests.
 on:
   push:
     branches: [main]
@@ -12,7 +11,6 @@ on:
 permissions:
   contents: read
 
-# One build per ref at a time; a newer push supersedes the older run.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -28,8 +26,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Fail the gate if credentials or machine-local paths sneak in.
-          # Patterns only; this step never prints matched secret values.
           if grep -RInIE \
               --exclude-dir=.git --exclude-dir=target \
               --exclude='build.yml' \
@@ -54,7 +50,22 @@ jobs:
       - name: Cache cargo build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: experience/engine
+          workspaces: |
+            experience/engine
+            experience/atlas
+
+      - name: Run Rust unit tests (engine)
+        shell: bash
+        run: cargo test --manifest-path experience/engine/Cargo.toml
+
+      - name: Run JS contract & Atlas integrity tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/*.test.js
+          python3 -m pip install --quiet numpy
+          python3 experience/atlas/tools/test_bounce.py
+          python3 experience/atlas/tools/verify.py
 
       - name: Install wasm-bindgen 0.2.130 and binaryen
         shell: bash
@@ -71,23 +82,24 @@ jobs:
           wasm-bindgen --version
           wasm-opt --version
 
-      - name: Build WASM engine
-        shell: bash
-        run: bash experience/engine/build.sh
-
-      - name: Enforce size budget (wasm <= 3 MB)
+      - name: Build main WASM engine & enforce size budget (<= 3 MB)
         shell: bash
         run: |
           set -euo pipefail
+          bash experience/engine/build.sh
           WASM=experience/web/pkg/tidal_engine_bg.wasm
           SIZE=$(stat -c%s "$WASM")
           echo "tidal_engine_bg.wasm = $SIZE bytes"
           if [ "$SIZE" -gt 3145728 ]; then
-            echo "::error::wasm exceeds 3 MB budget"
+            echo "::error::engine wasm exceeds 3 MB budget"
             exit 1
           fi
 
-      - name: Upload web artifact
+      - name: Build Atlas WASM & enforce size budget (<= 3 MB)
+        shell: bash
+        run: bash experience/atlas/build.sh
+
+      - name: Upload web artifacts
         uses: actions/upload-artifact@v4
         with:
           name: tidal-engine-web-${{ github.sha }}
@@ -95,5 +107,10 @@ jobs:
             experience/web/index.html
             experience/web/pkg/tidal_engine.js
             experience/web/pkg/tidal_engine_bg.wasm
+            experience/atlas/web/index.html
+            experience/atlas/web/atlas.js
+            experience/atlas/web/stream.js
+            experience/atlas/web/tidal_atlas.js
+            experience/atlas/web/tidal_atlas_bg.wasm.b64
           if-no-files-found: error
           retention-days: 14
