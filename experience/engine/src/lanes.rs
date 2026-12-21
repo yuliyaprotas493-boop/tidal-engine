@@ -169,6 +169,25 @@ pub const PLACEMENTS: &[Placement] = &[
     pl!(9,  "M26", M26, "M26_V2_BrokenLeaning", Day, 39.0, -32.0, 52.0, 1.0, 0.0),
     pl!(9,  "M27", M27, "M27_V3_OpenHay", Day, 35.5, -28.0, -40.0, 1.10, 0.02),
     pl!(12, "M35", M35, "M35_V2_FernClump", Day, 45.5, -40.0, 80.0, 1.40, 0.0),
+    // ---- V17 Ecological Zonation Reuse: Ostrobothnia Marsh Pools, Wildflower Drifts & Rural Powerline ----
+    // Zone 1: Damp peat marsh pool chains near west wetland & east lake cove
+    pl!(8,  "M22", M22, "M22_V2_FenChain", Day, -27.5, -24.5, 22.0, 0.95, 0.02),
+    pl!(8,  "M22", M22, "M22_V3_PoolCluster", Day, 19.5, 4.5, -35.0, 0.95, 0.02),
+    pl!(8,  "M22", M22, "M22_V1_ThreePools", Day, -18.0, 8.0, 14.0, 0.90, 0.02),
+    // Zone 2: Golden marsh marigolds (Caltha palustris) & Ostrobothnia meadowsweet along pool rims & boardwalks
+    pl!(12, "M34", M34, "M34_V3_ButtercupYellow", Day, -23.0, -22.0, 35.0, 1.35, 0.0),
+    pl!(12, "M34", M34, "M34_V3_ButtercupYellow", Day, -29.5, -25.8, 110.0, 1.30, 0.0),
+    pl!(12, "M34", M34, "M34_V3_ButtercupYellow", Day, 17.5, 5.2, 65.0, 1.35, 0.0),
+    pl!(12, "M34", M34, "M34_V2_DaisyWhite", Day, 23.0, 1.5, 25.0, 1.35, 0.0),
+    pl!(12, "M34", M34, "M34_V2_DaisyWhite", Day, -19.5, 13.8, 80.0, 1.40, 0.0),
+    pl!(12, "M34", M34, "M34_V1_LupinePurple", Day, -26.0, 16.0, 45.0, 1.35, 0.0),
+    pl!(12, "M34", M34, "M34_V1_LupinePurple", Day, 31.2, -7.2, 135.0, 1.30, 0.0),
+    pl!(12, "M34", M34, "M34_V4_MixedPatch", Day, -15.5, 9.5, 15.0, 1.35, 0.0),
+    pl!(12, "M34", M34, "M34_V4_MixedPatch", Day, 27.5, -10.5, 90.0, 1.30, 0.0),
+    pl!(12, "M34", M34, "M34_V4_MixedPatch", Day, -32.0, 18.0, 55.0, 1.35, 0.0),
+    // Zone 3: Continuous Finnish rural timber powerline along eastern farm corridor
+    pl!(12, "M37", M37, "M37_V2_PoleSpan", Day, 39.5, -16.5, 68.1, 1.0, -0.2),
+    pl!(12, "M37", M37, "M37_V1_SinglePole", Day, -40.5, 12.0, 15.0, 0.95, -0.2),
     // ---- lane 11 夜飞星空晨雾: M32 dome + M33 mist banks + M02 night-flight geese ----
     pl!(11, "M32", M32, "M32_V1_StarDome", NightDome, 0.0, -24.0, 0.0, 1.0, 2.0),
     pl!(11, "M33", M33, "M33_V1_RiverMistBand", Mist, -10.5, -14.5, -12.0, 0.95, 0.35),
