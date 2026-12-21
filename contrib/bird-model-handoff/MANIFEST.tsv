@@ -1,0 +1,30 @@
+file	bytes	sha256	contents
+barnacle-goose/folded-feathers/M01-Branta-Folded-Fine-Bars-LOD0.glb	913188	cac23959eae4c63780bd9ba9f40242e4b9a2748e46a43033b8dac10b4f1f4079	1 skin(s); 5 animation(s)
+barnacle-goose/folded-feathers/M01-Branta-Folded-Fine-Bars-LOD1.glb	366264	623e4f348261c28b3873abde49a872dd27ae728d7aa0e5702c2cb6a468798394	1 skin(s); 5 animation(s)
+barnacle-goose/walk-anatomy-lod0/M01-Branta-Both-Upper-Legs-Anatomy-Study-LOD0.glb	940780	3b246fc18a05df297addde56909ade295fc14ba73cbd1478c773c687940a7dee	1 skin(s); 6 animation(s)
+barnacle-goose/walk-anatomy-lod1/M01-Branta-Both-Upper-Legs-Anatomy-Study-LOD1.glb	393852	b06d246dc399ffd4be4627a9a4cd5d60f22d1bb5eff94567413ac07e2f4cf189	1 skin(s); 6 animation(s)
+caspian-tern/精模_CaspianTern_LOD0.blend	3806492	60f1cff03093b83f1e3f42f69a31cf3613a156662381cde082fc4a0b227628bc	Blender source
+caspian-tern/精模_CaspianTern_LOD0.glb	870104	7f644876a8d525820d35feeac9f41923a62277546c67455dcd718f23a2e3333c	1 skin(s); 6 animation(s)
+caspian-tern/精模_CaspianTern_LOD1.glb	428196	52a66f6115980f600fccd3a172fc2fa09b628e0b39d97936c2c848a09035332d	1 skin(s); 6 animation(s)
+red-kite/tail-only/New-RedKite-Tail-Module.glb	171312	d6679465441a56be02e5d53b3af48ed5906494410c77c94c3c9ebddba51455a7	1 skin(s); 2 animation(s)
+rough-legged-hawk/精模_RoughLeggedHawk_LOD0.blend	10130824	ad24cb51c530a0defa3f9cc2361621901e9186d352ef3534448df5c62e277c1f	Blender source
+rough-legged-hawk/精模_RoughLeggedHawk_LOD0.glb	4080876	b2336139872851f30a807cf2dfaaaabaabfe231022023afbed6bb6ce58e7e92e	1 skin(s); 6 animation(s)
+rough-legged-hawk/精模_RoughLeggedHawk_LOD1.glb	902764	0b04482539dec7d4d859b308180a87f35a977209452ef4ea5149c921b79a4420	1 skin(s); 6 animation(s)
+white-fronted-goose/cinematic-source/Anser-Cinematic.blend	6535039	eb0a4601fc29f3ea952adae69c91c308aeef1ade7b6d590fd8a828c73949100d	Blender source
+white-fronted-goose/cinematic-source/Anser_albifrons_Cinematic.glb	3258672	330b50790e0122ce72dac28b3ad6b382ab573a20743bbc819c2ea72bb58b137c	1 skin(s); 3 animation(s)
+white-fronted-goose/lighting-study/M02_Anser_Eye_Low_Reflection_LOD0.glb	1281108	8f68504c951fc125ec4f842429a1ddeecc8eef531db14c03bdfce83f28b71875	1 skin(s); 3 animation(s)
+white-fronted-goose/lighting-study/M02_Anser_Eye_Low_Reflection_LOD1.glb	209752	8e3a420c050c333b66ecf3d77ee7e1efcb831cafd5ea35a1a5db92cd3a46f2a4	1 skin(s); 3 animation(s)
+white-stork/flight-lod1/精模_WhiteStork_LOD1.blend	6048360	582ad5262350b64f952358ad584ca627d564ab4c8196eeb38b3573349f183a98	Blender source
+white-stork/flight-lod1/精模_WhiteStork_LOD1.glb	761252	a3e5f8201b9b1d565934218bb4e41dad87bc60397cd6c4050d19b0c1c1602165	1 skin(s); 7 animation(s)
+white-stork/ground-stance/精模_WhiteStork_LOD0.blend	13393600	107cc2b86edd31382c02632e0d78447ba02bcfd178e9eb6aa660b4f712164748	Blender source
+white-stork/ground-stance/精模_WhiteStork_LOD0.glb	4484624	6608385805426e8e536cd30f0900d2da1aeca527641d94123e74e17faa4d8fbb	1 skin(s); 7 animation(s)
+white-stork/ground-stance/精模_WhiteStork_LOD1.glb	873316	eea27f654ebe5e53b4503430d638122a988ed2f5499d50518e15b9d2cb22ff2d	1 skin(s); 7 animation(s)
+white-stork/wing-experiment/精模_WhiteStork_LOD0.blend	13149852	c50a05b4a3957e7d06ff08e10530a45370ab2f3c6f537374c80a563e9383d189	Blender source
+white-stork/wing-experiment/精模_WhiteStork_LOD0.glb	4358944	17dd9ff4ccd3bddd20bbedde41697068a1a809d2a6ef0e0f424adf2bcf6fb60f	1 skin(s); 7 animation(s)
+white-stork/wing-experiment/精模_WhiteStork_LOD1.glb	873316	eea27f654ebe5e53b4503430d638122a988ed2f5499d50518e15b9d2cb22ff2d	1 skin(s); 7 animation(s)
+wood-stork/eye/精模_WoodStork_LOD0.blend	9536237	ab1846c5cbee738d3fc7ef8052a1f035d518d757717cad1177bc77edce4dd755	Blender source
+wood-stork/eye/精模_WoodStork_LOD0.glb	3773672	f68c1714692f37336bdf5c24343546d666842eb0ae5b4156fe17fe6127696e05	1 skin(s); 6 animation(s)
+wood-stork/eye/精模_WoodStork_LOD1.glb	698536	32b89ab35f744ef36596ec84fd7345ab118b962ccf3e6d2357911271619f4763	1 skin(s); 6 animation(s)
+wood-stork/glide/精模_WoodStork_LOD0.blend	10241393	cfdaa6c7270b5f261b72ddb565a87abcd746a96fcbb0868fa6b04781c50ad2ca	Blender source
+wood-stork/glide/精模_WoodStork_LOD0.glb	4145052	f87c359358e99ff5fb49193da8132576d62451f41f4bca9beb144cea9d04084d	1 skin(s); 6 animation(s)
+wood-stork/glide/精模_WoodStork_LOD1.glb	798056	99b2aebb930ca0379969a5a2339661f10a086d3fbc22a2d51a62ac6bc30d3445	1 skin(s); 6 animation(s)
