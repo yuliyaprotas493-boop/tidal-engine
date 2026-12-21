@@ -269,7 +269,7 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         view_formats: vec![],
     };
     let state = RenderState::new(&device, &surface, config);
-    let renderer = SceneRenderer::new(&device, format);
+    let mut renderer = SceneRenderer::new(&device, format);
 
     // ---- Real DEM terrain (raw f32 heights, never modified) ------------------
     let mut terrain = load_real_terrain();
@@ -300,6 +300,9 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
 
     // ---- m25: M01-M10 Blender rough models (runtime GLB fetch, LOD0/LOD1) ----
     let model_bundle = crate::models_m01_m10::load_model_bundle(&terrain).await;
+    if let Some((aw, ah, alb, det)) = crate::models_m01_m10::fetch_pbr_atlas().await {
+        renderer.upload_pbr_atlas(&device, &queue, aw, ah, &alb, &det);
+    }
     let model_flags = model_bundle.flags;
     let model_load_report = model_bundle.load_report;
     let mut model_lods: Vec<ModelLodGpu> = Vec::new();

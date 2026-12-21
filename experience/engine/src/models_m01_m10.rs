@@ -524,14 +524,14 @@ fn bake_lod(asset: &ParsedAsset, lod: u8, spec: &Spec, terrain: &Terrain) -> Opt
             // 白桦冠层按世界坐标扰动，保持共享顶点一致，树干不变。
             let mut point = [wx, wy, wz];
             let mut tint = v.color;
-            if spec.item == "M07" && wy > gy + 3.0 && tint[1] > tint[2] * 1.4 {
+            if v.uv[0] < 0.0 && spec.item == "M07" && wy > gy + 3.0 && tint[1] > tint[2] * 1.4 {
                 let gust = (wx * 7.2 + wy * 3.1 + wz * 1.77).sin();
                 point[0] += 0.52 * gust;
                 point[1] += 0.44 * (wy * 5.7 - wx * 6.3).cos();
                 point[2] += 0.45 * (wz * 4.1 + wy * 6.1).sin();
                 tint = [0.16 + 0.08*gust, 0.24 + 0.09*gust, 0.096 + 0.03*gust];
             }
-            out.push(Vertex::new_linear(point, [nx * inv, ny * inv, nz * inv], tint).with_aux(v.aux));
+            out.push(Vertex::new_linear(point, [nx * inv, ny * inv, nz * inv], tint).with_aux(v.aux).with_uv(v.uv));
         }
     }
     Some(out)
@@ -651,4 +651,31 @@ pub async fn load_model_bundle(terrain: &Terrain) -> ModelBundle {
         err_json.join(",")
     );
     ModelBundle { flags, placements, load_report }
+}
+/// Fetch and decode the Nordic PBR foliage & surface atlas PNGs via browser ImageBitmap + 2D canvas.
+pub async fn fetch_pbr_atlas() -> Option<(u32, u32, Vec<u8>, Vec<u8>)> {
+    let (w, h, alb) = fetch_png_rgba("../assets/models/scene_pbr_atlas_albedo.png").await?;
+    let (w2, h2, det) = fetch_png_rgba("../assets/models/scene_pbr_atlas_detail.png").await?;
+    if w == w2 && h == h2 { Some((w, h, alb, det)) } else { None }
+}
+
+async fn fetch_png_rgba(url: &str) -> Option<(u32, u32, Vec<u8>)> {
+    let win = web_sys::window()?;
+    let resp_val = JsFuture::from(win.fetch_with_str(url)).await.ok()?;
+    let resp: web_sys::Response = resp_val.dyn_into().ok()?;
+    if !resp.ok() { return None; }
+    let blob_val = JsFuture::from(resp.blob().ok()?).await.ok()?;
+    let blob: web_sys::Blob = blob_val.dyn_into().ok()?;
+    let bmp_val = JsFuture::from(win.create_image_bitmap_with_blob(&blob).ok()?).await.ok()?;
+    let bmp: web_sys::ImageBitmap = bmp_val.dyn_into().ok()?;
+    let w = bmp.width();
+    let h = bmp.height();
+    let doc = win.document()?;
+    let canvas: web_sys::HtmlCanvasElement = doc.create_element("canvas").ok()?.dyn_into().ok()?;
+    canvas.set_width(w);
+    canvas.set_height(h);
+    let ctx: web_sys::CanvasRenderingContext2d = canvas.get_context("2d").ok()??.dyn_into().ok()?;
+    ctx.draw_image_with_image_bitmap(&bmp, 0.0, 0.0).ok()?;
+    let img_data = ctx.get_image_data(0.0, 0.0, w as f64, h as f64).ok()?;
+    Some((w, h, img_data.data().0))
 }

@@ -249,7 +249,7 @@ pub async fn load_lane_meshes(terrain: &Terrain) -> LaneMeshes {
                 [p.x + rx, gy + v.position[1] * p.scale, p.z + rz],
                 [nx, v.normal[1], nz],
                 v.color,
-            ).with_aux(v.aux)
+            ).with_aux(v.aux).with_uv(v.uv)
         }));
         let tris = (dst.len() - base) / 3;
         lane_tris[p.lane as usize] += tris;

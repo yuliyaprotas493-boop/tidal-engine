@@ -167,12 +167,16 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
             let pos_view = accessor_view(&json, bin, pos_idx)?;
             let nrm_view = attrs["NORMAL"].as_u64().map(|i| accessor_view(&json, bin, i as usize)).transpose()?;
             let col_view = attrs["COLOR_0"].as_u64().map(|i| accessor_view(&json, bin, i as usize)).transpose()?;
+            let uv_view = attrs["TEXCOORD_0"].as_u64().map(|i| accessor_view(&json, bin, i as usize)).transpose()?;
             let idx_view = prim["indices"].as_u64().map(|i| accessor_view(&json, bin, i as usize)).transpose()?;
-            // 只标记白颊黑雁覆羽，局部坐标随个体旋转和缩放。
-            let wing = name.starts_with("BarnacleGoose_") && prim["material"].as_u64()
+            let mat_name = prim["material"].as_u64()
                 .and_then(|i| materials.get(i as usize))
                 .and_then(|m| m["name"].as_str())
-                .is_some_and(|s| s.starts_with("goose_grey_dark_"));
+                .unwrap_or("");
+            let use_pbr = mat_name.starts_with("pbr_");
+            let is_foliage = mat_name == "pbr_atlas_foliage";
+            // 只标记白颊黑雁覆羽，局部坐标随个体旋转和缩放。
+            let wing = name.starts_with("BarnacleGoose_") && mat_name.starts_with("goose_grey_dark_");
             let base_col: [f32; 3] = prim["material"].as_u64()
                 .and_then(|mi| materials.get(mi as usize))
                 .and_then(|m| m["pbrMetallicRoughness"]["baseColorFactor"].as_array().map(|a| {
@@ -199,7 +203,18 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
                     .map(|c| [c[0] * base_col[0], c[1] * base_col[1], c[2] * base_col[2]])
                     .unwrap_or(base_col);
                 let c = if wing { [-1.0,p[2],p[1]] } else { c };
-                verts.push(Vertex::new_linear([p[0], p[1], p[2]], n.to_array(), c));
+                let uv = if use_pbr {
+                    uv_view.as_ref()
+                        .and_then(|v| v.read(idx as usize))
+                        .filter(|u| u.len() >= 2)
+                        .map(|u| [u[0], u[1]])
+                        .unwrap_or([-1.0, -1.0])
+                } else {
+                    [-1.0, -1.0]
+                };
+                let mut vtx = Vertex::new_linear([p[0], p[1], p[2]], n.to_array(), c).with_uv(uv);
+                if is_foliage { vtx = vtx.with_aux(-1.0); }
+                verts.push(vtx);
             }
         }
         parts.push(GlbPart { name, vertices: verts });
