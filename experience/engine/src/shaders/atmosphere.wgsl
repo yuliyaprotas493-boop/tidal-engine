@@ -29,8 +29,8 @@ struct SceneUniform {
 @group(2) @binding(0) var pbr_albedo: texture_2d<f32>;
 @group(2) @binding(1) var pbr_detail: texture_2d<f32>;
 @group(2) @binding(2) var pbr_sampler: sampler;
-// 2048 sun shadow map, PCF 3x3. Returns 1 = lit, 0 = shadowed.
-fn shadow_factor(wp: vec3<f32>) -> f32 {
+// 2048 sun shadow map, rotated 9-tap Poisson-disk soft PCF with slope-scaled bias.
+fn shadow_factor(wp: vec3<f32>, ndotl: f32) -> f32 {
     if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
     let clip = scene.light_view_proj * vec4<f32>(wp, 1.0);
     if (clip.w <= 0.0) { return 1.0; }
@@ -40,13 +40,27 @@ fn shadow_factor(wp: vec3<f32>) -> f32 {
         return 1.0;
     }
     let texel = 1.0 / 2048.0;
-    let bias = 0.0012;
+    let radius = texel * 2.15;
+    let bias = 0.00085 + 0.00135 * (1.0 - clamp(ndotl, 0.0, 1.0));
+    let ang = fract(sin(dot(wp.xz, vec2<f32>(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+    let ca = cos(ang);
+    let sa = sin(ang);
+    let rot = mat2x2<f32>(ca, -sa, sa, ca);
+    let offsets = array<vec2<f32>, 9>(
+        vec2<f32>( 0.000,  0.000),
+        vec2<f32>( 0.926,  0.145),
+        vec2<f32>(-0.842, -0.312),
+        vec2<f32>( 0.214,  0.892),
+        vec2<f32>(-0.186, -0.914),
+        vec2<f32>( 0.618, -0.624),
+        vec2<f32>(-0.594,  0.648),
+        vec2<f32>( 0.442,  0.418),
+        vec2<f32>(-0.468, -0.392)
+    );
     var sum = 0.0;
-    for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-            sum += textureSampleCompareLevel(shadow_map, shadow_sampler,
-                uv + vec2<f32>(f32(dx) * texel, f32(dy) * texel), ndc.z - bias);
-        }
+    for (var i = 0u; i < 9u; i++) {
+        let off = (rot * offsets[i]) * radius;
+        sum += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + off, ndc.z - bias);
     }
     return sum / 9.0;
 }
@@ -87,8 +101,13 @@ fn output_color_alpha(linear: vec3<f32>, a: f32) -> vec4<f32> {
 }
 fn hemisphere_ambient(n: vec3<f32>) -> vec3<f32> {
     let sky = scene.ambient_occlusion.rgb;
-    let ground = sky * vec3<f32>(0.55, 0.50, 0.42);
-    return mix(ground, sky, 0.5 + 0.5 * n.y);
+    let meadow_bounce = sky * vec3<f32>(0.48, 0.51, 0.35);
+    let horizon = sky * vec3<f32>(0.86, 0.89, 0.90);
+    let h_t = clamp(n.y, -1.0, 1.0);
+    if (h_t >= 0.0) {
+        return mix(horizon, sky * vec3<f32>(0.96, 1.00, 1.06), h_t);
+    }
+    return mix(horizon, meadow_bounce, -h_t);
 }
 fn sun_direct(ndotl: f32) -> vec3<f32> {
     return scene.sun_color_intensity.rgb * ndotl * scene.sun_color_intensity.w;
@@ -222,9 +241,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         albedo = input.color * grain;
     }
 
+    // Subtle world-space macro variation so reused props & trees weather organically
+    let macro_var = 0.94 + 0.12 * value_noise(wp.xz * 0.085);
+    albedo *= macro_var;
+
     let ndotl = max(dot(n_eff, sun_dir), 0.0);
     let hemi = hemisphere_ambient(n_eff);
-    let shad = shadow_factor(wp);
+    let shad = shadow_factor(wp, ndotl);
     let direct = sun_direct(ndotl) * shad;
 
     let half_v = normalize(sun_dir + view_dir);
