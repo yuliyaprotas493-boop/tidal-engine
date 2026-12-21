@@ -26,7 +26,7 @@ if command -v wasm-opt >/dev/null; then
   if wasm-opt \
       --enable-sign-ext --enable-bulk-memory --enable-mutable-globals \
       --enable-nontrapping-float-to-int --enable-reference-types \
-      --enable-multivalue \
+      --enable-multivalue --enable-externref --enable-reference-types \
       -Oz "$PKG_WASM" -o "$TMP_OPT"; then
     AFTER=$(stat -c%s "$TMP_OPT" 2>/dev/null || stat -f%z "$TMP_OPT")
     if [[ "$AFTER" -lt "$BEFORE" ]]; then
