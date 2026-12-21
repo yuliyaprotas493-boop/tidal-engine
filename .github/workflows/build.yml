@@ -1,0 +1,99 @@
+name: build
+
+# Cloud acceptance gate: every push to main and every PR must build the
+# WASM engine on a clean runner. A red run means not done, whatever a
+# local machine claimed. No private data or secrets are used here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One build per ref at a time; a newer push supersedes the older run.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan for secrets and local paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fail the gate if credentials or machine-local paths sneak in.
+          # Patterns only; this step never prints matched secret values.
+          if grep -RInIE \
+              --exclude-dir=.git --exclude-dir=target \
+              --exclude='build.yml' \
+              -e 'ghp_[A-Za-z0-9]{20,}' \
+              -e 'github_pat_[A-Za-z0-9_]{20,}' \
+              -e 'sk-[A-Za-z0-9]{20,}' \
+              -e 'AKIA[0-9A-Z]{16}' \
+              -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' \
+              -e '[A-Za-z]:\\Users\\' \
+              -e '/home/[a-z]+/' \
+              . ; then
+            echo "::error::secret or local-path pattern found (see file:line above)"
+            exit 1
+          fi
+          echo "scan clean"
+
+      - name: Install Rust (stable, wasm32 target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: experience/engine
+
+      - name: Install wasm-bindgen 0.2.130 and binaryen
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/wasm-bindgen.tar.gz \
+            https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf /tmp/wasm-bindgen.tar.gz -C /tmp
+          sudo install -m 0755 \
+            /tmp/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/wasm-bindgen \
+            /usr/local/bin/wasm-bindgen
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binaryen
+          wasm-bindgen --version
+          wasm-opt --version
+
+      - name: Build WASM engine
+        shell: bash
+        run: bash experience/engine/build.sh
+
+      - name: Enforce size budget (wasm <= 3 MB)
+        shell: bash
+        run: |
+          set -euo pipefail
+          WASM=experience/web/pkg/tidal_engine_bg.wasm
+          SIZE=$(stat -c%s "$WASM")
+          echo "tidal_engine_bg.wasm = $SIZE bytes"
+          if [ "$SIZE" -gt 3145728 ]; then
+            echo "::error::wasm exceeds 3 MB budget"
+            exit 1
+          fi
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tidal-engine-web-${{ github.sha }}
+          path: |
+            experience/web/index.html
+            experience/web/pkg/tidal_engine.js
+            experience/web/pkg/tidal_engine_bg.wasm
+          if-no-files-found: error
+          retention-days: 14
