@@ -381,9 +381,8 @@ fn decode_b64(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
-    let resp_val = JsFuture::from(window.fetch_with_str(url))
+async fn finish_fetch_bytes(url: &str, promise: js_sys::Promise) -> Result<Vec<u8>, String> {
+    let resp_val = JsFuture::from(promise)
         .await
         .map_err(|e| format!("fetch rejected: {e:?}"))?;
     let resp: web_sys::Response = resp_val.dyn_into().map_err(|_| "fetch: not a Response".to_string())?;
@@ -394,6 +393,11 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     let buf = JsFuture::from(ab).await.map_err(|e| format!("array_buffer rejected: {e:?}"))?;
     let bytes = js_sys::Uint8Array::new(&buf).to_vec();
     if url.ends_with(".b64") { decode_b64(&bytes) } else { Ok(bytes) }
+}
+
+async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
+    finish_fetch_bytes(url, window.fetch_with_str(url)).await
 }
 
 /// Already-authored M02 bind-pose mesh. Stage 1 doesn't prefetch M02, so
@@ -567,19 +571,27 @@ pub async fn load_model_bundle(terrain: &Terrain) -> ModelBundle {
     let mut assets: HashMap<&'static str, ParsedAsset> = HashMap::new();
     let mut infos: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
+    // Fire ALL M01-M10 LOD0/LOD1 HTTP fetches concurrently (HTTP/2 multiplexed burst).
+    let win = web_sys::window();
+    let mut pending: Vec<(&'static str, String, String, Result<js_sys::Promise, String>, Result<js_sys::Promise, String>)> = Vec::with_capacity(FILES.len());
     for (item, f0, f1) in FILES {
         if !needed.contains(&item) {
             continue;
         }
         let url0 = format!("../assets/models/{f0}");
         let url1 = format!("../assets/models/{f1}");
-        let r0 = fetch_bytes(&url0).await;
-        let r1 = fetch_bytes(&url1).await;
+        let p0 = win.as_ref().map(|w| w.fetch_with_str(&url0)).ok_or_else(|| "no window".to_string());
+        let p1 = win.as_ref().map(|w| w.fetch_with_str(&url1)).ok_or_else(|| "no window".to_string());
+        pending.push((item, url0, url1, p0, p1));
+    }
+    for (item, url0, url1, p0, p1) in pending {
+        let r0 = match p0 { Ok(pr) => finish_fetch_bytes(&url0, pr).await, Err(e) => Err(e) };
+        let r1 = match p1 { Ok(pr) => finish_fetch_bytes(&url1, pr).await, Err(e) => Err(e) };
         match (r0, r1) {
             (Ok(b0), Ok(b1)) => match (to_map(&b0), to_map(&b1)) {
                 (Ok(lod0), Ok(lod1)) => {
-                    let trans0 = node_translations(&b0);
-                    let trans1 = node_translations(&b1);
+                    let trans0 = if item == "M03" { node_translations(&b0) } else { HashMap::new() };
+                    let trans1 = if item == "M03" { node_translations(&b1) } else { HashMap::new() };
                     infos.push(format!(
                         "{{\"item\":\"{item}\",\"ok\":true,\"lod0_bytes\":{},\"lod1_bytes\":{},\"lod0_nodes\":{},\"lod1_nodes\":{}}}",
                         b0.len(), b1.len(), lod0.len(), lod1.len()
@@ -652,16 +664,30 @@ pub async fn load_model_bundle(terrain: &Terrain) -> ModelBundle {
     );
     ModelBundle { flags, placements, load_report }
 }
-/// Fetch and decode the Nordic PBR foliage & surface atlas PNGs via browser ImageBitmap + 2D canvas.
-pub async fn fetch_pbr_atlas() -> Option<(u32, u32, Vec<u8>, Vec<u8>)> {
-    let (w, h, alb) = fetch_png_rgba("../assets/models/scene_pbr_atlas_albedo.png").await?;
-    let (w2, h2, det) = fetch_png_rgba("../assets/models/scene_pbr_atlas_detail.png").await?;
+pub struct PendingPbrAtlas {
+    alb: js_sys::Promise,
+    det: js_sys::Promise,
+}
+
+/// Start fetching both Nordic PBR atlas PNGs immediately without awaiting.
+pub fn start_pbr_atlas_fetch() -> Option<PendingPbrAtlas> {
+    let win = web_sys::window()?;
+    Some(PendingPbrAtlas {
+        alb: win.fetch_with_str("../assets/models/scene_pbr_atlas_albedo.png"),
+        det: win.fetch_with_str("../assets/models/scene_pbr_atlas_detail.png"),
+    })
+}
+
+/// Finish decoding the pre-started Nordic PBR foliage & surface atlas PNGs.
+pub async fn finish_pbr_atlas_fetch(pending: PendingPbrAtlas) -> Option<(u32, u32, Vec<u8>, Vec<u8>)> {
+    let (w, h, alb) = finish_png_rgba(pending.alb).await?;
+    let (w2, h2, det) = finish_png_rgba(pending.det).await?;
     if w == w2 && h == h2 { Some((w, h, alb, det)) } else { None }
 }
 
-async fn fetch_png_rgba(url: &str) -> Option<(u32, u32, Vec<u8>)> {
+async fn finish_png_rgba(promise: js_sys::Promise) -> Option<(u32, u32, Vec<u8>)> {
     let win = web_sys::window()?;
-    let resp_val = JsFuture::from(win.fetch_with_str(url)).await.ok()?;
+    let resp_val = JsFuture::from(promise).await.ok()?;
     let resp: web_sys::Response = resp_val.dyn_into().ok()?;
     if !resp.ok() { return None; }
     let blob_val = JsFuture::from(resp.blob().ok()?).await.ok()?;

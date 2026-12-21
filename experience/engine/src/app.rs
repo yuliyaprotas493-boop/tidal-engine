@@ -298,10 +298,14 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
             .map_err(|e| JsValue::from_str(&format!("grass ({} verts): {e}", grass_vertices.len())))?)
     };
 
-    // ---- m25: M01-M10 Blender rough models (runtime GLB fetch, LOD0/LOD1) ----
+    // ---- Parallel startup burst: fire PBR atlas, lanes, and M01-M10 fetches concurrently ----
+    let pending_atlas = crate::models_m01_m10::start_pbr_atlas_fetch();
+    let pending_lanes = crate::lanes::start_lane_fetches();
     let model_bundle = crate::models_m01_m10::load_model_bundle(&terrain).await;
-    if let Some((aw, ah, alb, det)) = crate::models_m01_m10::fetch_pbr_atlas().await {
-        renderer.upload_pbr_atlas(&device, &queue, aw, ah, &alb, &det);
+    if let Some(pa) = pending_atlas {
+        if let Some((aw, ah, alb, det)) = crate::models_m01_m10::finish_pbr_atlas_fetch(pa).await {
+            renderer.upload_pbr_atlas(&device, &queue, aw, ah, &alb, &det);
+        }
     }
     let model_flags = model_bundle.flags;
     let model_load_report = model_bundle.load_report;
@@ -325,7 +329,7 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
     }
 
     // ---- m24 lanes 7-12 (Doubao): Blender rough-model GLBs fetched from ../assets/models ----
-    let mut lane_meshes = crate::lanes::load_lane_meshes(&terrain).await;
+    let mut lane_meshes = crate::lanes::finish_lane_meshes(pending_lanes, &terrain).await;
     apply_ground_aux(&mut lane_meshes.day, &terrain);
     apply_ground_aux(&mut lane_meshes.night_props, &terrain);
     let mut lane_night_meshes = Vec::new();

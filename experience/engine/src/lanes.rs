@@ -177,9 +177,8 @@ fn decode_b64(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
-    let resp_val = JsFuture::from(window.fetch_with_str(url)).await.map_err(|e| format!("fetch rejected: {e:?}"))?;
+async fn finish_fetch_bytes(url: &str, promise: js_sys::Promise) -> Result<Vec<u8>, String> {
+    let resp_val = JsFuture::from(promise).await.map_err(|e| format!("fetch rejected: {e:?}"))?;
     let resp: web_sys::Response = resp_val.dyn_into().map_err(|_| "fetch: not a Response".to_string())?;
     if !resp.ok() {
         return Err(format!("HTTP {}", resp.status()));
@@ -194,19 +193,34 @@ fn rot_y(x: f32, z: f32, cos_t: f32, sin_t: f32) -> (f32, f32) {
     (x * cos_t + z * sin_t, -x * sin_t + z * cos_t)
 }
 
-/// Fetch + parse every model referenced by PLACEMENTS and bake world-space meshes.
-pub async fn load_lane_meshes(terrain: &Terrain) -> LaneMeshes {
+pub struct PendingLaneFetches {
+    items: Vec<(&'static str, String, Result<js_sys::Promise, String>)>,
+}
+
+/// Start fetching all lane GLB models immediately in parallel.
+pub fn start_lane_fetches() -> PendingLaneFetches {
     let mut models: Vec<&'static str> = Vec::new();
     for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M34" | "M35")) {
         if !models.contains(&p.model) { models.push(p.model); }
     }
+    let win = web_sys::window();
+    let mut items = Vec::with_capacity(models.len());
+    for model in models {
+        let url = format!("../assets/models/lanes7_12/{model}");
+        let pr = win.as_ref().map(|w| w.fetch_with_str(&url)).ok_or_else(|| "no window".to_string());
+        items.push((model, url, pr));
+    }
+    PendingLaneFetches { items }
+}
+
+/// Finish awaiting + parsing the pre-started lane GLB models and bake world-space meshes.
+pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) -> LaneMeshes {
     let mut parsed: HashMap<&'static str, Vec<crate::glb::GlbPart>> = HashMap::new();
     let mut loaded_info: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
-    for model in &models {
-        // Dedicated single-writer folder for the lanes 7-12 rough models (never the shared parent dir).
-        let url = format!("../assets/models/lanes7_12/{model}");
-        match fetch_bytes(&url).await {
+    for (model, url, pr) in pending.items {
+        let res = match pr { Ok(p) => finish_fetch_bytes(&url, p).await, Err(e) => Err(e) };
+        match res {
             Ok(bytes) => {
                 let nbytes = bytes.len();
                 match parse_glb(&bytes) {

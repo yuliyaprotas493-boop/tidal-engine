@@ -1,8 +1,6 @@
-//! Minimal glTF-Binary (GLB 2.0) reader for the Blender rough models (lanes 7-12).
-//! Reads only what the scene needs: node -> mesh primitives, POSITION / NORMAL /
-//! COLOR_0 / indices, material baseColorFactor. Node transforms are ignored on
-//! purpose: the exporter parks variants in a row along +X and the engine treats
-//! every variant mesh in its own local space (origin at ground centre, +Y up).
+//! Minimal glTF-Binary (GLB 2.0) reader for the Blender models (M01-M10 & lanes 7-12).
+//! Zero-allocation inner vertex loop (stack-only VEC2/VEC3 reads, borrowed JSON slices,
+//! pre-allocated vertex capacity) for fast WASM startup.
 use crate::render::Vertex;
 use glam::Vec3;
 use serde_json::Value;
@@ -19,6 +17,7 @@ const COMP_U16: u32 = 5123;
 const COMP_I16: u32 = 5122;
 const COMP_U32: u32 = 5125;
 
+#[inline]
 fn comp_size(ct: u32) -> usize {
     match ct {
         COMP_U8 | COMP_I8 => 1,
@@ -28,6 +27,7 @@ fn comp_size(ct: u32) -> usize {
     }
 }
 
+#[inline]
 fn type_comps(t: &str) -> usize {
     match t {
         "SCALAR" => 1,
@@ -50,41 +50,87 @@ struct View<'a> {
 }
 
 impl<'a> View<'a> {
+    #[inline]
+    fn read_comp(&self, raw: &[u8], c: usize, cs: usize) -> f32 {
+        let b = &raw[c * cs..(c + 1) * cs];
+        match self.ct {
+            COMP_F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            COMP_U8 => {
+                let x = b[0] as f32;
+                if self.normalized { x * (1.0 / 255.0) } else { x }
+            }
+            COMP_I8 => {
+                let x = b[0] as i8 as f32;
+                if self.normalized { (x * (1.0 / 127.0)).max(-1.0) } else { x }
+            }
+            COMP_U16 => {
+                let x = u16::from_le_bytes([b[0], b[1]]) as f32;
+                if self.normalized { x * (1.0 / 65535.0) } else { x }
+            }
+            COMP_I16 => {
+                let x = i16::from_le_bytes([b[0], b[1]]) as f32;
+                if self.normalized { (x * (1.0 / 32767.0)).max(-1.0) } else { x }
+            }
+            COMP_U32 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32,
+            _ => 0.0,
+        }
+    }
+
+    #[inline]
+    fn read_vec2(&self, i: usize) -> Option<[f32; 2]> {
+        if self.comps < 2 { return None; }
+        let start = i.checked_mul(self.stride)?;
+        if start + self.elem > self.bytes.len() { return None; }
+        let raw = &self.bytes[start..start + self.elem];
+        if self.ct == COMP_F32 {
+            return Some([
+                f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]),
+                f32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]),
+            ]);
+        }
+        let cs = comp_size(self.ct);
+        Some([self.read_comp(raw, 0, cs), self.read_comp(raw, 1, cs)])
+    }
+
+    #[inline]
+    fn read_vec3(&self, i: usize) -> Option<[f32; 3]> {
+        if self.comps < 3 { return None; }
+        let start = i.checked_mul(self.stride)?;
+        if start + self.elem > self.bytes.len() { return None; }
+        let raw = &self.bytes[start..start + self.elem];
+        if self.ct == COMP_F32 {
+            return Some([
+                f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]),
+                f32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]),
+                f32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]),
+            ]);
+        }
+        if self.ct == COMP_U8 && self.normalized {
+            const INV: f32 = 1.0 / 255.0;
+            return Some([raw[0] as f32 * INV, raw[1] as f32 * INV, raw[2] as f32 * INV]);
+        }
+        let cs = comp_size(self.ct);
+        Some([
+            self.read_comp(raw, 0, cs),
+            self.read_comp(raw, 1, cs),
+            self.read_comp(raw, 2, cs),
+        ])
+    }
+
+    #[inline]
     fn read(&self, i: usize) -> Option<Vec<f32>> {
         let start = i.checked_mul(self.stride)?;
-        if start + self.elem > self.bytes.len() {
-            return None;
-        }
+        if start + self.elem > self.bytes.len() { return None; }
         let raw = &self.bytes[start..start + self.elem];
-        let mut out = Vec::with_capacity(self.comps);
         let cs = comp_size(self.ct);
+        let mut out = Vec::with_capacity(self.comps);
         for c in 0..self.comps {
-            let b = &raw[c * cs..(c + 1) * cs];
-            let v = match self.ct {
-                COMP_F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
-                COMP_U8 => {
-                    let x = b[0] as f32;
-                    if self.normalized { x / 255.0 } else { x }
-                }
-                COMP_I8 => {
-                    let x = b[0] as i8 as f32;
-                    if self.normalized { (x / 127.0).max(-1.0) } else { x }
-                }
-                COMP_U16 => {
-                    let x = u16::from_le_bytes([b[0], b[1]]) as f32;
-                    if self.normalized { x / 65535.0 } else { x }
-                }
-                COMP_I16 => {
-                    let x = i16::from_le_bytes([b[0], b[1]]) as f32;
-                    if self.normalized { (x / 32767.0).max(-1.0) } else { x }
-                }
-                COMP_U32 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32,
-                _ => 0.0,
-            };
-            out.push(v);
+            out.push(self.read_comp(raw, c, cs));
         }
         Some(out)
     }
+
+    #[inline]
     fn read_u32(&self, i: usize) -> Option<u32> {
         let start = i.checked_mul(self.stride)?;
         if start + self.elem > self.bytes.len() {
@@ -150,16 +196,18 @@ fn glb_chunks(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
 pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
     let (json_bytes, bin) = glb_chunks(bytes)?;
     let json: Value = serde_json::from_slice(json_bytes).map_err(|e| format!("bad glTF JSON: {e}"))?;
-    let nodes = json["nodes"].as_array().cloned().unwrap_or_default();
-    let meshes = json["meshes"].as_array().cloned().unwrap_or_default();
-    let materials = json["materials"].as_array().cloned().unwrap_or_default();
-    let mut parts = Vec::new();
-    for node in &nodes {
+    let empty: &[Value] = &[];
+    let nodes = json["nodes"].as_array().map(|v| v.as_slice()).unwrap_or(empty);
+    let meshes = json["meshes"].as_array().map(|v| v.as_slice()).unwrap_or(empty);
+    let materials = json["materials"].as_array().map(|v| v.as_slice()).unwrap_or(empty);
+    let mut parts = Vec::with_capacity(nodes.len());
+    for node in nodes {
         let mesh_idx = match node.get("mesh").and_then(|m| m.as_u64()) { Some(m) => m as usize, None => continue };
         let mesh = match meshes.get(mesh_idx) { Some(m) => m, None => continue };
         let name = node["name"].as_str().unwrap_or("part").to_string();
+        let prims = mesh["primitives"].as_array().map(|v| v.as_slice()).unwrap_or(empty);
         let mut verts: Vec<Vertex> = Vec::new();
-        for prim in mesh["primitives"].as_array().cloned().unwrap_or_default() {
+        for prim in prims {
             let mode = prim["mode"].as_u64().unwrap_or(4);
             if mode != 4 { continue; }
             let attrs = &prim["attributes"];
@@ -185,34 +233,32 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
                      a.get(2).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32]
                 }))
                 .unwrap_or([1.0, 1.0, 1.0]);
-            let indices: Vec<u32> = match &idx_view {
-                Some(v) => (0..v.count).filter_map(|i| v.read_u32(i)).collect(),
-                None => (0..pos_view.count as u32).collect(),
-            };
-            for idx in indices {
-                let p = match pos_view.read(idx as usize) { Some(p) if p.len() >= 3 => p, _ => continue };
+            let count = idx_view.as_ref().map(|v| v.count).unwrap_or(pos_view.count);
+            verts.reserve(count);
+            for k in 0..count {
+                let idx = match &idx_view {
+                    Some(v) => match v.read_u32(k) { Some(i) => i as usize, None => continue },
+                    None => k,
+                };
+                let p = match pos_view.read_vec3(idx) { Some(p) => p, None => continue };
                 let n = nrm_view.as_ref()
-                    .and_then(|v| v.read(idx as usize))
-                    .filter(|n| n.len() >= 3)
+                    .and_then(|v| v.read_vec3(idx))
                     .map(|n| Vec3::new(n[0], n[1], n[2]).normalize_or_zero())
                     .filter(|n| n.length_squared() > 0.01)
                     .unwrap_or(Vec3::Y);
-                let c = col_view.as_ref()
-                    .and_then(|v| v.read(idx as usize))
-                    .filter(|c| c.len() >= 3)
-                    .map(|c| [c[0] * base_col[0], c[1] * base_col[1], c[2] * base_col[2]])
-                    .unwrap_or(base_col);
-                let c = if wing { [-1.0,p[2],p[1]] } else { c };
+                let c = if wing {
+                    [-1.0, p[2], p[1]]
+                } else if let Some(cv) = col_view.as_ref().and_then(|v| v.read_vec3(idx)) {
+                    [cv[0] * base_col[0], cv[1] * base_col[1], cv[2] * base_col[2]]
+                } else {
+                    base_col
+                };
                 let uv = if use_pbr {
-                    uv_view.as_ref()
-                        .and_then(|v| v.read(idx as usize))
-                        .filter(|u| u.len() >= 2)
-                        .map(|u| [u[0], u[1]])
-                        .unwrap_or([-1.0, -1.0])
+                    uv_view.as_ref().and_then(|v| v.read_vec2(idx)).unwrap_or([-1.0, -1.0])
                 } else {
                     [-1.0, -1.0]
                 };
-                let mut vtx = Vertex::new_linear([p[0], p[1], p[2]], n.to_array(), c).with_uv(uv);
+                let mut vtx = Vertex::new_linear(p, n.to_array(), c).with_uv(uv);
                 if is_foliage { vtx = vtx.with_aux(-1.0); }
                 verts.push(vtx);
             }
