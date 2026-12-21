@@ -221,4 +221,31 @@ async function boot(){
  }catch(e){$('engineState').textContent='ENGINE BLOCKED';$('engineLed').style.background='#db7c62';$('renderInfo').textContent='Rust WebGPU renderer unavailable';$('startupError').textContent=String(e).slice(0,160);$('startupError').className='error'}
  if(!raf)raf=requestAnimationFrame(tick);
 }boot();
-</script></body></html>
+</script>
+<div id="v1bar" style="position:fixed;left:12px;right:12px;bottom:12px;z-index:50;background:rgba(8,24,22,.92);border:1px solid #d5a36a;border-radius:14px;padding:10px 12px;color:#dce8df;font:13px/1.5 system-ui,sans-serif;backdrop-filter:blur(6px)">
+<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="color:#d5a36a;letter-spacing:.08em">潮汐重影 V1 · 110秒章节</b><span id="v1badge">S1 芬兰草甸 · 样板（与3104非同一案例）</span></div>
+<div id="v1sub" style="margin:4px 0;color:#b9cdc2">开场：芬兰白颊黑雁草甸是生态样板；3104 是白额雁夜航，两者不是同一案例。</div>
+<div id="v1chapters" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+<div style="margin-top:6px;color:#8da59c;font-size:12px">2026-12-21 21:55 放行集成版 · 章节骨架已挂载 · 真实沿途地形/物理天空仍在集成中，未冒充完成</div>
+</div>
+<script src="./chapter-table.js"></script>
+<script src="./earth-entry.js"></script>
+<script src="./acceptance-probe.js"></script>
+<script>
+(function(){
+var names={S1:'S1 芬兰草甸',S2:'S2 爬升·示意',S3:'S3 黄昏伴飞3104',S4:'S4 鸟群',S5:'S5 月落后暗夜',S6:'S6 黎明降落·示意'};
+var subs={S1:'开场：芬兰白颊黑雁草甸是生态样板；3104 是白额雁夜航，两者不是同一案例。',S2:'爬升为体验示意：3104 的23个GPS点是夜航截段，起飞不在记录内。',S3:'17:00 UTC 暮光，西南约38%月牙；侧后方伴飞，地面远在下方。',S4:'真实个体与模拟鸟群分开标注；我跟的那只是3104。',S5:'约19:10 UTC月落后全黑约9小时：只用星光与城镇灯火，不加假光。',S6:'黎明降落为示意；3104是白额雁，不借白羽。04:00 UTC晨光。'};
+var box=document.getElementById('v1chapters');
+window.__TIDAL__={version:'2026-12-21-2155',chapter:'S1',chapters:(window.TidalChapterTable||{}).CHAPTERS||[],implemented:false};
+Object.keys(names).forEach(function(id){
+ var b=document.createElement('button');b.textContent=names[id];
+ b.style.cssText='background:#12302b;color:#dce8df;border:1px solid #3a5a52;border-radius:999px;padding:6px 12px;cursor:pointer';
+ b.onclick=function(){document.getElementById('v1badge').textContent=names[id];
+  document.getElementById('v1sub').textContent=subs[id];window.__TIDAL__.chapter=id;
+  Array.prototype.forEach.call(box.children,function(c){c.style.borderColor='#3a5a52';c.style.color='#dce8df'});
+  b.style.borderColor='#d5a36a';b.style.color='#d5a36a';};
+ box.appendChild(b);});
+if(box.children[0])box.children[0].click();
+})();
+</script>
+</body></html>
