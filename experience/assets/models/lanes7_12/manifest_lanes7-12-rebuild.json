@@ -1,0 +1,919 @@
+{
+  "M21": {
+    "item": "M21",
+    "english": "LakeReedShore",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M21_LakeReedShore_LOD0.glb",
+        "bytes": 600716
+      },
+      "LOD1": {
+        "file": "粗模_M21_LakeReedShore_LOD1.glb",
+        "bytes": 171684
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_ReedBay": {
+          "tris": 4878,
+          "size_m": [
+            28.0,
+            13.027,
+            3.098
+          ]
+        },
+        "V2_ReedPoint": {
+          "tris": 2881,
+          "size_m": [
+            18.212,
+            11.617,
+            2.982
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_ReedBay": {
+          "tris": 1220,
+          "size_m": [
+            28.0,
+            13.027,
+            3.079
+          ]
+        },
+        "V2_ReedPoint": {
+          "tris": 838,
+          "size_m": [
+            18.0,
+            11.617,
+            2.985
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_ReedBay",
+        "label": "LakeReedShore_V1_ReedBay",
+        "panels": [
+          "M21_V1_ReedBay_front.png",
+          "M21_V1_ReedBay_side.png",
+          "M21_V1_ReedBay_top.png"
+        ],
+        "bbox_m": [
+          -24.106,
+          -3.827,
+          -0.95,
+          3.894,
+          9.2,
+          2.148
+        ]
+      },
+      {
+        "key": "V2_ReedPoint",
+        "label": "LakeReedShore_V2_ReedPoint",
+        "panels": [
+          "M21_V2_ReedPoint_front.png",
+          "M21_V2_ReedPoint_side.png",
+          "M21_V2_ReedPoint_top.png"
+        ],
+        "bbox_m": [
+          5.788,
+          -4.017,
+          -0.95,
+          24.0,
+          7.6,
+          2.032
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 11,
+      "primitives": 20,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 11,
+      "primitives": 20,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M24": {
+    "item": "M24",
+    "english": "WhiteRowboat",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M24_WhiteRowboat_LOD0.glb",
+        "bytes": 115516
+      },
+      "LOD1": {
+        "file": "粗模_M24_WhiteRowboat_LOD1.glb",
+        "bytes": 89292
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_Moored": {
+          "tris": 772,
+          "size_m": [
+            1.536,
+            5.357,
+            1.317
+          ]
+        },
+        "V2_Beached": {
+          "tris": 652,
+          "size_m": [
+            2.22,
+            4.75,
+            0.918
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_Moored": {
+          "tris": 576,
+          "size_m": [
+            1.523,
+            5.357,
+            1.317
+          ]
+        },
+        "V2_Beached": {
+          "tris": 484,
+          "size_m": [
+            2.22,
+            4.726,
+            0.918
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_Moored",
+        "label": "WhiteRowboat_V1_Moored",
+        "panels": [
+          "M24_V1_Moored_front.png",
+          "M24_V1_Moored_side.png",
+          "M24_V1_Moored_top.png"
+        ],
+        "bbox_m": [
+          -2.628,
+          -2.107,
+          -0.35,
+          -1.092,
+          3.25,
+          0.967
+        ]
+      },
+      {
+        "key": "V2_Beached",
+        "label": "WhiteRowboat_V2_Beached",
+        "panels": [
+          "M24_V2_Beached_front.png",
+          "M24_V2_Beached_side.png",
+          "M24_V2_Beached_top.png"
+        ],
+        "bbox_m": [
+          0.393,
+          -2.107,
+          0.008,
+          2.613,
+          2.642,
+          0.926
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M26": {
+    "item": "M26",
+    "english": "PastureFence",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M26_PastureFence_LOD0.glb",
+        "bytes": 229728
+      },
+      "LOD1": {
+        "file": "粗模_M26_PastureFence_LOD1.glb",
+        "bytes": 201020
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_RailFence": {
+          "tris": 960,
+          "size_m": [
+            20.136,
+            0.178,
+            2.251
+          ]
+        },
+        "V2_BrokenLeaning": {
+          "tris": 417,
+          "size_m": [
+            20.133,
+            0.86,
+            1.517
+          ]
+        },
+        "V3_WireFence": {
+          "tris": 1164,
+          "size_m": [
+            20.147,
+            0.561,
+            1.721
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_RailFence": {
+          "tris": 888,
+          "size_m": [
+            20.148,
+            0.165,
+            2.251
+          ]
+        },
+        "V2_BrokenLeaning": {
+          "tris": 417,
+          "size_m": [
+            20.133,
+            0.86,
+            1.517
+          ]
+        },
+        "V3_WireFence": {
+          "tris": 888,
+          "size_m": [
+            20.162,
+            0.561,
+            1.721
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_RailFence",
+        "label": "PastureFence_V1_RailFence",
+        "panels": [
+          "M26_V1_RailFence_front.png",
+          "M26_V1_RailFence_side.png",
+          "M26_V1_RailFence_top.png"
+        ],
+        "bbox_m": [
+          -31.201,
+          -0.09,
+          -0.252,
+          -11.065,
+          0.088,
+          1.998
+        ]
+      },
+      {
+        "key": "V2_BrokenLeaning",
+        "label": "PastureFence_V2_BrokenLeaning",
+        "panels": [
+          "M26_V2_BrokenLeaning_front.png",
+          "M26_V2_BrokenLeaning_side.png",
+          "M26_V2_BrokenLeaning_top.png"
+        ],
+        "bbox_m": [
+          -10.072,
+          -0.275,
+          -0.273,
+          10.061,
+          0.585,
+          1.244
+        ]
+      },
+      {
+        "key": "V3_WireFence",
+        "label": "PastureFence_V3_WireFence",
+        "panels": [
+          "M26_V3_WireFence_front.png",
+          "M26_V3_WireFence_side.png",
+          "M26_V3_WireFence_top.png"
+        ],
+        "bbox_m": [
+          11.061,
+          -0.085,
+          -0.301,
+          31.208,
+          0.476,
+          1.42
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 6,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 6,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M29": {
+    "item": "M29",
+    "english": "GlacialBoulders",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M29_GlacialBoulders_LOD0.glb",
+        "bytes": 288372
+      },
+      "LOD1": {
+        "file": "粗模_M29_GlacialBoulders_LOD1.glb",
+        "bytes": 176992
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V01_SmallRound": {
+          "tris": 222,
+          "size_m": [
+            0.652,
+            0.605,
+            0.48
+          ]
+        },
+        "V02_MediumRound": {
+          "tris": 222,
+          "size_m": [
+            1.201,
+            1.036,
+            0.872
+          ]
+        },
+        "V03_LongGlacial": {
+          "tris": 222,
+          "size_m": [
+            1.982,
+            1.114,
+            0.916
+          ]
+        },
+        "V04_BigErratic": {
+          "tris": 222,
+          "size_m": [
+            2.652,
+            1.906,
+            1.57
+          ]
+        },
+        "V05_GiantErratic": {
+          "tris": 222,
+          "size_m": [
+            3.819,
+            2.565,
+            2.071
+          ]
+        },
+        "V06_SplitRock": {
+          "tris": 278,
+          "size_m": [
+            1.654,
+            1.305,
+            1.134
+          ]
+        },
+        "V07_FlatSlab": {
+          "tris": 222,
+          "size_m": [
+            2.194,
+            1.489,
+            0.654
+          ]
+        },
+        "V08_TallStone": {
+          "tris": 222,
+          "size_m": [
+            0.893,
+            0.834,
+            1.352
+          ]
+        },
+        "V09_MossyTwin": {
+          "tris": 286,
+          "size_m": [
+            2.213,
+            1.293,
+            1.09
+          ]
+        },
+        "V10_PebbleCluster": {
+          "tris": 300,
+          "size_m": [
+            1.478,
+            0.827,
+            0.654
+          ]
+        }
+      },
+      "LOD1": {
+        "V01_SmallRound": {
+          "tris": 126,
+          "size_m": [
+            0.683,
+            0.547,
+            0.48
+          ]
+        },
+        "V02_MediumRound": {
+          "tris": 126,
+          "size_m": [
+            1.219,
+            0.91,
+            0.872
+          ]
+        },
+        "V03_LongGlacial": {
+          "tris": 126,
+          "size_m": [
+            2.11,
+            0.997,
+            0.916
+          ]
+        },
+        "V04_BigErratic": {
+          "tris": 126,
+          "size_m": [
+            3.002,
+            1.688,
+            1.57
+          ]
+        },
+        "V05_GiantErratic": {
+          "tris": 126,
+          "size_m": [
+            3.565,
+            2.111,
+            2.071
+          ]
+        },
+        "V06_SplitRock": {
+          "tris": 126,
+          "size_m": [
+            1.827,
+            1.173,
+            1.134
+          ]
+        },
+        "V07_FlatSlab": {
+          "tris": 126,
+          "size_m": [
+            2.205,
+            1.441,
+            0.654
+          ]
+        },
+        "V08_TallStone": {
+          "tris": 126,
+          "size_m": [
+            0.926,
+            0.727,
+            1.352
+          ]
+        },
+        "V09_MossyTwin": {
+          "tris": 156,
+          "size_m": [
+            2.219,
+            1.144,
+            1.09
+          ]
+        },
+        "V10_PebbleCluster": {
+          "tris": 180,
+          "size_m": [
+            1.438,
+            0.758,
+            0.654
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V01_SmallRound",
+        "label": "GlacialBoulders_V01_SmallRound",
+        "panels": [
+          "M29_V01_SmallRound_front.png",
+          "M29_V01_SmallRound_side.png",
+          "M29_V01_SmallRound_top.png"
+        ],
+        "bbox_m": [
+          -12.059,
+          -0.315,
+          -0.132,
+          -11.407,
+          0.29,
+          0.348
+        ]
+      },
+      {
+        "key": "V02_MediumRound",
+        "label": "GlacialBoulders_V02_MediumRound",
+        "panels": [
+          "M29_V02_MediumRound_front.png",
+          "M29_V02_MediumRound_side.png",
+          "M29_V02_MediumRound_top.png"
+        ],
+        "bbox_m": [
+          -10.789,
+          -0.519,
+          -0.24,
+          -9.588,
+          0.517,
+          0.632
+        ]
+      },
+      {
+        "key": "V03_LongGlacial",
+        "label": "GlacialBoulders_V03_LongGlacial",
+        "panels": [
+          "M29_V03_LongGlacial_front.png",
+          "M29_V03_LongGlacial_side.png",
+          "M29_V03_LongGlacial_top.png"
+        ],
+        "bbox_m": [
+          -9.009,
+          -0.577,
+          -0.252,
+          -7.027,
+          0.538,
+          0.664
+        ]
+      },
+      {
+        "key": "V04_BigErratic",
+        "label": "GlacialBoulders_V04_BigErratic",
+        "panels": [
+          "M29_V04_BigErratic_front.png",
+          "M29_V04_BigErratic_side.png",
+          "M29_V04_BigErratic_top.png"
+        ],
+        "bbox_m": [
+          -6.391,
+          -0.954,
+          -0.432,
+          -3.739,
+          0.951,
+          1.138
+        ]
+      },
+      {
+        "key": "V05_GiantErratic",
+        "label": "GlacialBoulders_V05_GiantErratic",
+        "panels": [
+          "M29_V05_GiantErratic_front.png",
+          "M29_V05_GiantErratic_side.png",
+          "M29_V05_GiantErratic_top.png"
+        ],
+        "bbox_m": [
+          -3.137,
+          -1.189,
+          -0.57,
+          0.683,
+          1.376,
+          1.501
+        ]
+      },
+      {
+        "key": "V06_SplitRock",
+        "label": "GlacialBoulders_V06_SplitRock",
+        "panels": [
+          "M29_V06_SplitRock_front.png",
+          "M29_V06_SplitRock_side.png",
+          "M29_V06_SplitRock_top.png"
+        ],
+        "bbox_m": [
+          1.229,
+          -0.641,
+          -0.312,
+          2.883,
+          0.664,
+          0.822
+        ]
+      },
+      {
+        "key": "V07_FlatSlab",
+        "label": "GlacialBoulders_V07_FlatSlab",
+        "panels": [
+          "M29_V07_FlatSlab_front.png",
+          "M29_V07_FlatSlab_side.png",
+          "M29_V07_FlatSlab_top.png"
+        ],
+        "bbox_m": [
+          3.552,
+          -0.745,
+          -0.18,
+          5.746,
+          0.745,
+          0.474
+        ]
+      },
+      {
+        "key": "V08_TallStone",
+        "label": "GlacialBoulders_V08_TallStone",
+        "panels": [
+          "M29_V08_TallStone_front.png",
+          "M29_V08_TallStone_side.png",
+          "M29_V08_TallStone_top.png"
+        ],
+        "bbox_m": [
+          6.282,
+          -0.414,
+          -0.372,
+          7.175,
+          0.419,
+          0.98
+        ]
+      },
+      {
+        "key": "V09_MossyTwin",
+        "label": "GlacialBoulders_V09_MossyTwin",
+        "panels": [
+          "M29_V09_MossyTwin_front.png",
+          "M29_V09_MossyTwin_side.png",
+          "M29_V09_MossyTwin_top.png"
+        ],
+        "bbox_m": [
+          8.007,
+          -0.665,
+          -0.3,
+          10.22,
+          0.629,
+          0.79
+        ]
+      },
+      {
+        "key": "V10_PebbleCluster",
+        "label": "GlacialBoulders_V10_PebbleCluster",
+        "panels": [
+          "M29_V10_PebbleCluster_front.png",
+          "M29_V10_PebbleCluster_side.png",
+          "M29_V10_PebbleCluster_top.png"
+        ],
+        "bbox_m": [
+          10.612,
+          -0.414,
+          -0.18,
+          12.089,
+          0.414,
+          0.474
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 11,
+      "meshes": 10,
+      "materials": 6,
+      "primitives": 38,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 11,
+      "meshes": 10,
+      "materials": 6,
+      "primitives": 37,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M32": {
+    "item": "M32",
+    "english": "NightSkyDome",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M32_NightSkyDome_LOD0.glb",
+        "bytes": 358632
+      },
+      "LOD1": {
+        "file": "粗模_M32_NightSkyDome_LOD1.glb",
+        "bytes": 153404
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_StarDome": {
+          "tris": 1920,
+          "size_m": [
+            1000.0,
+            1000.0,
+            833.06
+          ]
+        },
+        "V2_DuskDome": {
+          "tris": 1720,
+          "size_m": [
+            1000.0,
+            1000.0,
+            833.06
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_StarDome": {
+          "tris": 802,
+          "size_m": [
+            1000.0,
+            984.808,
+            833.06
+          ]
+        },
+        "V2_DuskDome": {
+          "tris": 682,
+          "size_m": [
+            1000.0,
+            984.808,
+            833.06
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_StarDome",
+        "label": "NightSkyDome_V1_StarDome",
+        "panels": [
+          "M32_V1_StarDome_front.png",
+          "M32_V1_StarDome_side.png",
+          "M32_V1_StarDome_top.png"
+        ],
+        "bbox_m": [
+          -1000.0,
+          -500.0,
+          -333.06,
+          0.0,
+          500.0,
+          500.0
+        ]
+      },
+      {
+        "key": "V2_DuskDome",
+        "label": "NightSkyDome_V2_DuskDome",
+        "panels": [
+          "M32_V2_DuskDome_front.png",
+          "M32_V2_DuskDome_side.png",
+          "M32_V2_DuskDome_top.png"
+        ],
+        "bbox_m": [
+          0.0,
+          -500.0,
+          -333.06,
+          1000.0,
+          500.0,
+          500.0
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 14,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8999999761581421
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8199999928474426
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ]
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 14,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8999999761581421
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8199999928474426
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ]
+      ]
+    }
+  }
+}

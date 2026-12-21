@@ -1,0 +1,239 @@
+//! Doubao lanes 7-12 (M21-M38): runtime GLB loading + world placement.
+//! Every placement names a Blender rough-model GLB under ../assets/models/ and a
+//! variant mesh node inside it. Files are fetched once (HTTP), parsed by glb.rs
+//! and baked into world-space vertex buffers. A failed fetch only drops its own
+//! placements and is reported through `LaneMeshes::report`.
+use crate::glb::parse_glb;
+use crate::render::Vertex;
+use crate::terrain::Terrain;
+use std::collections::HashMap;
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Bucket {
+    Day,
+    Mist,
+    NightDome,
+    NightProp,
+}
+
+pub struct Placement {
+    pub lane: u8,
+    pub item: &'static str,
+    pub model: &'static str,
+    pub part: &'static str,
+    pub bucket: Bucket,
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
+    pub scale: f32,
+    pub y_off: f32,
+}
+
+pub struct LaneMeshes {
+    pub day: Vec<Vertex>,
+    pub mist: Vec<Vertex>,
+    pub night_dome: Vec<Vertex>,
+    pub night_props: Vec<Vertex>,
+    pub report: String,
+}
+
+const M21: &str = "粗模_M21_LakeReedShore_LOD0.glb";
+const M22: &str = "粗模_M22_MarshPools_LOD0.glb";
+const M23: &str = "粗模_M23_BoardwalkBridge_LOD0.glb";
+const M24: &str = "粗模_M24_WhiteRowboat_LOD0.glb";
+const M25: &str = "粗模_M25_RedSauna_LOD0.glb";
+const M26: &str = "粗模_M26_PastureFence_LOD0.glb";
+const M27: &str = "粗模_M27_RoundHayBale_LOD0.glb";
+const M28: &str = "粗模_M28_RedTractor_LOD0.glb";
+const M29: &str = "粗模_M29_GlacialBoulders_LOD0.glb";
+const M30: &str = "粗模_M30_DeadSnag_LOD0.glb";
+const M32: &str = "粗模_M32_NightSkyDome_LOD0.glb";
+const M33: &str = "粗模_M33_MistBands_LOD0.glb";
+const M34: &str = "粗模_M34_WildflowerPatch_LOD0.glb";
+const M35: &str = "粗模_M35_FernShrub_LOD0.glb";
+const M36: &str = "粗模_M36_InfoBoardSign_LOD0.glb";
+const M37: &str = "粗模_M37_PowerPoleLine_LOD0.glb";
+const M38: &str = "粗模_M38_SwanCraneWader_LOD0.glb";
+const M02: &str = "粗模_M02_WhiteFrontedGoose_LOD0.glb";
+
+macro_rules! pl {
+    ($lane:expr, $item:expr, $model:expr, $part:expr, $bucket:expr, $x:expr, $z:expr, $yaw:expr, $scale:expr, $yoff:expr) => {
+        Placement { lane: $lane, item: $item, model: $model, part: $part, bucket: $bucket, x: $x, z: $z, yaw: $yaw, scale: $scale, y_off: $yoff }
+    };
+}
+
+use Bucket::{Day, Mist, NightDome, NightProp};
+
+/// Single-writer placement table for m24 (lanes 7-12). x right(+E), z toward camera(+S); camera looks -Z.
+pub const PLACEMENTS: &[Placement] = &[
+    // ---- lane 7 湖泊芦苇岸: M21 bay + M24 rowboat + M38 swans/wader ----
+    pl!(7, "M21", M21, "M21_V1_ReedBay", Day, -14.5, -26.5, 0.0, 0.80, 0.08),
+    pl!(7, "M24", M24, "M24_V1_Moored", Day, -8.4, -25.3, 25.0, 0.90, 0.11),
+    pl!(7, "M38", M38, "M38_V1_WhooperSwan", Day, -13.0, -26.6, 55.0, 1.0, 0.15),
+    pl!(7, "M38", M38, "M38_V1_WhooperSwan", Day, -17.6, -28.4, -115.0, 0.95, 0.15),
+    pl!(7, "M38", M38, "M38_V3_WaderDunlin", Day, -11.2, -22.9, 30.0, 1.15, 0.03),
+    pl!(7, "M38", M38, "M38_V3_WaderDunlin", Day, -10.2, -23.7, -60.0, 1.10, 0.03),
+    // ---- lane 8 沼泽水洼木栈桥: M22 pools + M23 causeway bridge + crane ----
+    pl!(8, "M22", M22, "M22_V1_ThreePools", Day, -12.9, -12.5, -20.0, 1.0, 0.03),
+    pl!(8, "M22", M22, "M22_V3_PoolCluster", Day, 7.8, -19.5, 20.0, 1.0, 0.03),
+    pl!(8, "M23", M23, "M23_V1_CausewayBridge", Day, -12.6, -11.8, -30.0, 0.85, 0.06),
+    pl!(8, "M38", M38, "M38_V2_CommonCrane", Day, -6.8, -15.8, 140.0, 0.95, 0.0),
+    pl!(8, "M38", M38, "M38_V2_CommonCrane", Day, 9.8, -20.6, 205.0, 0.90, 0.0),
+    // ---- lane 9 红小屋 sauna 篱笆草捆: M25 + M26 + M27 ----
+    pl!(9, "M25", M25, "M25_V1_ClassicPorch", Day, 21.5, -37.5, -18.0, 1.0, 0.0),
+    pl!(9, "M26", M26, "M26_V1_RailFence", Day, -18.0, -21.5, 6.0, 1.0, 0.0),
+    pl!(9, "M26", M26, "M26_V2_BrokenLeaning", Day, 12.0, -24.0, -14.0, 1.0, 0.0),
+    pl!(9, "M27", M27, "M27_V1_WhiteWrapped", Day, 17.0, -30.2, 20.0, 1.15, 0.02),
+    pl!(9, "M27", M27, "M27_V1_WhiteWrapped", Day, 18.7, -31.5, -15.0, 1.15, 0.02),
+    pl!(9, "M27", M27, "M27_V2_GreenWrapped", Day, 13.6, -30.9, 42.0, 1.10, 0.02),
+    pl!(9, "M27", M27, "M27_V3_OpenHay", Day, 24.6, -41.0, 70.0, 1.15, 0.02),
+    pl!(9, "M27", M27, "M27_V1_WhiteWrapped", Day, 10.2, -26.2, 5.0, 1.0, 0.02),
+    // ---- lane 10 拖拉机漂砾枯立木: M28 + M29 + M30 ----
+    pl!(10, "M28", M28, "M28_V1_VintageRed", Day, -2.9, -19.6, 118.0, 1.12, 0.02),
+    pl!(10, "M29", M29, "M29_V05_GiantErratic", Day, -14.6, -19.6, 25.0, 1.0, 0.0),
+    pl!(10, "M29", M29, "M29_V04_BigErratic", Day, 1.9, -16.6, 60.0, 0.72, 0.0),
+    pl!(10, "M29", M29, "M29_V03_LongGlacial", Day, 5.8, -22.6, -30.0, 1.2, 0.0),
+    pl!(10, "M29", M29, "M29_V07_FlatSlab", Day, 13.6, -27.2, 10.0, 1.25, 0.0),
+    pl!(10, "M29", M29, "M29_V09_MossyTwin", Day, 26.8, -31.0, 45.0, 1.2, 0.0),
+    pl!(10, "M29", M29, "M29_V06_SplitRock", Day, -22.5, -36.8, 80.0, 1.4, 0.0),
+    pl!(10, "M29", M29, "M29_V02_MediumRound", Day, 2.6, -30.8, 0.0, 1.3, 0.0),
+    pl!(10, "M29", M29, "M29_V08_TallStone", Day, 20.6, -23.2, 15.0, 1.25, 0.0),
+    pl!(10, "M29", M29, "M29_V01_SmallRound", Day, -7.6, -10.0, 0.0, 1.5, 0.0),
+    pl!(10, "M29", M29, "M29_V10_PebbleCluster", Day, 3.4, -10.6, 40.0, 1.35, 0.0),
+    pl!(10, "M30", M30, "M30_V1_StandingSnag", Day, 31.5, -42.0, 30.0, 1.05, -0.1),
+    pl!(10, "M30", M30, "M30_V2_TallBrokenSnag", Day, -26.5, -44.5, 200.0, 1.15, -0.1),
+    pl!(10, "M30", M30, "M30_V3_FallenLog", Day, 28.2, -33.4, 70.0, 1.2, 0.0),
+    pl!(10, "M30", M30, "M30_V1_StandingSnag", Day, 13.4, -52.5, 0.0, 0.85, -0.1),
+    // ---- lane 12 野花蕨信息牌电线杆 (day part): M34 + M35 + M36 + M37 ----
+    pl!(12, "M34", M34, "M34_V1_LupinePurple", Day, -5.7, -3.5, 20.0, 1.25, 0.0),
+    pl!(12, "M34", M34, "M34_V1_LupinePurple", Day, -7.4, -9.0, 100.0, 1.3, 0.0),
+    pl!(12, "M34", M34, "M34_V2_DaisyWhite", Day, 5.0, -3.8, 60.0, 1.3, 0.0),
+    pl!(12, "M34", M34, "M34_V2_DaisyWhite", Day, 6.9, -9.6, 0.0, 1.25, 0.0),
+    pl!(12, "M34", M34, "M34_V4_MixedPatch", Day, -2.8, -9.5, 30.0, 1.35, 0.0),
+    pl!(12, "M34", M34, "M34_V4_MixedPatch", Day, 8.8, -5.0, 15.0, 1.2, 0.0),
+    pl!(12, "M34", M34, "M34_V4_MixedPatch", Day, -9.9, -4.2, 70.0, 1.2, 0.0),
+    pl!(12, "M34", M34, "M34_V4_MixedPatch", Day, 2.2, -16.9, 75.0, 1.3, 0.0),
+    pl!(12, "M34", M34, "M34_V3_ButtercupYellow", Day, -4.4, -3.6, 10.0, 1.3, 0.0),
+    pl!(12, "M34", M34, "M34_V3_ButtercupYellow", Day, 7.7, -8.0, 50.0, 1.2, 0.0),
+    pl!(12, "M34", M34, "M34_V3_ButtercupYellow", Day, -6.5, -11.0, 80.0, 1.3, 0.0),
+    pl!(12, "M34", M34, "M34_V3_ButtercupYellow", Day, 11.6, -8.6, 0.0, 1.3, 0.0),
+    pl!(12, "M35", M35, "M35_V1_FernRosette", Day, -1.9, -13.2, 0.0, 1.2, 0.0),
+    pl!(12, "M35", M35, "M35_V1_FernRosette", Day, 9.6, -11.4, 40.0, 1.25, 0.0),
+    pl!(12, "M35", M35, "M35_V1_FernRosette", Day, -13.0, -9.8, 80.0, 1.3, 0.0),
+    pl!(12, "M35", M35, "M35_V1_FernRosette", Day, 15.6, -13.6, 120.0, 1.3, 0.0),
+    pl!(12, "M35", M35, "M35_V2_FernClump", Day, 5.8, -15.6, 40.0, 1.25, 0.0),
+    pl!(12, "M35", M35, "M35_V2_FernClump", Day, -16.2, -16.6, 10.0, 1.3, 0.0),
+    pl!(12, "M35", M35, "M35_V3_BlueberryShrub", Day, 12.3, -15.4, 20.0, 1.3, 0.0),
+    pl!(12, "M35", M35, "M35_V3_BlueberryShrub", Day, 17.4, -19.6, 65.0, 1.35, 0.0),
+    pl!(12, "M36", M36, "M36_V1_DoublePostInfoBoard", Day, 3.6, -12.9, -12.0, 1.0, 0.0),
+    pl!(12, "M36", M36, "M36_V2_ArrowSignpost", Day, -1.6, -9.8, 15.0, 1.0, 0.0),
+    pl!(12, "M37", M37, "M37_V2_PoleSpan", Day, 27.9, -31.2, 68.1, 1.0, -0.2),
+    pl!(12, "M37", M37, "M37_V2_PoleSpan", Day, 33.7, -45.6, 68.1, 1.0, -0.2),
+    pl!(12, "M37", M37, "M37_V1_SinglePole", Day, -30.5, -33.0, 0.0, 0.9, -0.2),
+    // ---- lane 11 夜飞星空晨雾: M32 dome + M33 mist banks + M02 night-flight geese ----
+    pl!(11, "M32", M32, "M32_V1_StarDome", NightDome, 0.0, -24.0, 0.0, 1.0, 2.0),
+    pl!(11, "M33", M33, "M33_V1_RiverMistBand", Mist, -10.5, -14.5, -12.0, 0.95, 0.35),
+    pl!(11, "M33", M33, "M33_V3_LakeMistLow", Mist, -15.2, -25.6, 5.0, 1.05, 0.25),
+    pl!(11, "M33", M33, "M33_V2_MeadowMistSheets", Mist, 3.0, -8.8, 8.0, 0.9, 0.30),
+    pl!(11, "M33", M33, "M33_V1_RiverMistBand", Mist, 12.2, -26.2, 18.0, 1.1, 0.45),
+    pl!(11, "M33", M33, "M33_V2_MeadowMistSheets", Mist, -4.5, -33.5, -6.0, 1.5, 0.55),
+    pl!(11, "M33", M33, "M33_V3_LakeMistLow", Mist, 17.5, -43.0, -20.0, 1.5, 0.45),
+    pl!(11, "M33", M33, "M33_V1_RiverMistBand", Mist, 21.5, -15.0, 30.0, 0.8, 0.30),
+    pl!(11, "M33", M33, "M33_V2_MeadowMistSheets", Mist, -21.0, -29.0, 14.0, 1.2, 0.40),
+    pl!(11, "M02", M02, "WhiteFrontedGoose_LOD0", NightProp, -3.2, -31.0, 76.0, 2.9, 14.6),
+    pl!(11, "M02", M02, "WhiteFrontedGoose_LOD0", NightProp, -0.2, -30.4, 74.0, 2.8, 15.8),
+    pl!(11, "M02", M02, "WhiteFrontedGoose_LOD0", NightProp, 2.4, -30.9, 78.0, 2.7, 14.2),
+    pl!(11, "M02", M02, "WhiteFrontedGoose_LOD0", NightProp, -5.9, -30.2, 72.0, 2.6, 13.4),
+    pl!(11, "M02", M02, "WhiteFrontedGoose_LOD0", NightProp, -3.6, -42.5, 74.0, 3.2, 21.0),
+    pl!(11, "M02", M02, "WhiteFrontedGoose_LOD0", NightProp, -1.0, -42.0, 76.0, 3.2, 21.6),
+    pl!(11, "M02", M02, "WhiteFrontedGoose_LOD0", NightProp, 1.8, -42.6, 75.0, 3.0, 20.6),
+];
+
+async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
+    let resp_val = JsFuture::from(window.fetch_with_str(url)).await.map_err(|e| format!("fetch rejected: {e:?}"))?;
+    let resp: web_sys::Response = resp_val.dyn_into().map_err(|_| "fetch: not a Response".to_string())?;
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let ab = resp.array_buffer().map_err(|e| format!("array_buffer: {e:?}"))?;
+    let buf = JsFuture::from(ab).await.map_err(|e| format!("array_buffer rejected: {e:?}"))?;
+    Ok(js_sys::Uint8Array::new(&buf).to_vec())
+}
+
+fn rot_y(x: f32, z: f32, cos_t: f32, sin_t: f32) -> (f32, f32) {
+    (x * cos_t + z * sin_t, -x * sin_t + z * cos_t)
+}
+
+/// Fetch + parse every model referenced by PLACEMENTS and bake world-space meshes.
+pub async fn load_lane_meshes(terrain: &Terrain) -> LaneMeshes {
+    let mut models: Vec<&'static str> = Vec::new();
+    for p in PLACEMENTS {
+        if !models.contains(&p.model) { models.push(p.model); }
+    }
+    let mut parsed: HashMap<&'static str, Vec<crate::glb::GlbPart>> = HashMap::new();
+    let mut loaded_info: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for model in &models {
+        // Dedicated single-writer folder for the lanes 7-12 rough models (never the shared parent dir).
+        let url = format!("../assets/models/lanes7_12/{model}");
+        match fetch_bytes(&url).await {
+            Ok(bytes) => {
+                let nbytes = bytes.len();
+                match parse_glb(&bytes) {
+                    Ok(parts) => {
+                        let names: Vec<String> = parts.iter().map(|p| format!("{}:{}v", p.name, p.vertices.len() / 3)).collect();
+                        loaded_info.push(format!("\"{model}\":{{\"bytes\":{nbytes},\"parts\":[{}]}}", names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(",")));
+                        parsed.insert(model, parts);
+                    }
+                    Err(e) => errors.push(format!("{model}: {e}")),
+                }
+            }
+            Err(e) => errors.push(format!("{model}: {e}")),
+        }
+    }
+    let mut out = LaneMeshes { day: Vec::new(), mist: Vec::new(), night_dome: Vec::new(), night_props: Vec::new(), report: String::new() };
+    let mut used: Vec<usize> = Vec::new();
+    let mut missing_parts: Vec<String> = Vec::new();
+    let mut lane_tris = [0usize; 13];
+    for p in PLACEMENTS {
+        let parts = match parsed.get(p.model) { Some(v) => v, None => continue };
+        let part = match parts.iter().find(|g| g.name == p.part) {
+            Some(g) if !g.vertices.is_empty() => g,
+            _ => { missing_parts.push(format!("{}/{}", p.model, p.part)); continue; }
+        };
+        let th = p.yaw.to_radians();
+        let (sin_t, cos_t) = th.sin_cos();
+        let gy = terrain.sample_height(p.x, p.z) + p.y_off;
+        let dst = match p.bucket {
+            Bucket::Day => &mut out.day,
+            Bucket::Mist => &mut out.mist,
+            Bucket::NightDome => &mut out.night_dome,
+            Bucket::NightProp => &mut out.night_props,
+        };
+        let base = dst.len();
+        dst.extend(part.vertices.iter().map(|v| {
+            let (sx, sz) = (v.position[0] * p.scale, v.position[2] * p.scale);
+            let (rx, rz) = rot_y(sx, sz, cos_t, sin_t);
+            let (nx, nz) = rot_y(v.normal[0], v.normal[2], cos_t, sin_t);
+            Vertex::new(
+                [p.x + rx, gy + v.position[1] * p.scale, p.z + rz],
+                [nx, v.normal[1], nz],
+                v.color,
+            )
+        }));
+        let tris = (dst.len() - base) / 3;
+        lane_tris[p.lane as usize] += tris;
+        used.push(tris);
+    }
+    out.report = format!(
+        "{{\"placements\":{},\"day_tris\":{},\"mist_tris\":{},\"night_dome_tris\":{},\"night_prop_tris\":{},\"lane_tris\":{{\"7\":{},\"8\":{},\"9\":{},\"10\":{},\"11\":{},\"12\":{}}},\"models\":{{{}}},\"errors\":[{}]}}",
+        used.len(), out.day.len() / 3, out.mist.len() / 3, out.night_dome.len() / 3, out.night_props.len() / 3,
+        lane_tris[7], lane_tris[8], lane_tris[9], lane_tris[10], lane_tris[11], lane_tris[12],
+        loaded_info.join(","),
+        errors.iter().chain(missing_parts.iter()).map(|e| format!("\"{}\"", e.replace('"', "'"))).collect::<Vec<_>>().join(",")
+    );
+    out
+}

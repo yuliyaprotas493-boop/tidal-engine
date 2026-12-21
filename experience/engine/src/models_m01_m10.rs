@@ -1,0 +1,563 @@
+//! M01-M10 rough models loaded from Blender GLB files (`../assets/models/`).
+//!
+//! Single writer: M01-M10 integration only. The m24 lane table lives in
+//! `lanes.rs` and the m23 procedural modules live under `src/scene/`; this
+//! module is additive and never rewrites those files.
+//!
+//! Runtime model:
+//!   * fetch + parse LOD0 and LOD1 GLB for every enabled asset (via `glb.rs`),
+//!   * bake each placement into two world-space triangle buffers (metres, +Y up),
+//!   * the renderer picks LOD0 when the camera is near the placement and LOD1
+//!     when it is far (`ModelLodGpu::choose`), so both GPU buffers stay resident.
+//!   * failed assets leave their flag false and the app keeps the procedural
+//!     fallback for that asset instead of drawing an empty / black frame.
+//!
+//! M02 is loaded as the static bind-pose mesh only. Its `Flap / Glide / Turn`
+//! skinned animations stay in the GLB and are NOT played in the main scene.
+
+use crate::glb::parse_glb;
+use crate::render::{SceneMesh, Vertex};
+use crate::terrain::Terrain;
+use glam::Vec3;
+use std::collections::HashMap;
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
+
+/// 1 = visual gate: M01 Standing only + M04 barn + M07 birches.
+/// 2 = full batch: all M01-M10 placements (M02 static pose only).
+pub const STAGE: u8 = 1;
+
+/// Default LOD switch distance; individual assets override it in `lod_threshold_m`.
+pub const LOD_DIST_DEFAULT_M: f32 = 95.0;
+
+const FILES: [(&str, &str, &str); 10] = [
+    ("M01", "粗模_M01_BarnacleGoose_LOD0.glb", "粗模_M01_BarnacleGoose_LOD1.glb"),
+    ("M02", "粗模_M02_WhiteFrontedGoose_LOD0.glb", "粗模_M02_WhiteFrontedGoose_LOD1.glb"),
+    ("M03", "粗模_M03_GooseFlock_LOD0.glb", "粗模_M03_GooseFlock_LOD1.glb"),
+    ("M04", "粗模_M04_RedBarn_LOD0.glb", "粗模_M04_RedBarn_LOD1.glb"),
+    ("M05", "粗模_M05_ObservationShedScope_LOD0.glb", "粗模_M05_ObservationShedScope_LOD1.glb"),
+    ("M06", "粗模_M06_BirdwatchingTower_LOD0.glb", "粗模_M06_BirdwatchingTower_LOD1.glb"),
+    ("M07", "粗模_M07_Birch_LOD0.glb", "粗模_M07_Birch_LOD1.glb"),
+    ("M08", "粗模_M08_ScotsPine_LOD0.glb", "粗模_M08_ScotsPine_LOD1.glb"),
+    ("M09", "粗模_M09_NorwaySpruce_LOD0.glb", "粗模_M09_NorwaySpruce_LOD1.glb"),
+    ("M10", "粗模_M10_AlderWillowShrub_LOD0.glb", "粗模_M10_AlderWillowShrub_LOD1.glb"),
+];
+
+/// Which assets loaded + baked successfully; used by app.rs for fallbacks.
+#[derive(Clone, Copy, Default)]
+pub struct ModelFlags {
+    pub m01: bool,
+    pub m02: bool,
+    pub m03: bool,
+    pub m04: bool,
+    pub m05: bool,
+    pub m06: bool,
+    pub m07: bool,
+    pub m08: bool,
+    pub m09: bool,
+    pub m10: bool,
+}
+
+impl ModelFlags {
+    fn set(&mut self, item: &str) {
+        match item {
+            "M01" => self.m01 = true,
+            "M02" => self.m02 = true,
+            "M03" => self.m03 = true,
+            "M04" => self.m04 = true,
+            "M05" => self.m05 = true,
+            "M06" => self.m06 = true,
+            "M07" => self.m07 = true,
+            "M08" => self.m08 = true,
+            "M09" => self.m09 = true,
+            "M10" => self.m10 = true,
+            _ => {}
+        }
+    }
+}
+
+struct ParsedAsset {
+    lod0: HashMap<String, Vec<Vertex>>,
+    lod1: HashMap<String, Vec<Vertex>>,
+    trans0: HashMap<String, [f32; 3]>,
+    trans1: HashMap<String, [f32; 3]>,
+}
+
+struct Spec {
+    item: &'static str,
+    part: &'static str,
+    x: f32,
+    z: f32,
+    yaw_deg: f32,
+    scale: f32,
+    y_off: f32,
+    ground_anchor: bool,
+    use_node_translation: bool,
+}
+
+impl Spec {
+    fn ground(item: &'static str, part: &'static str, x: f32, z: f32, yaw_deg: f32, scale: f32, y_off: f32) -> Self {
+        Self { item, part, x, z, yaw_deg, scale, y_off, ground_anchor: true, use_node_translation: false }
+    }
+    fn flying(item: &'static str, part: &'static str, x: f32, z: f32, yaw_deg: f32, scale: f32, altitude: f32) -> Self {
+        Self { item, part, x, z, yaw_deg, scale, y_off: altitude, ground_anchor: false, use_node_translation: false }
+    }
+    fn flock(item: &'static str, x: f32, z: f32, yaw_deg: f32, scale: f32, altitude: f32) -> Self {
+        Self { item, part: "", x, z, yaw_deg, scale, y_off: altitude, ground_anchor: false, use_node_translation: true }
+    }
+}
+
+/// World-space triangle buffers for one placement at both LOD levels.
+pub struct ModelPlacementVerts {
+    pub item: &'static str,
+    pub part: &'static str,
+    pub center: Vec3,
+    pub lod0: Vec<Vertex>,
+    pub lod1: Vec<Vertex>,
+}
+
+pub struct ModelBundle {
+    pub flags: ModelFlags,
+    pub placements: Vec<ModelPlacementVerts>,
+    pub load_report: String,
+}
+
+/// GPU-resident LOD pair for one placement.
+pub struct ModelLodGpu {
+    pub item: &'static str,
+    pub part: String,
+    pub center: Vec3,
+    pub lod0: SceneMesh,
+    pub lod1: SceneMesh,
+    pub lod0_tris: usize,
+    pub lod1_tris: usize,
+}
+
+impl ModelLodGpu {
+    pub fn upload(device: &wgpu::Device, p: ModelPlacementVerts) -> Result<Self, &'static str> {
+        let lod0_tris = p.lod0.len() / 3;
+        let lod1_tris = p.lod1.len() / 3;
+        let lod0 = SceneMesh::new(device, &p.lod0)?;
+        let lod1 = SceneMesh::new(device, &p.lod1)?;
+        Ok(Self { item: p.item, part: p.part.to_string(), center: p.center, lod0, lod1, lod0_tris, lod1_tris })
+    }
+
+    /// Per-asset LOD switch distance in metres (visual parameter).
+    pub fn lod_threshold_m(&self) -> f32 {
+        match self.item {
+            "M01" => 42.0,  // small birds: near meadow LOD0, far field LOD1
+            "M02" => 70.0,
+            "M03" => 90.0,  // 40-bird formation stays LOD0 from the hide
+            "M04" => 115.0, // barn landmark at z=-62
+            "M05" => 90.0,
+            "M06" => 115.0,
+            _ => LOD_DIST_DEFAULT_M,
+        }
+    }
+
+    /// Returns (mesh, used_lod1) for the current camera position.
+    pub fn choose(&self, camera: Vec3) -> (&SceneMesh, bool) {
+        if camera.distance(self.center) <= self.lod_threshold_m() {
+            (&self.lod0, false)
+        } else {
+            (&self.lod1, true)
+        }
+    }
+}
+
+fn push_m07_specs(v: &mut Vec<Spec>) {
+    // Near yellow-green birch cluster left of the barn (ref 01: x -14..+7,
+    // z -56..-76, 12-18 m tall). Five distinct variants, varied yaw/scale.
+    let near: [(&'static str, f32, f32, f32, f32); 16] = [
+        ("Birch_V1_TallSlim", -12.5, -58.5, 20.0, 1.05),
+        ("Birch_V4_BroadCrown", -9.2, -62.0, 140.0, 1.00),
+        ("Birch_V2_TwinStem", -6.0, -57.0, 65.0, 1.02),
+        ("Birch_V5_CurvedSparse", -3.4, -64.5, 210.0, 1.00),
+        ("Birch_V4_BroadCrown", -0.8, -59.8, 300.0, 0.98),
+        ("Birch_V1_TallSlim", 1.6, -68.0, 90.0, 1.04),
+        ("Birch_V3_Leaning", 4.8, -63.0, 170.0, 1.00),
+        ("Birch_V5_CurvedSparse", -11.5, -69.0, 40.0, 1.02),
+        ("Birch_V2_TwinStem", -7.6, -71.5, 250.0, 1.00),
+        ("Birch_V3_Leaning", -2.2, -73.0, 120.0, 1.02),
+        ("Birch_V4_BroadCrown", 3.2, -74.5, 15.0, 0.98),
+        ("Birch_V3_Leaning", -13.0, -64.0, 200.0, 0.98),
+        ("Birch_V2_TwinStem", 6.0, -69.5, 75.0, 1.00),
+        ("Birch_V1_TallSlim", -5.0, -66.5, 320.0, 0.97),
+        ("Birch_V5_CurvedSparse", 0.8, -63.5, 260.0, 1.03),
+        ("Birch_V4_BroadCrown", -10.0, -75.0, 110.0, 1.00),
+    ];
+    for (part, x, z, yaw, scale) in near {
+        v.push(Spec::ground("M07", part, x, z, yaw, scale, -0.08));
+    }
+    // Far scatter in the right mixed belt (x 28..80, z -70..-95): LOD1 by distance.
+    let far: [(&'static str, f32, f32, f32, f32); 6] = [
+        ("Birch_V1_TallSlim", 30.0, -74.0, 35.0, 0.92),
+        ("Birch_V2_TwinStem", 40.5, -77.5, 155.0, 0.90),
+        ("Birch_V3_Leaning", 50.0, -73.5, 260.0, 0.92),
+        ("Birch_V4_BroadCrown", 61.0, -78.0, 80.0, 0.88),
+        ("Birch_V5_CurvedSparse", 70.5, -82.0, 190.0, 0.90),
+        ("Birch_V1_TallSlim", 35.0, -90.0, 300.0, 0.92),
+    ];
+    for (part, x, z, yaw, scale) in far {
+        v.push(Spec::ground("M07", part, x, z, yaw, scale, -0.08));
+    }
+}
+
+fn build_specs() -> Vec<Spec> {
+    let mut v: Vec<Spec> = Vec::new();
+
+    if STAGE == 1 {
+        // ---- Stage 1 visual gate: M01 Standing + M04 barn + M07 birches ----
+        // M01 hero standing bird left of centre, side profile facing +X (yaw 95 deg).
+        v.push(Spec::ground("M01", "BarnacleGoose_Standing", -2.0, -9.8, 95.0, 1.26, 0.0));
+        // M04 red barn at the existing barn anchor; long wall faces +Z (camera).
+        v.push(Spec::ground("M04", "RedBarn_V1_Intact", 17.0, -62.0, 0.0, 1.0, -0.25));
+        push_m07_specs(&mut v);
+        return v;
+    }
+
+    // ---- M01 barnacle geese on the meadow (ref 01: ~30 standing / grazing) ----
+    // Near group (4): z -9.6..-11.4, scale 1.18-1.26 so the 0.6-0.7 m bird reads
+    // at the 68 deg vertical FOV.
+    let m01_near: [(&'static str, f32, f32, f32, f32); 4] = [
+        ("BarnacleGoose_Standing", -2.0, -9.8, 95.0, 1.26),
+        ("BarnacleGoose_Foraging", 1.4, -10.9, 60.0, 1.22),
+        ("BarnacleGoose_Foraging", 4.6, -9.6, -55.0, 1.20),
+        ("BarnacleGoose_Alert", 7.2, -11.4, 80.0, 1.18),
+    ];
+    for (part, x, z, yaw, scale) in m01_near {
+        v.push(Spec::ground("M01", part, x, z, yaw, scale, 0.0));
+    }
+    // Mid group (10): z -16..-29, mixed poses, avoiding road / fence / bales / barn.
+    let m01_mid: [(&'static str, f32, f32, f32, f32); 10] = [
+        ("BarnacleGoose_Foraging", 2.8, -16.0, 20.0, 1.08),
+        ("BarnacleGoose_Foraging", -4.2, -17.4, 110.0, 1.06),
+        ("BarnacleGoose_Standing", 6.4, -18.6, 85.0, 1.10),
+        ("BarnacleGoose_Foraging", 10.2, -19.8, -30.0, 1.05),
+        ("BarnacleGoose_Foraging", -8.5, -21.0, 65.0, 1.04),
+        ("BarnacleGoose_Alert", 0.8, -22.5, 95.0, 1.08),
+        ("BarnacleGoose_Foraging", 14.0, -24.2, 75.0, 1.03),
+        ("BarnacleGoose_Foraging", 5.4, -25.8, -80.0, 1.04),
+        ("BarnacleGoose_Standing", -1.8, -27.6, 100.0, 1.06),
+        ("BarnacleGoose_Foraging", 25.0, -29.0, 40.0, 1.02),
+    ];
+    for (part, x, z, yaw, scale) in m01_mid {
+        v.push(Spec::ground("M01", part, x, z, yaw, scale, 0.0));
+    }
+    // Far group (15): z -31..-54, mostly grazing, sparse against the meadow.
+    let m01_far: [(&'static str, f32, f32, f32, f32); 15] = [
+        ("BarnacleGoose_Foraging", -14.5, -31.5, 30.0, 1.00),
+        ("BarnacleGoose_Foraging", -6.0, -33.8, 115.0, 1.00),
+        ("BarnacleGoose_Standing", 3.2, -35.0, 60.0, 1.00),
+        ("BarnacleGoose_Foraging", 11.8, -34.6, -45.0, 1.00),
+        ("BarnacleGoose_Foraging", -21.0, -36.5, 70.0, 0.98),
+        ("BarnacleGoose_Alert", -11.2, -39.0, 100.0, 0.98),
+        ("BarnacleGoose_Foraging", 0.4, -41.2, 85.0, 1.00),
+        ("BarnacleGoose_Foraging", 8.2, -42.8, 20.0, 1.00),
+        ("BarnacleGoose_Standing", 24.8, -39.5, 110.0, 0.98),
+        ("BarnacleGoose_Foraging", 31.0, -43.0, 55.0, 0.98),
+        ("BarnacleGoose_Foraging", -26.0, -45.0, 10.0, 0.96),
+        ("BarnacleGoose_Foraging", 4.2, -49.5, 120.0, 0.98),
+        ("BarnacleGoose_Foraging", -4.8, -52.0, 70.0, 0.96),
+        ("BarnacleGoose_Foraging", 10.5, -53.5, 35.0, 0.96),
+        ("BarnacleGoose_Standing", 33.5, -52.0, 90.0, 0.96),
+    ];
+    for (part, x, z, yaw, scale) in m01_far {
+        v.push(Spec::ground("M01", part, x, z, yaw, scale, 0.0));
+    }
+
+    // ---- M02 white-fronted goose: static bind pose only in the day sky ----
+    v.push(Spec::flying("M02", "WhiteFrontedGoose_LOD0", 28.0, -50.0, -98.0, 1.00, 21.5));
+    v.push(Spec::flying("M02", "WhiteFrontedGoose_LOD0", 33.0, -56.0, -96.0, 1.00, 23.5));
+    v.push(Spec::flying("M02", "WhiteFrontedGoose_LOD0", 25.0, -62.0, -100.0, 0.95, 20.0));
+
+    // ---- M03 40-bird formation (GLB node translations carry the V formation) ----
+    // Root x=-5, z=-48; node translations span x +-29 m, z -20..+14 m, y 13.5..18.6 m.
+    v.push(Spec::flock("M03", -5.0, -48.0, 0.0, 1.0, 0.0));
+
+    // ---- M04 red barn (intact variant) ----
+    v.push(Spec::ground("M04", "RedBarn_V1_Intact", 17.0, -62.0, 0.0, 1.0, -0.25));
+
+    // ---- M05 observation shed + spotting scope: exterior hide left-mid field ----
+    v.push(Spec::ground("M05", "ObservationShedScope_LOD0", -24.0, -39.5, 29.5, 1.0, -0.05));
+
+    // ---- M06 birdwatching tower: replaces the old procedural tower at (-34,-52) ----
+    v.push(Spec::ground("M06", "BirdwatchingTower_LOD0", -33.0, -51.0, 25.0, 1.0, -0.10));
+
+    // ---- M07 birches (same 16 near + 6 far as stage 1) ----
+    push_m07_specs(&mut v);
+
+    // ---- M08 Scots pines: right mixed belt, orange upper trunks + umbrella crowns ----
+    let m08: [(&'static str, f32, f32, f32, f32); 13] = [
+        ("ScotsPine_V1_YoungStraight", 28.5, -68.5, 10.0, 0.95),
+        ("ScotsPine_V4_OldBroad", 33.0, -72.0, 130.0, 0.92),
+        ("ScotsPine_V2_LeaningWindswept", 38.2, -69.2, 220.0, 0.96),
+        ("ScotsPine_V5_TallFlatTop", 43.5, -73.5, 45.0, 0.90),
+        ("ScotsPine_V3_ForkedCrown", 49.0, -70.5, 170.0, 0.94),
+        ("ScotsPine_V4_OldBroad", 55.0, -76.0, 280.0, 0.90),
+        ("ScotsPine_V5_TallFlatTop", 31.5, -79.0, 95.0, 0.90),
+        ("ScotsPine_V1_YoungStraight", 41.0, -81.0, 310.0, 0.92),
+        ("ScotsPine_V2_LeaningWindswept", 60.0, -72.0, 60.0, 0.90),
+        ("ScotsPine_V3_ForkedCrown", 24.0, -80.0, 150.0, 0.90),
+        ("ScotsPine_V2_LeaningWindswept", 46.0, -102.0, 25.0, 0.86),
+        ("ScotsPine_V4_OldBroad", 58.0, -98.0, 190.0, 0.84),
+        ("ScotsPine_V1_YoungStraight", 68.0, -90.0, 290.0, 0.86),
+    ];
+    for (part, x, z, yaw, scale) in m08 {
+        v.push(Spec::ground("M08", part, x, z, yaw, scale, -0.10));
+    }
+
+    // ---- M09 Norway spruces: dark conical wall on the left, 4 back-row LOD1 ----
+    let m09: [(&'static str, f32, f32, f32, f32); 16] = [
+        ("NorwaySpruce_V1_ClassicCone", -22.0, -67.5, 0.0, 0.88),
+        ("NorwaySpruce_V2_TallDense", -27.5, -70.0, 70.0, 0.86),
+        ("NorwaySpruce_V5_GiantSpire", -33.0, -67.0, 120.0, 0.84),
+        ("NorwaySpruce_V4_OldWide", -38.5, -71.5, 30.0, 0.86),
+        ("NorwaySpruce_V3_NarrowSparse", -44.0, -68.5, 200.0, 0.88),
+        ("NorwaySpruce_V5_GiantSpire", -49.5, -72.5, 260.0, 0.85),
+        ("NorwaySpruce_V1_ClassicCone", -55.0, -69.5, 90.0, 0.86),
+        ("NorwaySpruce_V2_TallDense", -61.0, -73.0, 150.0, 0.84),
+        ("NorwaySpruce_V3_NarrowSparse", -30.5, -78.0, 15.0, 0.86),
+        ("NorwaySpruce_V4_OldWide", -40.0, -80.0, 240.0, 0.84),
+        ("NorwaySpruce_V5_GiantSpire", -50.0, -81.0, 55.0, 0.82),
+        ("NorwaySpruce_V2_TallDense", -20.5, -74.5, 110.0, 0.85),
+        ("NorwaySpruce_V3_NarrowSparse", -60.0, -83.0, 300.0, 0.80),
+        ("NorwaySpruce_V4_OldWide", -47.0, -90.0, 180.0, 0.82),
+        ("NorwaySpruce_V5_GiantSpire", -35.0, -89.0, 25.0, 0.82),
+        ("NorwaySpruce_V1_ClassicCone", -25.0, -86.0, 210.0, 0.84),
+    ];
+    for (part, x, z, yaw, scale) in m09 {
+        v.push(Spec::ground("M09", part, x, z, yaw, scale, -0.12));
+    }
+
+    // ---- M10 grey alder / willow shrubs along field edges + ditch run ----
+    let m10: [(&'static str, f32, f32, f32, f32); 8] = [
+        ("AlderWillowShrub_V1_GreyAlderClump", -16.5, -27.5, 25.0, 1.00),
+        ("AlderWillowShrub_V2_UprightWillow", -23.0, -31.0, 130.0, 1.05),
+        ("AlderWillowShrub_V3_LowDenseShrub", -28.5, -35.5, 70.0, 1.15),
+        ("AlderWillowShrub_V3_LowDenseShrub", -11.5, -23.5, 200.0, 1.10),
+        ("AlderWillowShrub_V1_GreyAlderClump", 26.5, -35.5, 260.0, 0.95),
+        ("AlderWillowShrub_V2_UprightWillow", 31.0, -40.0, 15.0, 0.95),
+        ("AlderWillowShrub_V3_LowDenseShrub", 35.5, -36.0, 100.0, 1.05),
+        ("AlderWillowShrub_V2_UprightWillow", -18.5, -46.0, 310.0, 1.00),
+    ];
+    for (part, x, z, yaw, scale) in m10 {
+        v.push(Spec::ground("M10", part, x, z, yaw, scale, -0.08));
+    }
+
+    v
+}
+
+async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
+    let resp_val = JsFuture::from(window.fetch_with_str(url))
+        .await
+        .map_err(|e| format!("fetch rejected: {e:?}"))?;
+    let resp: web_sys::Response = resp_val.dyn_into().map_err(|_| "fetch: not a Response".to_string())?;
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let ab = resp.array_buffer().map_err(|e| format!("array_buffer: {e:?}"))?;
+    let buf = JsFuture::from(ab).await.map_err(|e| format!("array_buffer rejected: {e:?}"))?;
+    Ok(js_sys::Uint8Array::new(&buf).to_vec())
+}
+
+/// Read per-node `translation` from the GLB JSON chunk (needed for M03, whose
+/// 40 nodes share 3 meshes and carry the V-formation offsets).
+fn node_translations(bytes: &[u8]) -> HashMap<String, [f32; 3]> {
+    let mut out = HashMap::new();
+    if bytes.len() < 20 {
+        return out;
+    }
+    let mut off = 12usize;
+    while off + 8 <= bytes.len() {
+        let clen = u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]) as usize;
+        let ctype = &bytes[off + 4..off + 8];
+        let start = off + 8;
+        let end = (start + clen).min(bytes.len());
+        if ctype == b"JSON" {
+            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes[start..end]) {
+                if let Some(nodes) = json["nodes"].as_array() {
+                    for n in nodes {
+                        if let (Some(name), Some(a)) = (n["name"].as_str(), n["translation"].as_array()) {
+                            if a.len() >= 3 {
+                                let t = [
+                                    a[0].as_f64().unwrap_or(0.0) as f32,
+                                    a[1].as_f64().unwrap_or(0.0) as f32,
+                                    a[2].as_f64().unwrap_or(0.0) as f32,
+                                ];
+                                out.insert(name.to_string(), t);
+                            }
+                        }
+                    }
+                }
+            }
+            break;
+        }
+        off = end + ((4 - (clen % 4)) % 4);
+    }
+    out
+}
+
+fn to_map(bytes: &[u8]) -> Result<HashMap<String, Vec<Vertex>>, String> {
+    let parts = parse_glb(bytes)?;
+    let mut map = HashMap::new();
+    for p in parts {
+        if !p.vertices.is_empty() {
+            map.insert(p.name, p.vertices);
+        }
+    }
+    Ok(map)
+}
+
+/// Bake one placement at the requested LOD into a world-space triangle list.
+fn bake_lod(asset: &ParsedAsset, lod: u8, spec: &Spec, terrain: &Terrain) -> Option<Vec<Vertex>> {
+    let map = if lod == 0 { &asset.lod0 } else { &asset.lod1 };
+    let trans = if spec.use_node_translation {
+        Some(if lod == 0 { &asset.trans0 } else { &asset.trans1 })
+    } else {
+        None
+    };
+    let mut selected: Vec<(&str, [f32; 3], &Vec<Vertex>)> = Vec::new();
+    if spec.item == "M03" {
+        let mut names: Vec<&String> = map.keys().filter(|k| k.starts_with("Goose_")).collect();
+        names.sort();
+        for name in names {
+            let t = trans.and_then(|m| m.get(name)).copied().unwrap_or([0.0; 3]);
+            if let Some(verts) = map.get(name.as_str()) {
+                selected.push((name.as_str(), t, verts));
+            }
+        }
+    } else {
+        let verts = map.get(spec.part)?;
+        selected.push((spec.part, [0.0; 3], verts));
+    }
+    if selected.is_empty() {
+        return None;
+    }
+    let mut min_y = f32::INFINITY;
+    for (_, t, verts) in &selected {
+        for v in verts.iter() {
+            let y = v.position[1] + t[1];
+            if y < min_y {
+                min_y = y;
+            }
+        }
+    }
+    if !min_y.is_finite() {
+        return None;
+    }
+    let gy = terrain.sample_height(spec.x, spec.z) + spec.y_off;
+    let base_y = if spec.ground_anchor { gy - min_y * spec.scale } else { gy };
+    let (s, c) = spec.yaw_deg.to_radians().sin_cos();
+    let total: usize = selected.iter().map(|(_, _, v)| v.len()).sum();
+    let mut out = Vec::with_capacity(total);
+    for (_, t, verts) in &selected {
+        for v in verts.iter() {
+            let lx = v.position[0] + t[0];
+            let ly = v.position[1] + t[1];
+            let lz = v.position[2] + t[2];
+            let rx = lx * c + lz * s;
+            let rz = -lx * s + lz * c;
+            let wx = spec.x + rx * spec.scale;
+            let wy = base_y + ly * spec.scale;
+            let wz = spec.z + rz * spec.scale;
+            let nx = v.normal[0] * c + v.normal[2] * s;
+            let ny = v.normal[1];
+            let nz = -v.normal[0] * s + v.normal[2] * c;
+            let nl = (nx * nx + ny * ny + nz * nz).sqrt();
+            let inv = if nl > 1e-6 { 1.0 / nl } else { 0.0 };
+            out.push(Vertex::new([wx, wy, wz], [nx * inv, ny * inv, nz * inv], v.color));
+        }
+    }
+    Some(out)
+}
+
+/// Fetch + parse + bake every placement for the current stage.
+pub async fn load_model_bundle(terrain: &Terrain) -> ModelBundle {
+    let specs = build_specs();
+    let mut needed: Vec<&'static str> = Vec::new();
+    for s in &specs {
+        if !needed.contains(&s.item) {
+            needed.push(s.item);
+        }
+    }
+    let mut assets: HashMap<&'static str, ParsedAsset> = HashMap::new();
+    let mut infos: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for (item, f0, f1) in FILES {
+        if !needed.contains(&item) {
+            continue;
+        }
+        let url0 = format!("../assets/models/{f0}");
+        let url1 = format!("../assets/models/{f1}");
+        let r0 = fetch_bytes(&url0).await;
+        let r1 = fetch_bytes(&url1).await;
+        match (r0, r1) {
+            (Ok(b0), Ok(b1)) => match (to_map(&b0), to_map(&b1)) {
+                (Ok(lod0), Ok(lod1)) => {
+                    let trans0 = node_translations(&b0);
+                    let trans1 = node_translations(&b1);
+                    infos.push(format!(
+                        "{{\"item\":\"{item}\",\"ok\":true,\"lod0_bytes\":{},\"lod1_bytes\":{},\"lod0_nodes\":{},\"lod1_nodes\":{}}}",
+                        b0.len(), b1.len(), lod0.len(), lod1.len()
+                    ));
+                    assets.insert(item, ParsedAsset { lod0, lod1, trans0, trans1 });
+                }
+                (e0, e1) => {
+                    let msg = format!("{item}: parse failed LOD0={:?} LOD1={:?}", e0.err(), e1.err());
+                    infos.push(format!("{{\"item\":\"{item}\",\"ok\":false}}"));
+                    errors.push(msg);
+                }
+            },
+            (r0, r1) => {
+                let msg = format!("{item}: fetch failed LOD0={:?} LOD1={:?}", r0.err(), r1.err());
+                infos.push(format!("{{\"item\":\"{item}\",\"ok\":false}}"));
+                errors.push(msg);
+            }
+        }
+    }
+
+    let mut flags = ModelFlags::default();
+    let mut placements: Vec<ModelPlacementVerts> = Vec::new();
+    for spec in &specs {
+        let asset = match assets.get(spec.item) {
+            Some(a) => a,
+            None => continue,
+        };
+        let v0 = match bake_lod(asset, 0, spec, terrain) {
+            Some(v) if !v.is_empty() => v,
+            _ => {
+                errors.push(format!("{}: bake LOD0 failed for part {}", spec.item, spec.part));
+                continue;
+            }
+        };
+        let v1 = match bake_lod(asset, 1, spec, terrain) {
+            Some(v) if !v.is_empty() => v,
+            _ => {
+                errors.push(format!("{}: bake LOD1 failed for part {}", spec.item, spec.part));
+                continue;
+            }
+        };
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = Vec3::splat(f32::NEG_INFINITY);
+        for v in &v0 {
+            let p = Vec3::from_array(v.position);
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        let center = (lo + hi) * 0.5;
+        flags.set(spec.item);
+        placements.push(ModelPlacementVerts { item: spec.item, part: spec.part, center, lod0: v0, lod1: v1 });
+    }
+
+    let err_json: Vec<String> = errors.iter().map(|e| format!("\"{}\"", e.replace('"', "'").replace('\n', " "))).collect();
+    let load_report = format!(
+        "{{\"stage\":{},\"lod_dist_default_m\":{:.1},\"models\":[{}],\"errors\":[{}],\"m02_animation\":\"not connected (static bind pose only)\"}}",
+        STAGE,
+        LOD_DIST_DEFAULT_M,
+        infos.join(","),
+        err_json.join(",")
+    );
+    ModelBundle { flags, placements, load_report }
+}

@@ -1,0 +1,1195 @@
+{
+  "M11": {
+    "item": "M11",
+    "english": "MixedForestBelt",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M11_MixedForestBelt_LOD0.glb",
+        "bytes": 1014944
+      },
+      "LOD1": {
+        "file": "粗模_M11_MixedForestBelt_LOD1.glb",
+        "bytes": 275828
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "MixedForestBelt_240": {
+          "tris": 11110,
+          "size_m": [
+            402.295,
+            58.568,
+            22.389
+          ]
+        }
+      },
+      "LOD1": {
+        "MixedForestBelt_240": {
+          "tris": 2880,
+          "size_m": [
+            401.744,
+            58.187,
+            21.817
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "MixedForestBelt_240",
+        "label": "MixedForestBelt_MixedForestBelt_240",
+        "panels": [
+          "M11_MixedForestBelt_240_front.png",
+          "M11_MixedForestBelt_240_side.png",
+          "M11_MixedForestBelt_240_top.png"
+        ],
+        "bbox_m": [
+          -200.475,
+          -29.136,
+          -0.34,
+          201.82,
+          29.432,
+          22.049
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 8,
+      "primitives": 8,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 8,
+      "primitives": 8,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M12": {
+    "item": "M12",
+    "english": "MeadowGrassTuft",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M12_MeadowGrassTuft_LOD0.glb",
+        "bytes": 109084
+      },
+      "LOD1": {
+        "file": "粗模_M12_MeadowGrassTuft_LOD1.glb",
+        "bytes": 48132
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "SpringYellowGreen": {
+          "tris": 136,
+          "size_m": [
+            0.621,
+            0.624,
+            0.548
+          ]
+        },
+        "MeadowBright": {
+          "tris": 102,
+          "size_m": [
+            0.452,
+            0.474,
+            0.408
+          ]
+        },
+        "DryStraw": {
+          "tris": 146,
+          "size_m": [
+            0.644,
+            0.455,
+            0.483
+          ]
+        },
+        "OliveDense": {
+          "tris": 128,
+          "size_m": [
+            0.5,
+            0.546,
+            0.577
+          ]
+        },
+        "GoldenSeed": {
+          "tris": 141,
+          "size_m": [
+            0.645,
+            0.603,
+            0.524
+          ]
+        },
+        "WetDark_Low": {
+          "tris": 84,
+          "size_m": [
+            0.301,
+            0.339,
+            0.341
+          ]
+        }
+      },
+      "LOD1": {
+        "SpringYellowGreen": {
+          "tris": 31,
+          "size_m": [
+            0.491,
+            0.524,
+            0.398
+          ]
+        },
+        "MeadowBright": {
+          "tris": 29,
+          "size_m": [
+            0.435,
+            0.501,
+            0.386
+          ]
+        },
+        "DryStraw": {
+          "tris": 26,
+          "size_m": [
+            0.54,
+            0.481,
+            0.369
+          ]
+        },
+        "OliveDense": {
+          "tris": 33,
+          "size_m": [
+            0.446,
+            0.439,
+            0.435
+          ]
+        },
+        "GoldenSeed": {
+          "tris": 29,
+          "size_m": [
+            0.553,
+            0.548,
+            0.393
+          ]
+        },
+        "WetDark_Low": {
+          "tris": 24,
+          "size_m": [
+            0.302,
+            0.36,
+            0.318
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "SpringYellowGreen",
+        "label": "MeadowGrassTuft_SpringYellowGreen",
+        "panels": [
+          "M12_SpringYellowGreen_front.png",
+          "M12_SpringYellowGreen_side.png",
+          "M12_SpringYellowGreen_top.png"
+        ],
+        "bbox_m": [
+          -1.958,
+          -0.306,
+          -0.001,
+          -1.337,
+          0.318,
+          0.547
+        ]
+      },
+      {
+        "key": "MeadowBright",
+        "label": "MeadowGrassTuft_MeadowBright",
+        "panels": [
+          "M12_MeadowBright_front.png",
+          "M12_MeadowBright_side.png",
+          "M12_MeadowBright_top.png"
+        ],
+        "bbox_m": [
+          -1.219,
+          -0.216,
+          0.0,
+          -0.767,
+          0.258,
+          0.408
+        ]
+      },
+      {
+        "key": "DryStraw",
+        "label": "MeadowGrassTuft_DryStraw",
+        "panels": [
+          "M12_DryStraw_front.png",
+          "M12_DryStraw_side.png",
+          "M12_DryStraw_top.png"
+        ],
+        "bbox_m": [
+          -0.584,
+          -0.215,
+          -0.001,
+          0.06,
+          0.24,
+          0.482
+        ]
+      },
+      {
+        "key": "OliveDense",
+        "label": "MeadowGrassTuft_OliveDense",
+        "panels": [
+          "M12_OliveDense_front.png",
+          "M12_OliveDense_side.png",
+          "M12_OliveDense_top.png"
+        ],
+        "bbox_m": [
+          0.197,
+          -0.29,
+          -0.001,
+          0.696,
+          0.256,
+          0.577
+        ]
+      },
+      {
+        "key": "GoldenSeed",
+        "label": "MeadowGrassTuft_GoldenSeed",
+        "panels": [
+          "M12_GoldenSeed_front.png",
+          "M12_GoldenSeed_side.png",
+          "M12_GoldenSeed_top.png"
+        ],
+        "bbox_m": [
+          0.817,
+          -0.257,
+          -0.001,
+          1.462,
+          0.345,
+          0.523
+        ]
+      },
+      {
+        "key": "WetDark_Low",
+        "label": "MeadowGrassTuft_WetDark_Low",
+        "panels": [
+          "M12_WetDark_Low_front.png",
+          "M12_WetDark_Low_side.png",
+          "M12_WetDark_Low_top.png"
+        ],
+        "bbox_m": [
+          1.712,
+          -0.17,
+          0.0,
+          2.013,
+          0.17,
+          0.341
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 7,
+      "meshes": 6,
+      "materials": 9,
+      "primitives": 34,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 7,
+      "meshes": 6,
+      "materials": 9,
+      "primitives": 30,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M13": {
+    "item": "M13",
+    "english": "ReedsCattail",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M13_ReedsCattail_LOD0.glb",
+        "bytes": 79912
+      },
+      "LOD1": {
+        "file": "粗模_M13_ReedsCattail_LOD1.glb",
+        "bytes": 31996
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "SparseDry": {
+          "tris": 238,
+          "size_m": [
+            1.167,
+            1.508,
+            2.465
+          ]
+        },
+        "MixedCattail": {
+          "tris": 202,
+          "size_m": [
+            1.502,
+            1.145,
+            2.291
+          ]
+        },
+        "DenseGreen": {
+          "tris": 253,
+          "size_m": [
+            1.303,
+            1.268,
+            2.162
+          ]
+        }
+      },
+      "LOD1": {
+        "SparseDry": {
+          "tris": 75,
+          "size_m": [
+            0.952,
+            1.13,
+            2.439
+          ]
+        },
+        "MixedCattail": {
+          "tris": 54,
+          "size_m": [
+            1.17,
+            1.102,
+            2.233
+          ]
+        },
+        "DenseGreen": {
+          "tris": 69,
+          "size_m": [
+            0.974,
+            1.047,
+            2.137
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "SparseDry",
+        "label": "ReedsCattail_SparseDry",
+        "panels": [
+          "M13_SparseDry_front.png",
+          "M13_SparseDry_side.png",
+          "M13_SparseDry_top.png"
+        ],
+        "bbox_m": [
+          -2.329,
+          -0.761,
+          -0.003,
+          -1.162,
+          0.747,
+          2.463
+        ]
+      },
+      {
+        "key": "MixedCattail",
+        "label": "ReedsCattail_MixedCattail",
+        "panels": [
+          "M13_MixedCattail_front.png",
+          "M13_MixedCattail_side.png",
+          "M13_MixedCattail_top.png"
+        ],
+        "bbox_m": [
+          -0.787,
+          -0.746,
+          -0.002,
+          0.715,
+          0.399,
+          2.289
+        ]
+      },
+      {
+        "key": "DenseGreen",
+        "label": "ReedsCattail_DenseGreen",
+        "panels": [
+          "M13_DenseGreen_front.png",
+          "M13_DenseGreen_side.png",
+          "M13_DenseGreen_top.png"
+        ],
+        "bbox_m": [
+          1.109,
+          -0.542,
+          -0.002,
+          2.411,
+          0.726,
+          2.16
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 7,
+      "primitives": 13,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 6,
+      "primitives": 10,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M14": {
+    "item": "M14",
+    "english": "PeatBogTile",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M14_PeatBogTile_LOD0.glb",
+        "bytes": 226224
+      },
+      "LOD1": {
+        "file": "粗模_M14_PeatBogTile_LOD1.glb",
+        "bytes": 82048
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "PeatBog_Mottled": {
+          "tris": 4602,
+          "size_m": [
+            20.0,
+            20.0,
+            0.964
+          ]
+        }
+      },
+      "LOD1": {
+        "PeatBog_Mottled": {
+          "tris": 1273,
+          "size_m": [
+            20.0,
+            20.0,
+            0.964
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "PeatBog_Mottled",
+        "label": "PeatBogTile_PeatBog_Mottled",
+        "panels": [
+          "M14_PeatBog_Mottled_front.png",
+          "M14_PeatBog_Mottled_side.png",
+          "M14_PeatBog_Mottled_top.png"
+        ],
+        "bbox_m": [
+          -10.0,
+          -10.0,
+          -0.28,
+          10.0,
+          10.0,
+          0.684
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 7,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 7,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M15": {
+    "item": "M15",
+    "english": "CottonGrassTuft",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M15_CottonGrassTuft_LOD0.glb",
+        "bytes": 35188
+      },
+      "LOD1": {
+        "file": "粗模_M15_CottonGrassTuft_LOD1.glb",
+        "bytes": 22580
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "DenseTall": {
+          "tris": 112,
+          "size_m": [
+            0.293,
+            0.349,
+            0.613
+          ]
+        },
+        "SlenderWind": {
+          "tris": 86,
+          "size_m": [
+            0.322,
+            0.282,
+            0.54
+          ]
+        },
+        "LowClump": {
+          "tris": 112,
+          "size_m": [
+            0.184,
+            0.291,
+            0.539
+          ]
+        }
+      },
+      "LOD1": {
+        "DenseTall": {
+          "tris": 42,
+          "size_m": [
+            0.24,
+            0.208,
+            0.589
+          ]
+        },
+        "SlenderWind": {
+          "tris": 32,
+          "size_m": [
+            0.363,
+            0.507,
+            0.537
+          ]
+        },
+        "LowClump": {
+          "tris": 42,
+          "size_m": [
+            0.182,
+            0.228,
+            0.492
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "DenseTall",
+        "label": "CottonGrassTuft_DenseTall",
+        "panels": [
+          "M15_DenseTall_front.png",
+          "M15_DenseTall_side.png",
+          "M15_DenseTall_top.png"
+        ],
+        "bbox_m": [
+          -0.625,
+          -0.144,
+          -0.001,
+          -0.332,
+          0.205,
+          0.613
+        ]
+      },
+      {
+        "key": "SlenderWind",
+        "label": "CottonGrassTuft_SlenderWind",
+        "panels": [
+          "M15_SlenderWind_front.png",
+          "M15_SlenderWind_side.png",
+          "M15_SlenderWind_top.png"
+        ],
+        "bbox_m": [
+          -0.021,
+          -0.033,
+          -0.001,
+          0.3,
+          0.249,
+          0.538
+        ]
+      },
+      {
+        "key": "LowClump",
+        "label": "CottonGrassTuft_LowClump",
+        "panels": [
+          "M15_LowClump_front.png",
+          "M15_LowClump_side.png",
+          "M15_LowClump_top.png"
+        ],
+        "bbox_m": [
+          0.413,
+          -0.166,
+          -0.001,
+          0.597,
+          0.125,
+          0.538
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 4,
+      "primitives": 11,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 4,
+      "primitives": 8,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M16": {
+    "item": "M16",
+    "english": "MeadowTerrain",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M16_MeadowTerrain_LOD0.glb",
+        "bytes": 608892
+      },
+      "LOD1": {
+        "file": "粗模_M16_MeadowTerrain_LOD1.glb",
+        "bytes": 201264
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "MeadowMicrorelief_100m": {
+          "tris": 12860,
+          "size_m": [
+            100.0,
+            100.0,
+            0.962
+          ]
+        }
+      },
+      "LOD1": {
+        "MeadowMicrorelief_100m": {
+          "tris": 3216,
+          "size_m": [
+            100.0,
+            100.0,
+            0.953
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "MeadowMicrorelief_100m",
+        "label": "MeadowTerrain_MeadowMicrorelief_100m",
+        "panels": [
+          "M16_MeadowMicrorelief_100m_front.png",
+          "M16_MeadowMicrorelief_100m_side.png",
+          "M16_MeadowMicrorelief_100m_top.png"
+        ],
+        "bbox_m": [
+          -50.0,
+          -50.0,
+          0.03,
+          50.0,
+          50.0,
+          0.992
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 9,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 9,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M17": {
+    "item": "M17",
+    "english": "ForegroundDitch",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M17_ForegroundDitch_LOD0.glb",
+        "bytes": 253336
+      },
+      "LOD1": {
+        "file": "粗模_M17_ForegroundDitch_LOD1.glb",
+        "bytes": 63484
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "ForegroundDitch_80m": {
+          "tris": 2354,
+          "size_m": [
+            80.0,
+            4.82,
+            1.208
+          ]
+        }
+      },
+      "LOD1": {
+        "ForegroundDitch_80m": {
+          "tris": 556,
+          "size_m": [
+            80.0,
+            4.788,
+            0.971
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "ForegroundDitch_80m",
+        "label": "ForegroundDitch_ForegroundDitch_80m",
+        "panels": [
+          "M17_ForegroundDitch_80m_front.png",
+          "M17_ForegroundDitch_80m_side.png",
+          "M17_ForegroundDitch_80m_top.png"
+        ],
+        "bbox_m": [
+          -40.0,
+          -2.37,
+          -0.45,
+          40.0,
+          2.45,
+          0.758
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 12,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 10,
+      "primitives": 10,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M18": {
+    "item": "M18",
+    "english": "MuddyRutRoad",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M18_MuddyRutRoad_LOD0.glb",
+        "bytes": 216232
+      },
+      "LOD1": {
+        "file": "粗模_M18_MuddyRutRoad_LOD1.glb",
+        "bytes": 52992
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "MuddyTwinRutRoad_100m": {
+          "tris": 1916,
+          "size_m": [
+            100.0,
+            4.796,
+            0.603
+          ]
+        }
+      },
+      "LOD1": {
+        "MuddyTwinRutRoad_100m": {
+          "tris": 472,
+          "size_m": [
+            100.0,
+            4.736,
+            0.582
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "MuddyTwinRutRoad_100m",
+        "label": "MuddyRutRoad_MuddyTwinRutRoad_100m",
+        "panels": [
+          "M18_MuddyTwinRutRoad_100m_front.png",
+          "M18_MuddyTwinRutRoad_100m_side.png",
+          "M18_MuddyTwinRutRoad_100m_top.png"
+        ],
+        "bbox_m": [
+          -50.0,
+          -2.429,
+          -0.262,
+          50.0,
+          2.367,
+          0.341
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 11,
+      "primitives": 11,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 9,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M19": {
+    "item": "M19",
+    "english": "GravelRoadDitch",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M19_GravelRoadDitch_LOD0.glb",
+        "bytes": 278192
+      },
+      "LOD1": {
+        "file": "粗模_M19_GravelRoadDitch_LOD1.glb",
+        "bytes": 72904
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "GravelRoadDitch_100m": {
+          "tris": 2296,
+          "size_m": [
+            100.0,
+            8.942,
+            0.637
+          ]
+        }
+      },
+      "LOD1": {
+        "GravelRoadDitch_100m": {
+          "tris": 576,
+          "size_m": [
+            100.0,
+            8.903,
+            0.566
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "GravelRoadDitch_100m",
+        "label": "GravelRoadDitch_GravelRoadDitch_100m",
+        "panels": [
+          "M19_GravelRoadDitch_100m_front.png",
+          "M19_GravelRoadDitch_100m_side.png",
+          "M19_GravelRoadDitch_100m_top.png"
+        ],
+        "bbox_m": [
+          -50.0,
+          -4.098,
+          -0.246,
+          50.0,
+          4.844,
+          0.391
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 11,
+      "primitives": 11,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 11,
+      "primitives": 11,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M20": {
+    "item": "M20",
+    "english": "DuckboardTrail",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M20_DuckboardTrail_LOD0.glb",
+        "bytes": 185796
+      },
+      "LOD1": {
+        "file": "粗模_M20_DuckboardTrail_LOD1.glb",
+        "bytes": 49852
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "Straight": {
+          "tris": 660,
+          "size_m": [
+            10.0,
+            1.02,
+            0.218
+          ]
+        },
+        "Winding": {
+          "tris": 660,
+          "size_m": [
+            10.106,
+            2.111,
+            0.218
+          ]
+        },
+        "Weathered": {
+          "tris": 588,
+          "size_m": [
+            10.074,
+            1.516,
+            0.245
+          ]
+        }
+      },
+      "LOD1": {
+        "Straight": {
+          "tris": 156,
+          "size_m": [
+            10.0,
+            1.02,
+            0.218
+          ]
+        },
+        "Winding": {
+          "tris": 156,
+          "size_m": [
+            10.132,
+            1.869,
+            0.218
+          ]
+        },
+        "Weathered": {
+          "tris": 132,
+          "size_m": [
+            10.069,
+            1.203,
+            0.245
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "Straight",
+        "label": "DuckboardTrail_Straight",
+        "panels": [
+          "M20_Straight_front.png",
+          "M20_Straight_side.png",
+          "M20_Straight_top.png"
+        ],
+        "bbox_m": [
+          -15.79,
+          -0.51,
+          0.08,
+          -5.79,
+          0.51,
+          0.298
+        ]
+      },
+      {
+        "key": "Winding",
+        "label": "DuckboardTrail_Winding",
+        "panels": [
+          "M20_Winding_front.png",
+          "M20_Winding_side.png",
+          "M20_Winding_top.png"
+        ],
+        "bbox_m": [
+          -5.108,
+          -1.056,
+          0.08,
+          4.998,
+          1.056,
+          0.298
+        ]
+      },
+      {
+        "key": "Weathered",
+        "label": "DuckboardTrail_Weathered",
+        "panels": [
+          "M20_Weathered_front.png",
+          "M20_Weathered_side.png",
+          "M20_Weathered_top.png"
+        ],
+        "bbox_m": [
+          5.715,
+          -0.743,
+          0.08,
+          15.79,
+          0.773,
+          0.325
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 5,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 5,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  }
+}

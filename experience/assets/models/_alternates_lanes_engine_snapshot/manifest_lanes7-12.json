@@ -1,0 +1,2634 @@
+{
+  "M21": {
+    "item": "M21",
+    "english": "LakeReedShore",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M21_LakeReedShore_LOD0.glb",
+        "bytes": 600716
+      },
+      "LOD1": {
+        "file": "粗模_M21_LakeReedShore_LOD1.glb",
+        "bytes": 171684
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_ReedBay": {
+          "tris": 4878,
+          "size_m": [
+            28.0,
+            13.027,
+            3.098
+          ]
+        },
+        "V2_ReedPoint": {
+          "tris": 2881,
+          "size_m": [
+            18.212,
+            11.617,
+            2.982
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_ReedBay": {
+          "tris": 1220,
+          "size_m": [
+            28.0,
+            13.027,
+            3.079
+          ]
+        },
+        "V2_ReedPoint": {
+          "tris": 838,
+          "size_m": [
+            18.0,
+            11.617,
+            2.985
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_ReedBay",
+        "label": "LakeReedShore_V1_ReedBay",
+        "panels": [
+          "M21_V1_ReedBay_front.png",
+          "M21_V1_ReedBay_side.png",
+          "M21_V1_ReedBay_top.png"
+        ],
+        "bbox_m": [
+          -24.106,
+          -3.827,
+          -0.95,
+          3.894,
+          9.2,
+          2.148
+        ]
+      },
+      {
+        "key": "V2_ReedPoint",
+        "label": "LakeReedShore_V2_ReedPoint",
+        "panels": [
+          "M21_V2_ReedPoint_front.png",
+          "M21_V2_ReedPoint_side.png",
+          "M21_V2_ReedPoint_top.png"
+        ],
+        "bbox_m": [
+          5.788,
+          -4.017,
+          -0.95,
+          24.0,
+          7.6,
+          2.032
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 11,
+      "primitives": 20,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 11,
+      "primitives": 20,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M22": {
+    "item": "M22",
+    "english": "MarshPools",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M22_MarshPools_LOD0.glb",
+        "bytes": 336932
+      },
+      "LOD1": {
+        "file": "粗模_M22_MarshPools_LOD1.glb",
+        "bytes": 130180
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_ThreePools": {
+          "tris": 1522,
+          "size_m": [
+            14.374,
+            6.976,
+            0.996
+          ]
+        },
+        "V2_FenChain": {
+          "tris": 1934,
+          "size_m": [
+            19.266,
+            8.192,
+            0.948
+          ]
+        },
+        "V3_PoolCluster": {
+          "tris": 1438,
+          "size_m": [
+            7.978,
+            6.085,
+            0.891
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_ThreePools": {
+          "tris": 525,
+          "size_m": [
+            14.342,
+            6.875,
+            0.99
+          ]
+        },
+        "V2_FenChain": {
+          "tris": 585,
+          "size_m": [
+            19.372,
+            7.821,
+            0.92
+          ]
+        },
+        "V3_PoolCluster": {
+          "tris": 465,
+          "size_m": [
+            7.589,
+            6.135,
+            0.876
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_ThreePools",
+        "label": "MarshPools_V1_ThreePools",
+        "panels": [
+          "M22_V1_ThreePools_front.png",
+          "M22_V1_ThreePools_side.png",
+          "M22_V1_ThreePools_top.png"
+        ],
+        "bbox_m": [
+          -21.838,
+          -2.579,
+          -0.322,
+          -7.464,
+          4.396,
+          0.675
+        ]
+      },
+      {
+        "key": "V2_FenChain",
+        "label": "MarshPools_V2_FenChain",
+        "panels": [
+          "M22_V2_FenChain_front.png",
+          "M22_V2_FenChain_side.png",
+          "M22_V2_FenChain_top.png"
+        ],
+        "bbox_m": [
+          -6.03,
+          -3.496,
+          -0.286,
+          13.235,
+          4.696,
+          0.662
+        ]
+      },
+      {
+        "key": "V3_PoolCluster",
+        "label": "MarshPools_V3_PoolCluster",
+        "panels": [
+          "M22_V3_PoolCluster_front.png",
+          "M22_V3_PoolCluster_side.png",
+          "M22_V3_PoolCluster_top.png"
+        ],
+        "bbox_m": [
+          14.259,
+          -3.207,
+          -0.22,
+          22.237,
+          2.879,
+          0.671
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 9,
+      "primitives": 25,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 9,
+      "primitives": 24,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M23": {
+    "item": "M23",
+    "english": "BoardwalkBridge",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M23_BoardwalkBridge_LOD0.glb",
+        "bytes": 225040
+      },
+      "LOD1": {
+        "file": "粗模_M23_BoardwalkBridge_LOD1.glb",
+        "bytes": 171592
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_CausewayBridge": {
+          "tris": 1158,
+          "size_m": [
+            12.011,
+            1.4,
+            2.789
+          ]
+        },
+        "V2_ViewingPier": {
+          "tris": 1320,
+          "size_m": [
+            7.405,
+            3.14,
+            2.65
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_CausewayBridge": {
+          "tris": 978,
+          "size_m": [
+            12.01,
+            1.4,
+            2.789
+          ]
+        },
+        "V2_ViewingPier": {
+          "tris": 924,
+          "size_m": [
+            7.405,
+            3.02,
+            2.65
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_CausewayBridge",
+        "label": "BoardwalkBridge_V1_CausewayBridge",
+        "panels": [
+          "M23_V1_CausewayBridge_front.png",
+          "M23_V1_CausewayBridge_side.png",
+          "M23_V1_CausewayBridge_top.png"
+        ],
+        "bbox_m": [
+          -10.458,
+          -0.7,
+          -0.851,
+          1.553,
+          0.7,
+          1.937
+        ]
+      },
+      {
+        "key": "V2_ViewingPier",
+        "label": "BoardwalkBridge_V2_ViewingPier",
+        "panels": [
+          "M23_V2_ViewingPier_front.png",
+          "M23_V2_ViewingPier_side.png",
+          "M23_V2_ViewingPier_top.png"
+        ],
+        "bbox_m": [
+          2.656,
+          -1.63,
+          -0.9,
+          10.061,
+          1.51,
+          1.75
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M24": {
+    "item": "M24",
+    "english": "WhiteRowboat",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M24_WhiteRowboat_LOD0.glb",
+        "bytes": 115516
+      },
+      "LOD1": {
+        "file": "粗模_M24_WhiteRowboat_LOD1.glb",
+        "bytes": 89292
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_Moored": {
+          "tris": 772,
+          "size_m": [
+            1.536,
+            5.357,
+            1.317
+          ]
+        },
+        "V2_Beached": {
+          "tris": 652,
+          "size_m": [
+            2.22,
+            4.75,
+            0.918
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_Moored": {
+          "tris": 576,
+          "size_m": [
+            1.523,
+            5.357,
+            1.317
+          ]
+        },
+        "V2_Beached": {
+          "tris": 484,
+          "size_m": [
+            2.22,
+            4.726,
+            0.918
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_Moored",
+        "label": "WhiteRowboat_V1_Moored",
+        "panels": [
+          "M24_V1_Moored_front.png",
+          "M24_V1_Moored_side.png",
+          "M24_V1_Moored_top.png"
+        ],
+        "bbox_m": [
+          -2.628,
+          -2.107,
+          -0.35,
+          -1.092,
+          3.25,
+          0.967
+        ]
+      },
+      {
+        "key": "V2_Beached",
+        "label": "WhiteRowboat_V2_Beached",
+        "panels": [
+          "M24_V2_Beached_front.png",
+          "M24_V2_Beached_side.png",
+          "M24_V2_Beached_top.png"
+        ],
+        "bbox_m": [
+          0.393,
+          -2.107,
+          0.008,
+          2.613,
+          2.642,
+          0.926
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M25": {
+    "item": "M25",
+    "english": "RedSauna",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M25_RedSauna_LOD0.glb",
+        "bytes": 261292
+      },
+      "LOD1": {
+        "file": "粗模_M25_RedSauna_LOD1.glb",
+        "bytes": 233096
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_ClassicPorch": {
+          "tris": 1566,
+          "size_m": [
+            7.258,
+            6.486,
+            5.21
+          ]
+        },
+        "V2_WeatheredShed": {
+          "tris": 1170,
+          "size_m": [
+            6.469,
+            3.932,
+            4.462
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_ClassicPorch": {
+          "tris": 1338,
+          "size_m": [
+            7.258,
+            6.486,
+            5.21
+          ]
+        },
+        "V2_WeatheredShed": {
+          "tris": 990,
+          "size_m": [
+            6.469,
+            3.932,
+            4.462
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_ClassicPorch",
+        "label": "RedSauna_V1_ClassicPorch",
+        "panels": [
+          "M25_V1_ClassicPorch_front.png",
+          "M25_V1_ClassicPorch_side.png",
+          "M25_V1_ClassicPorch_top.png"
+        ],
+        "bbox_m": [
+          -7.555,
+          -4.06,
+          -0.24,
+          -0.297,
+          2.426,
+          4.97
+        ]
+      },
+      {
+        "key": "V2_WeatheredShed",
+        "label": "RedSauna_V2_WeatheredShed",
+        "panels": [
+          "M25_V2_WeatheredShed_front.png",
+          "M25_V2_WeatheredShed_side.png",
+          "M25_V2_WeatheredShed_top.png"
+        ],
+        "bbox_m": [
+          1.759,
+          -1.966,
+          -0.24,
+          8.228,
+          1.966,
+          4.222
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 17,
+      "primitives": 27,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 17,
+      "primitives": 27,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M26": {
+    "item": "M26",
+    "english": "PastureFence",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M26_PastureFence_LOD0.glb",
+        "bytes": 229728
+      },
+      "LOD1": {
+        "file": "粗模_M26_PastureFence_LOD1.glb",
+        "bytes": 201020
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_RailFence": {
+          "tris": 960,
+          "size_m": [
+            20.136,
+            0.178,
+            2.251
+          ]
+        },
+        "V2_BrokenLeaning": {
+          "tris": 417,
+          "size_m": [
+            20.133,
+            0.86,
+            1.517
+          ]
+        },
+        "V3_WireFence": {
+          "tris": 1164,
+          "size_m": [
+            20.147,
+            0.561,
+            1.721
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_RailFence": {
+          "tris": 888,
+          "size_m": [
+            20.148,
+            0.165,
+            2.251
+          ]
+        },
+        "V2_BrokenLeaning": {
+          "tris": 417,
+          "size_m": [
+            20.133,
+            0.86,
+            1.517
+          ]
+        },
+        "V3_WireFence": {
+          "tris": 888,
+          "size_m": [
+            20.162,
+            0.561,
+            1.721
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_RailFence",
+        "label": "PastureFence_V1_RailFence",
+        "panels": [
+          "M26_V1_RailFence_front.png",
+          "M26_V1_RailFence_side.png",
+          "M26_V1_RailFence_top.png"
+        ],
+        "bbox_m": [
+          -31.201,
+          -0.09,
+          -0.252,
+          -11.065,
+          0.088,
+          1.998
+        ]
+      },
+      {
+        "key": "V2_BrokenLeaning",
+        "label": "PastureFence_V2_BrokenLeaning",
+        "panels": [
+          "M26_V2_BrokenLeaning_front.png",
+          "M26_V2_BrokenLeaning_side.png",
+          "M26_V2_BrokenLeaning_top.png"
+        ],
+        "bbox_m": [
+          -10.072,
+          -0.275,
+          -0.273,
+          10.061,
+          0.585,
+          1.244
+        ]
+      },
+      {
+        "key": "V3_WireFence",
+        "label": "PastureFence_V3_WireFence",
+        "panels": [
+          "M26_V3_WireFence_front.png",
+          "M26_V3_WireFence_side.png",
+          "M26_V3_WireFence_top.png"
+        ],
+        "bbox_m": [
+          11.061,
+          -0.085,
+          -0.301,
+          31.208,
+          0.476,
+          1.42
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 6,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 6,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M27": {
+    "item": "M27",
+    "english": "RoundHayBale",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M27_RoundHayBale_LOD0.glb",
+        "bytes": 42772
+      },
+      "LOD1": {
+        "file": "粗模_M27_RoundHayBale_LOD1.glb",
+        "bytes": 29336
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_WhiteWrapped": {
+          "tris": 120,
+          "size_m": [
+            1.28,
+            1.5,
+            1.5
+          ]
+        },
+        "V2_GreenWrapped": {
+          "tris": 120,
+          "size_m": [
+            1.367,
+            1.5,
+            1.537
+          ]
+        },
+        "V3_OpenHay": {
+          "tris": 264,
+          "size_m": [
+            2.722,
+            2.172,
+            1.477
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_WhiteWrapped": {
+          "tris": 80,
+          "size_m": [
+            1.28,
+            1.5,
+            1.5
+          ]
+        },
+        "V2_GreenWrapped": {
+          "tris": 80,
+          "size_m": [
+            1.367,
+            1.5,
+            1.537
+          ]
+        },
+        "V3_OpenHay": {
+          "tris": 155,
+          "size_m": [
+            2.115,
+            2.045,
+            1.477
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_WhiteWrapped",
+        "label": "RoundHayBale_V1_WhiteWrapped",
+        "panels": [
+          "M27_V1_WhiteWrapped_front.png",
+          "M27_V1_WhiteWrapped_side.png",
+          "M27_V1_WhiteWrapped_top.png"
+        ],
+        "bbox_m": [
+          -3.484,
+          -0.75,
+          0.01,
+          -2.205,
+          0.75,
+          1.51
+        ]
+      },
+      {
+        "key": "V2_GreenWrapped",
+        "label": "RoundHayBale_V2_GreenWrapped",
+        "panels": [
+          "M27_V2_GreenWrapped_front.png",
+          "M27_V2_GreenWrapped_side.png",
+          "M27_V2_GreenWrapped_top.png"
+        ],
+        "bbox_m": [
+          -1.404,
+          -0.75,
+          -0.009,
+          -0.038,
+          0.75,
+          1.529
+        ]
+      },
+      {
+        "key": "V3_OpenHay",
+        "label": "RoundHayBale_V3_OpenHay",
+        "panels": [
+          "M27_V3_OpenHay_front.png",
+          "M27_V3_OpenHay_side.png",
+          "M27_V3_OpenHay_top.png"
+        ],
+        "bbox_m": [
+          0.75,
+          -0.725,
+          -0.003,
+          3.471,
+          1.447,
+          1.474
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 6,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 6,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M28": {
+    "item": "M28",
+    "english": "RedTractor",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M28_RedTractor_LOD0.glb",
+        "bytes": 246996
+      },
+      "LOD1": {
+        "file": "粗模_M28_RedTractor_LOD1.glb",
+        "bytes": 190736
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_VintageRed": {
+          "tris": 1548,
+          "size_m": [
+            2.08,
+            3.95,
+            2.336
+          ]
+        },
+        "V2_CabTractor": {
+          "tris": 1546,
+          "size_m": [
+            2.22,
+            3.819,
+            2.645
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_VintageRed": {
+          "tris": 1124,
+          "size_m": [
+            2.08,
+            3.95,
+            2.298
+          ]
+        },
+        "V2_CabTractor": {
+          "tris": 1156,
+          "size_m": [
+            2.22,
+            3.819,
+            2.645
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_VintageRed",
+        "label": "RedTractor_V1_VintageRed",
+        "panels": [
+          "M28_V1_VintageRed_front.png",
+          "M28_V1_VintageRed_side.png",
+          "M28_V1_VintageRed_top.png"
+        ],
+        "bbox_m": [
+          -2.75,
+          -2.01,
+          -0.038,
+          -0.67,
+          1.94,
+          2.298
+        ]
+      },
+      {
+        "key": "V2_CabTractor",
+        "label": "RedTractor_V2_CabTractor",
+        "panels": [
+          "M28_V2_CabTractor_front.png",
+          "M28_V2_CabTractor_side.png",
+          "M28_V2_CabTractor_top.png"
+        ],
+        "bbox_m": [
+          0.53,
+          -1.599,
+          -0.025,
+          2.75,
+          2.22,
+          2.62
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 10,
+      "primitives": 18,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 10,
+      "primitives": 18,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M29": {
+    "item": "M29",
+    "english": "GlacialBoulders",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M29_GlacialBoulders_LOD0.glb",
+        "bytes": 288372
+      },
+      "LOD1": {
+        "file": "粗模_M29_GlacialBoulders_LOD1.glb",
+        "bytes": 176992
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V01_SmallRound": {
+          "tris": 222,
+          "size_m": [
+            0.652,
+            0.605,
+            0.48
+          ]
+        },
+        "V02_MediumRound": {
+          "tris": 222,
+          "size_m": [
+            1.201,
+            1.036,
+            0.872
+          ]
+        },
+        "V03_LongGlacial": {
+          "tris": 222,
+          "size_m": [
+            1.982,
+            1.114,
+            0.916
+          ]
+        },
+        "V04_BigErratic": {
+          "tris": 222,
+          "size_m": [
+            2.652,
+            1.906,
+            1.57
+          ]
+        },
+        "V05_GiantErratic": {
+          "tris": 222,
+          "size_m": [
+            3.819,
+            2.565,
+            2.071
+          ]
+        },
+        "V06_SplitRock": {
+          "tris": 278,
+          "size_m": [
+            1.654,
+            1.305,
+            1.134
+          ]
+        },
+        "V07_FlatSlab": {
+          "tris": 222,
+          "size_m": [
+            2.194,
+            1.489,
+            0.654
+          ]
+        },
+        "V08_TallStone": {
+          "tris": 222,
+          "size_m": [
+            0.893,
+            0.834,
+            1.352
+          ]
+        },
+        "V09_MossyTwin": {
+          "tris": 286,
+          "size_m": [
+            2.213,
+            1.293,
+            1.09
+          ]
+        },
+        "V10_PebbleCluster": {
+          "tris": 300,
+          "size_m": [
+            1.478,
+            0.827,
+            0.654
+          ]
+        }
+      },
+      "LOD1": {
+        "V01_SmallRound": {
+          "tris": 126,
+          "size_m": [
+            0.683,
+            0.547,
+            0.48
+          ]
+        },
+        "V02_MediumRound": {
+          "tris": 126,
+          "size_m": [
+            1.219,
+            0.91,
+            0.872
+          ]
+        },
+        "V03_LongGlacial": {
+          "tris": 126,
+          "size_m": [
+            2.11,
+            0.997,
+            0.916
+          ]
+        },
+        "V04_BigErratic": {
+          "tris": 126,
+          "size_m": [
+            3.002,
+            1.688,
+            1.57
+          ]
+        },
+        "V05_GiantErratic": {
+          "tris": 126,
+          "size_m": [
+            3.565,
+            2.111,
+            2.071
+          ]
+        },
+        "V06_SplitRock": {
+          "tris": 126,
+          "size_m": [
+            1.827,
+            1.173,
+            1.134
+          ]
+        },
+        "V07_FlatSlab": {
+          "tris": 126,
+          "size_m": [
+            2.205,
+            1.441,
+            0.654
+          ]
+        },
+        "V08_TallStone": {
+          "tris": 126,
+          "size_m": [
+            0.926,
+            0.727,
+            1.352
+          ]
+        },
+        "V09_MossyTwin": {
+          "tris": 156,
+          "size_m": [
+            2.219,
+            1.144,
+            1.09
+          ]
+        },
+        "V10_PebbleCluster": {
+          "tris": 180,
+          "size_m": [
+            1.438,
+            0.758,
+            0.654
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V01_SmallRound",
+        "label": "GlacialBoulders_V01_SmallRound",
+        "panels": [
+          "M29_V01_SmallRound_front.png",
+          "M29_V01_SmallRound_side.png",
+          "M29_V01_SmallRound_top.png"
+        ],
+        "bbox_m": [
+          -12.059,
+          -0.315,
+          -0.132,
+          -11.407,
+          0.29,
+          0.348
+        ]
+      },
+      {
+        "key": "V02_MediumRound",
+        "label": "GlacialBoulders_V02_MediumRound",
+        "panels": [
+          "M29_V02_MediumRound_front.png",
+          "M29_V02_MediumRound_side.png",
+          "M29_V02_MediumRound_top.png"
+        ],
+        "bbox_m": [
+          -10.789,
+          -0.519,
+          -0.24,
+          -9.588,
+          0.517,
+          0.632
+        ]
+      },
+      {
+        "key": "V03_LongGlacial",
+        "label": "GlacialBoulders_V03_LongGlacial",
+        "panels": [
+          "M29_V03_LongGlacial_front.png",
+          "M29_V03_LongGlacial_side.png",
+          "M29_V03_LongGlacial_top.png"
+        ],
+        "bbox_m": [
+          -9.009,
+          -0.577,
+          -0.252,
+          -7.027,
+          0.538,
+          0.664
+        ]
+      },
+      {
+        "key": "V04_BigErratic",
+        "label": "GlacialBoulders_V04_BigErratic",
+        "panels": [
+          "M29_V04_BigErratic_front.png",
+          "M29_V04_BigErratic_side.png",
+          "M29_V04_BigErratic_top.png"
+        ],
+        "bbox_m": [
+          -6.391,
+          -0.954,
+          -0.432,
+          -3.739,
+          0.951,
+          1.138
+        ]
+      },
+      {
+        "key": "V05_GiantErratic",
+        "label": "GlacialBoulders_V05_GiantErratic",
+        "panels": [
+          "M29_V05_GiantErratic_front.png",
+          "M29_V05_GiantErratic_side.png",
+          "M29_V05_GiantErratic_top.png"
+        ],
+        "bbox_m": [
+          -3.137,
+          -1.189,
+          -0.57,
+          0.683,
+          1.376,
+          1.501
+        ]
+      },
+      {
+        "key": "V06_SplitRock",
+        "label": "GlacialBoulders_V06_SplitRock",
+        "panels": [
+          "M29_V06_SplitRock_front.png",
+          "M29_V06_SplitRock_side.png",
+          "M29_V06_SplitRock_top.png"
+        ],
+        "bbox_m": [
+          1.229,
+          -0.641,
+          -0.312,
+          2.883,
+          0.664,
+          0.822
+        ]
+      },
+      {
+        "key": "V07_FlatSlab",
+        "label": "GlacialBoulders_V07_FlatSlab",
+        "panels": [
+          "M29_V07_FlatSlab_front.png",
+          "M29_V07_FlatSlab_side.png",
+          "M29_V07_FlatSlab_top.png"
+        ],
+        "bbox_m": [
+          3.552,
+          -0.745,
+          -0.18,
+          5.746,
+          0.745,
+          0.474
+        ]
+      },
+      {
+        "key": "V08_TallStone",
+        "label": "GlacialBoulders_V08_TallStone",
+        "panels": [
+          "M29_V08_TallStone_front.png",
+          "M29_V08_TallStone_side.png",
+          "M29_V08_TallStone_top.png"
+        ],
+        "bbox_m": [
+          6.282,
+          -0.414,
+          -0.372,
+          7.175,
+          0.419,
+          0.98
+        ]
+      },
+      {
+        "key": "V09_MossyTwin",
+        "label": "GlacialBoulders_V09_MossyTwin",
+        "panels": [
+          "M29_V09_MossyTwin_front.png",
+          "M29_V09_MossyTwin_side.png",
+          "M29_V09_MossyTwin_top.png"
+        ],
+        "bbox_m": [
+          8.007,
+          -0.665,
+          -0.3,
+          10.22,
+          0.629,
+          0.79
+        ]
+      },
+      {
+        "key": "V10_PebbleCluster",
+        "label": "GlacialBoulders_V10_PebbleCluster",
+        "panels": [
+          "M29_V10_PebbleCluster_front.png",
+          "M29_V10_PebbleCluster_side.png",
+          "M29_V10_PebbleCluster_top.png"
+        ],
+        "bbox_m": [
+          10.612,
+          -0.414,
+          -0.18,
+          12.089,
+          0.414,
+          0.474
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 11,
+      "meshes": 10,
+      "materials": 6,
+      "primitives": 38,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 11,
+      "meshes": 10,
+      "materials": 6,
+      "primitives": 37,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M30": {
+    "item": "M30",
+    "english": "DeadSnag",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M30_DeadSnag_LOD0.glb",
+        "bytes": 77444
+      },
+      "LOD1": {
+        "file": "粗模_M30_DeadSnag_LOD1.glb",
+        "bytes": 47920
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_StandingSnag": {
+          "tris": 216,
+          "size_m": [
+            1.857,
+            1.927,
+            9.707
+          ]
+        },
+        "V2_TallBrokenSnag": {
+          "tris": 264,
+          "size_m": [
+            2.045,
+            2.02,
+            12.711
+          ]
+        },
+        "V3_FallenLog": {
+          "tris": 330,
+          "size_m": [
+            7.653,
+            1.718,
+            2.007
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_StandingSnag": {
+          "tris": 124,
+          "size_m": [
+            1.596,
+            1.85,
+            9.405
+          ]
+        },
+        "V2_TallBrokenSnag": {
+          "tris": 160,
+          "size_m": [
+            1.738,
+            1.662,
+            12.406
+          ]
+        },
+        "V3_FallenLog": {
+          "tris": 192,
+          "size_m": [
+            7.652,
+            1.622,
+            1.816
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_StandingSnag",
+        "label": "DeadSnag_V1_StandingSnag",
+        "panels": [
+          "M30_V1_StandingSnag_front.png",
+          "M30_V1_StandingSnag_side.png",
+          "M30_V1_StandingSnag_top.png"
+        ],
+        "bbox_m": [
+          -7.069,
+          -0.629,
+          -0.406,
+          -5.213,
+          1.297,
+          9.301
+        ]
+      },
+      {
+        "key": "V2_TallBrokenSnag",
+        "label": "DeadSnag_V2_TallBrokenSnag",
+        "panels": [
+          "M30_V2_TallBrokenSnag_front.png",
+          "M30_V2_TallBrokenSnag_side.png",
+          "M30_V2_TallBrokenSnag_top.png"
+        ],
+        "bbox_m": [
+          -3.839,
+          -0.938,
+          -0.41,
+          -1.794,
+          1.082,
+          12.301
+        ]
+      },
+      {
+        "key": "V3_FallenLog",
+        "label": "DeadSnag_V3_FallenLog",
+        "panels": [
+          "M30_V3_FallenLog_front.png",
+          "M30_V3_FallenLog_side.png",
+          "M30_V3_FallenLog_top.png"
+        ],
+        "bbox_m": [
+          -0.944,
+          -0.799,
+          -0.371,
+          6.709,
+          0.919,
+          1.636
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 3,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 3,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M32": {
+    "item": "M32",
+    "english": "NightSkyDome",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M32_NightSkyDome_LOD0.glb",
+        "bytes": 286964
+      },
+      "LOD1": {
+        "file": "粗模_M32_NightSkyDome_LOD1.glb",
+        "bytes": 114908
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_StarDome": {
+          "tris": 1588,
+          "size_m": [
+            1000.0,
+            1000.0,
+            855.288
+          ]
+        },
+        "V2_DuskDome": {
+          "tris": 1308,
+          "size_m": [
+            1000.0,
+            1000.0,
+            855.288
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_StarDome": {
+          "tris": 576,
+          "size_m": [
+            1000.0,
+            1000.0,
+            855.288
+          ]
+        },
+        "V2_DuskDome": {
+          "tris": 496,
+          "size_m": [
+            1000.0,
+            1000.0,
+            855.288
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_StarDome",
+        "label": "NightSkyDome_V1_StarDome",
+        "panels": [
+          "M32_V1_StarDome_front.png",
+          "M32_V1_StarDome_side.png",
+          "M32_V1_StarDome_top.png"
+        ],
+        "bbox_m": [
+          -1000.0,
+          -500.0,
+          -355.288,
+          0.0,
+          500.0,
+          500.0
+        ]
+      },
+      {
+        "key": "V2_DuskDome",
+        "label": "NightSkyDome_V2_DuskDome",
+        "panels": [
+          "M32_V2_DuskDome_front.png",
+          "M32_V2_DuskDome_side.png",
+          "M32_V2_DuskDome_top.png"
+        ],
+        "bbox_m": [
+          0.0,
+          -500.0,
+          -355.288,
+          1000.0,
+          500.0,
+          500.0
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 14,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8999999761581421
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8199999928474426
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ]
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 7,
+      "primitives": 14,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8999999761581421
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8199999928474426
+        ],
+        [
+          1,
+          1,
+          1,
+          0.8600000143051147
+        ]
+      ]
+    }
+  },
+  "M33": {
+    "item": "M33",
+    "english": "MistBands",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M33_MistBands_LOD0.glb",
+        "bytes": 41736
+      },
+      "LOD1": {
+        "file": "粗模_M33_MistBands_LOD1.glb",
+        "bytes": 17708
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_RiverMistBand": {
+          "tris": 288,
+          "size_m": [
+            40.0,
+            8.4,
+            1.525
+          ]
+        },
+        "V2_MeadowMistSheets": {
+          "tris": 240,
+          "size_m": [
+            36.0,
+            11.0,
+            1.494
+          ]
+        },
+        "V3_LakeMistLow": {
+          "tris": 384,
+          "size_m": [
+            32.0,
+            9.5,
+            1.468
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_RiverMistBand": {
+          "tris": 48,
+          "size_m": [
+            40.0,
+            8.4,
+            1.413
+          ]
+        },
+        "V2_MeadowMistSheets": {
+          "tris": 56,
+          "size_m": [
+            36.0,
+            11.0,
+            1.478
+          ]
+        },
+        "V3_LakeMistLow": {
+          "tris": 64,
+          "size_m": [
+            32.0,
+            9.5,
+            1.463
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_RiverMistBand",
+        "label": "MistBands_V1_RiverMistBand",
+        "panels": [
+          "M33_V1_RiverMistBand_front.png",
+          "M33_V1_RiverMistBand_side.png",
+          "M33_V1_RiverMistBand_top.png"
+        ],
+        "bbox_m": [
+          -56.0,
+          -4.2,
+          0.195,
+          -16.0,
+          4.2,
+          1.719
+        ]
+      },
+      {
+        "key": "V2_MeadowMistSheets",
+        "label": "MistBands_V2_MeadowMistSheets",
+        "panels": [
+          "M33_V2_MeadowMistSheets_front.png",
+          "M33_V2_MeadowMistSheets_side.png",
+          "M33_V2_MeadowMistSheets_top.png"
+        ],
+        "bbox_m": [
+          -14.0,
+          -5.5,
+          -0.05,
+          22.0,
+          5.5,
+          1.444
+        ]
+      },
+      {
+        "key": "V3_LakeMistLow",
+        "label": "MistBands_V3_LakeMistLow",
+        "panels": [
+          "M33_V3_LakeMistLow_front.png",
+          "M33_V3_LakeMistLow_side.png",
+          "M33_V3_LakeMistLow_top.png"
+        ],
+        "bbox_m": [
+          24.0,
+          -5.1,
+          -0.077,
+          56.0,
+          4.4,
+          1.39
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 3,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.2800000011920929
+        ],
+        [
+          1,
+          1,
+          1,
+          0.2199999988079071
+        ],
+        [
+          1,
+          1,
+          1,
+          0.1599999964237213
+        ]
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 3,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.2800000011920929
+        ],
+        [
+          1,
+          1,
+          1,
+          0.2199999988079071
+        ],
+        [
+          1,
+          1,
+          1,
+          0.1599999964237213
+        ]
+      ]
+    }
+  },
+  "M34": {
+    "item": "M34",
+    "english": "WildflowerPatch",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M34_WildflowerPatch_LOD0.glb",
+        "bytes": 229836
+      },
+      "LOD1": {
+        "file": "粗模_M34_WildflowerPatch_LOD1.glb",
+        "bytes": 165200
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_LupinePurple": {
+          "tris": 756,
+          "size_m": [
+            0.606,
+            0.587,
+            0.727
+          ]
+        },
+        "V2_DaisyWhite": {
+          "tris": 462,
+          "size_m": [
+            0.495,
+            0.457,
+            0.463
+          ]
+        },
+        "V3_ButtercupYellow": {
+          "tris": 480,
+          "size_m": [
+            0.44,
+            0.439,
+            0.314
+          ]
+        },
+        "V4_MixedPatch": {
+          "tris": 766,
+          "size_m": [
+            0.644,
+            0.48,
+            0.597
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_LupinePurple": {
+          "tris": 396,
+          "size_m": [
+            0.593,
+            0.487,
+            0.699
+          ]
+        },
+        "V2_DaisyWhite": {
+          "tris": 336,
+          "size_m": [
+            0.502,
+            0.427,
+            0.462
+          ]
+        },
+        "V3_ButtercupYellow": {
+          "tris": 480,
+          "size_m": [
+            0.501,
+            0.443,
+            0.311
+          ]
+        },
+        "V4_MixedPatch": {
+          "tris": 542,
+          "size_m": [
+            0.622,
+            0.576,
+            0.656
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_LupinePurple",
+        "label": "WildflowerPatch_V1_LupinePurple",
+        "panels": [
+          "M34_V1_LupinePurple_front.png",
+          "M34_V1_LupinePurple_side.png",
+          "M34_V1_LupinePurple_top.png"
+        ],
+        "bbox_m": [
+          -1.507,
+          -0.29,
+          -0.001,
+          -0.901,
+          0.296,
+          0.726
+        ]
+      },
+      {
+        "key": "V2_DaisyWhite",
+        "label": "WildflowerPatch_V2_DaisyWhite",
+        "panels": [
+          "M34_V2_DaisyWhite_front.png",
+          "M34_V2_DaisyWhite_side.png",
+          "M34_V2_DaisyWhite_top.png"
+        ],
+        "bbox_m": [
+          -0.654,
+          -0.249,
+          -0.001,
+          -0.159,
+          0.208,
+          0.462
+        ]
+      },
+      {
+        "key": "V3_ButtercupYellow",
+        "label": "WildflowerPatch_V3_ButtercupYellow",
+        "panels": [
+          "M34_V3_ButtercupYellow_front.png",
+          "M34_V3_ButtercupYellow_side.png",
+          "M34_V3_ButtercupYellow_top.png"
+        ],
+        "bbox_m": [
+          0.172,
+          -0.207,
+          -0.001,
+          0.612,
+          0.232,
+          0.313
+        ]
+      },
+      {
+        "key": "V4_MixedPatch",
+        "label": "WildflowerPatch_V4_MixedPatch",
+        "panels": [
+          "M34_V4_MixedPatch_front.png",
+          "M34_V4_MixedPatch_side.png",
+          "M34_V4_MixedPatch_top.png"
+        ],
+        "bbox_m": [
+          0.895,
+          -0.219,
+          -0.001,
+          1.539,
+          0.261,
+          0.596
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 5,
+      "meshes": 4,
+      "materials": 8,
+      "primitives": 19,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 5,
+      "meshes": 4,
+      "materials": 8,
+      "primitives": 19,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M35": {
+    "item": "M35",
+    "english": "FernShrub",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M35_FernShrub_LOD0.glb",
+        "bytes": 338136
+      },
+      "LOD1": {
+        "file": "粗模_M35_FernShrub_LOD1.glb",
+        "bytes": 231112
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_FernRosette": {
+          "tris": 736,
+          "size_m": [
+            1.201,
+            1.164,
+            0.178
+          ]
+        },
+        "V2_FernClump": {
+          "tris": 1932,
+          "size_m": [
+            1.019,
+            0.963,
+            0.163
+          ]
+        },
+        "V3_BlueberryShrub": {
+          "tris": 690,
+          "size_m": [
+            0.486,
+            0.462,
+            0.408
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_FernRosette": {
+          "tris": 552,
+          "size_m": [
+            1.036,
+            1.079,
+            0.178
+          ]
+        },
+        "V2_FernClump": {
+          "tris": 1380,
+          "size_m": [
+            0.915,
+            0.909,
+            0.163
+          ]
+        },
+        "V3_BlueberryShrub": {
+          "tris": 312,
+          "size_m": [
+            0.416,
+            0.327,
+            0.393
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_FernRosette",
+        "label": "FernShrub_V1_FernRosette",
+        "panels": [
+          "M35_V1_FernRosette_front.png",
+          "M35_V1_FernRosette_side.png",
+          "M35_V1_FernRosette_top.png"
+        ],
+        "bbox_m": [
+          -1.771,
+          -0.576,
+          0.025,
+          -0.57,
+          0.588,
+          0.203
+        ]
+      },
+      {
+        "key": "V2_FernClump",
+        "label": "FernShrub_V2_FernClump",
+        "panels": [
+          "M35_V2_FernClump_front.png",
+          "M35_V2_FernClump_side.png",
+          "M35_V2_FernClump_top.png"
+        ],
+        "bbox_m": [
+          -0.223,
+          -0.464,
+          0.025,
+          0.796,
+          0.499,
+          0.189
+        ]
+      },
+      {
+        "key": "V3_BlueberryShrub",
+        "label": "FernShrub_V3_BlueberryShrub",
+        "panels": [
+          "M35_V3_BlueberryShrub_front.png",
+          "M35_V3_BlueberryShrub_side.png",
+          "M35_V3_BlueberryShrub_top.png"
+        ],
+        "bbox_m": [
+          1.245,
+          -0.228,
+          -0.007,
+          1.732,
+          0.234,
+          0.4
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 5,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 5,
+      "primitives": 7,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M36": {
+    "item": "M36",
+    "english": "InfoBoardSign",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M36_InfoBoardSign_LOD0.glb",
+        "bytes": 42824
+      },
+      "LOD1": {
+        "file": "粗模_M36_InfoBoardSign_LOD1.glb",
+        "bytes": 42824
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_DoublePostInfoBoard": {
+          "tris": 168,
+          "size_m": [
+            1.34,
+            0.418,
+            2.006
+          ]
+        },
+        "V2_ArrowSignpost": {
+          "tris": 76,
+          "size_m": [
+            1.51,
+            0.148,
+            2.135
+          ]
+        },
+        "V3_MilePost": {
+          "tris": 49,
+          "size_m": [
+            0.155,
+            0.172,
+            0.99
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_DoublePostInfoBoard": {
+          "tris": 168,
+          "size_m": [
+            1.34,
+            0.418,
+            2.006
+          ]
+        },
+        "V2_ArrowSignpost": {
+          "tris": 76,
+          "size_m": [
+            1.51,
+            0.148,
+            2.135
+          ]
+        },
+        "V3_MilePost": {
+          "tris": 49,
+          "size_m": [
+            0.155,
+            0.172,
+            0.99
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_DoublePostInfoBoard",
+        "label": "InfoBoardSign_V1_DoublePostInfoBoard",
+        "panels": [
+          "M36_V1_DoublePostInfoBoard_front.png",
+          "M36_V1_DoublePostInfoBoard_side.png",
+          "M36_V1_DoublePostInfoBoard_top.png"
+        ],
+        "bbox_m": [
+          -2.303,
+          -0.283,
+          -0.12,
+          -0.963,
+          0.135,
+          1.886
+        ]
+      },
+      {
+        "key": "V2_ArrowSignpost",
+        "label": "InfoBoardSign_V2_ArrowSignpost",
+        "panels": [
+          "M36_V2_ArrowSignpost_front.png",
+          "M36_V2_ArrowSignpost_side.png",
+          "M36_V2_ArrowSignpost_top.png"
+        ],
+        "bbox_m": [
+          -0.118,
+          -0.088,
+          -0.03,
+          1.392,
+          0.06,
+          2.105
+        ]
+      },
+      {
+        "key": "V3_MilePost",
+        "label": "InfoBoardSign_V3_MilePost",
+        "panels": [
+          "M36_V3_MilePost_front.png",
+          "M36_V3_MilePost_side.png",
+          "M36_V3_MilePost_top.png"
+        ],
+        "bbox_m": [
+          2.147,
+          -0.1,
+          0.0,
+          2.303,
+          0.072,
+          0.99
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 9,
+      "primitives": 18,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 9,
+      "primitives": 18,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M37": {
+    "item": "M37",
+    "english": "PowerPoleLine",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M37_PowerPoleLine_LOD0.glb",
+        "bytes": 94364
+      },
+      "LOD1": {
+        "file": "粗模_M37_PowerPoleLine_LOD1.glb",
+        "bytes": 75756
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_SinglePole": {
+          "tris": 246,
+          "size_m": [
+            1.75,
+            0.31,
+            9.82
+          ]
+        },
+        "V2_PoleSpan": {
+          "tris": 780,
+          "size_m": [
+            16.75,
+            0.31,
+            9.82
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_SinglePole": {
+          "tris": 234,
+          "size_m": [
+            1.75,
+            0.31,
+            9.82
+          ]
+        },
+        "V2_PoleSpan": {
+          "tris": 576,
+          "size_m": [
+            16.75,
+            0.31,
+            9.82
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_SinglePole",
+        "label": "PowerPoleLine_V1_SinglePole",
+        "panels": [
+          "M37_V1_SinglePole_front.png",
+          "M37_V1_SinglePole_side.png",
+          "M37_V1_SinglePole_top.png"
+        ],
+        "bbox_m": [
+          -9.75,
+          -0.155,
+          -0.8,
+          -8.0,
+          0.155,
+          9.02
+        ]
+      },
+      {
+        "key": "V2_PoleSpan",
+        "label": "PowerPoleLine_V2_PoleSpan",
+        "panels": [
+          "M37_V2_PoleSpan_front.png",
+          "M37_V2_PoleSpan_side.png",
+          "M37_V2_PoleSpan_top.png"
+        ],
+        "bbox_m": [
+          -7.0,
+          -0.155,
+          -0.8,
+          9.75,
+          0.155,
+          9.02
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 6,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 6,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M38": {
+    "item": "M38",
+    "english": "SwanCraneWader",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M38_SwanCraneWader_LOD0.glb",
+        "bytes": 145928
+      },
+      "LOD1": {
+        "file": "粗模_M38_SwanCraneWader_LOD1.glb",
+        "bytes": 92856
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_WhooperSwan": {
+          "tris": 1012,
+          "size_m": [
+            0.673,
+            1.822,
+            1.368
+          ]
+        },
+        "V2_CommonCrane": {
+          "tris": 852,
+          "size_m": [
+            0.47,
+            1.801,
+            1.753
+          ]
+        },
+        "V3_WaderDunlin": {
+          "tris": 555,
+          "size_m": [
+            0.132,
+            0.425,
+            0.283
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_WhooperSwan": {
+          "tris": 438,
+          "size_m": [
+            0.653,
+            1.826,
+            1.368
+          ]
+        },
+        "V2_CommonCrane": {
+          "tris": 484,
+          "size_m": [
+            0.456,
+            1.801,
+            1.753
+          ]
+        },
+        "V3_WaderDunlin": {
+          "tris": 308,
+          "size_m": [
+            0.133,
+            0.425,
+            0.283
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "V1_WhooperSwan",
+        "label": "SwanCraneWader_V1_WhooperSwan",
+        "panels": [
+          "M38_V1_WhooperSwan_front.png",
+          "M38_V1_WhooperSwan_side.png",
+          "M38_V1_WhooperSwan_top.png"
+        ],
+        "bbox_m": [
+          -1.437,
+          -0.787,
+          0.004,
+          -0.765,
+          1.035,
+          1.373
+        ]
+      },
+      {
+        "key": "V2_CommonCrane",
+        "label": "SwanCraneWader_V2_CommonCrane",
+        "panels": [
+          "M38_V2_CommonCrane_front.png",
+          "M38_V2_CommonCrane_side.png",
+          "M38_V2_CommonCrane_top.png"
+        ],
+        "bbox_m": [
+          0.04,
+          -0.81,
+          0.001,
+          0.511,
+          0.991,
+          1.754
+        ]
+      },
+      {
+        "key": "V3_WaderDunlin",
+        "label": "SwanCraneWader_V3_WaderDunlin",
+        "panels": [
+          "M38_V3_WaderDunlin_front.png",
+          "M38_V3_WaderDunlin_side.png",
+          "M38_V3_WaderDunlin_top.png"
+        ],
+        "bbox_m": [
+          1.307,
+          -0.181,
+          -0.0,
+          1.44,
+          0.244,
+          0.283
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 13,
+      "primitives": 17,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 13,
+      "primitives": 17,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  }
+}

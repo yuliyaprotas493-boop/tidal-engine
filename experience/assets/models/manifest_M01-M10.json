@@ -1,0 +1,1361 @@
+{
+  "M01": {
+    "item": "M01",
+    "english": "BarnacleGoose",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M01_BarnacleGoose_LOD0.glb",
+        "bytes": 104064
+      },
+      "LOD1": {
+        "file": "粗模_M01_BarnacleGoose_LOD1.glb",
+        "bytes": 38688
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "Standing": {
+          "tris": 1842,
+          "size_m": [
+            0.228,
+            0.676,
+            0.589
+          ]
+        },
+        "Foraging": {
+          "tris": 1842,
+          "size_m": [
+            0.228,
+            0.76,
+            0.401
+          ]
+        },
+        "Alert": {
+          "tris": 1842,
+          "size_m": [
+            0.228,
+            0.653,
+            0.687
+          ]
+        }
+      },
+      "LOD1": {
+        "Standing": {
+          "tris": 478,
+          "size_m": [
+            0.226,
+            0.674,
+            0.589
+          ]
+        },
+        "Foraging": {
+          "tris": 478,
+          "size_m": [
+            0.226,
+            0.757,
+            0.401
+          ]
+        },
+        "Alert": {
+          "tris": 478,
+          "size_m": [
+            0.226,
+            0.651,
+            0.688
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "v1",
+        "label": "BarnacleGoose_Standing",
+        "panels": [
+          "renders/M01_v1_front.png",
+          "renders/M01_v1_side.png",
+          "renders/M01_v1_top.png"
+        ],
+        "bbox_m": [
+          -1.414,
+          -0.35,
+          -0.273,
+          -1.186,
+          0.326,
+          0.315
+        ]
+      },
+      {
+        "key": "v2",
+        "label": "BarnacleGoose_Foraging",
+        "panels": [
+          "renders/M01_v2_front.png",
+          "renders/M01_v2_side.png",
+          "renders/M01_v2_top.png"
+        ],
+        "bbox_m": [
+          -0.114,
+          -0.434,
+          -0.28,
+          0.114,
+          0.326,
+          0.122
+        ]
+      },
+      {
+        "key": "v3",
+        "label": "BarnacleGoose_Alert",
+        "panels": [
+          "renders/M01_v3_front.png",
+          "renders/M01_v3_side.png",
+          "renders/M01_v3_top.png"
+        ],
+        "bbox_m": [
+          1.186,
+          -0.327,
+          -0.273,
+          1.414,
+          0.326,
+          0.414
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 10,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 10,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M02": {
+    "item": "M02",
+    "english": "WhiteFrontedGoose",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M02_WhiteFrontedGoose_LOD0.glb",
+        "bytes": 66044
+      },
+      "LOD1": {
+        "file": "粗模_M02_WhiteFrontedGoose_LOD1.glb",
+        "bytes": 37492
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "WhiteFrontedGoose": {
+          "tris": 1174,
+          "size_m": [
+            1.6,
+            0.76,
+            0.244
+          ],
+          "animations": [
+            "Flap",
+            "Glide",
+            "Turn"
+          ]
+        }
+      },
+      "LOD1": {
+        "WhiteFrontedGoose": {
+          "tris": 336,
+          "size_m": [
+            1.6,
+            0.757,
+            0.244
+          ],
+          "animations": [
+            "Flap",
+            "Glide",
+            "Turn"
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "all",
+        "label": "WhiteFrontedGoose_M02",
+        "panels": [
+          "renders/M02_all_front.png",
+          "renders/M02_all_side.png",
+          "renders/M02_all_top.png"
+        ],
+        "bbox_m": [
+          -0.8,
+          -0.403,
+          -0.122,
+          0.8,
+          0.357,
+          0.122
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 9,
+      "meshes": 1,
+      "materials": 5,
+      "animations": [
+        "Flap",
+        "Glide",
+        "Turn"
+      ],
+      "skins": 1
+    },
+    "glb_LOD1": {
+      "nodes": 9,
+      "meshes": 1,
+      "materials": 5,
+      "animations": [
+        "Flap",
+        "Glide",
+        "Turn"
+      ],
+      "skins": 1
+    }
+  },
+  "M03": {
+    "item": "M03",
+    "english": "GooseFlock",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M03_GooseFlock_LOD0.glb",
+        "bytes": 43252
+      },
+      "LOD1": {
+        "file": "粗模_M03_GooseFlock_LOD1.glb",
+        "bytes": 29680
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "Flock40": {
+          "unique_mesh_count": 3,
+          "unique_tris": 1218,
+          "tris_per_bird": 406,
+          "instanced_total_tris": 16240,
+          "span_m": [
+            58.74,
+            34.0,
+            5.11
+          ]
+        }
+      },
+      "LOD1": {
+        "Flock40": {
+          "unique_mesh_count": 3,
+          "unique_tris": 378,
+          "tris_per_bird": 126,
+          "instanced_total_tris": 5040,
+          "span_m": [
+            58.74,
+            34.0,
+            5.11
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "all",
+        "label": "GooseFlock_M03",
+        "panels": [
+          "renders/M03_all_front.png",
+          "renders/M03_all_side.png",
+          "renders/M03_all_top.png"
+        ],
+        "bbox_m": [
+          -29.83,
+          -14.485,
+          13.369,
+          30.445,
+          20.391,
+          18.724
+        ]
+      },
+      {
+        "key": "phase0",
+        "label": "WingPhase_Up",
+        "panels": [
+          "renders/M03_phase0_front.png",
+          "renders/M03_phase0_side.png",
+          "renders/M03_phase0_top.png"
+        ],
+        "bbox_m": [
+          -0.77,
+          -0.49,
+          1.1,
+          0.77,
+          0.4,
+          1.49
+        ]
+      },
+      {
+        "key": "phase1",
+        "label": "WingPhase_Down",
+        "panels": [
+          "renders/M03_phase1_front.png",
+          "renders/M03_phase1_side.png",
+          "renders/M03_phase1_top.png"
+        ],
+        "bbox_m": [
+          -0.77,
+          -0.49,
+          0.989,
+          0.77,
+          0.4,
+          1.316
+        ]
+      },
+      {
+        "key": "phase2",
+        "label": "WingPhase_Level",
+        "panels": [
+          "renders/M03_phase2_front.png",
+          "renders/M03_phase2_side.png",
+          "renders/M03_phase2_top.png"
+        ],
+        "bbox_m": [
+          -0.77,
+          -0.49,
+          1.1,
+          0.77,
+          0.4,
+          1.316
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 41,
+      "meshes": 3,
+      "materials": 5,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 41,
+      "meshes": 3,
+      "materials": 5,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M04": {
+    "item": "M04",
+    "english": "RedBarn",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M04_RedBarn_LOD0.glb",
+        "bytes": 293532
+      },
+      "LOD1": {
+        "file": "粗模_M04_RedBarn_LOD1.glb",
+        "bytes": 81912
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_Intact": {
+          "tris": 1888,
+          "size_m": [
+            12.7,
+            7.972,
+            7.269
+          ]
+        },
+        "V2_Weathered": {
+          "tris": 1816,
+          "size_m": [
+            12.7,
+            7.972,
+            7.269
+          ]
+        },
+        "V3_Dilapidated": {
+          "tris": 1388,
+          "size_m": [
+            12.7,
+            7.972,
+            7.36
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_Intact": {
+          "tris": 422,
+          "size_m": [
+            12.7,
+            7.972,
+            7.269
+          ]
+        },
+        "V2_Weathered": {
+          "tris": 422,
+          "size_m": [
+            12.7,
+            7.972,
+            7.269
+          ]
+        },
+        "V3_Dilapidated": {
+          "tris": 422,
+          "size_m": [
+            12.7,
+            7.972,
+            7.36
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "v1",
+        "label": "RedBarn_V1_Intact",
+        "panels": [
+          "renders/M04_v1_front.png",
+          "renders/M04_v1_side.png",
+          "renders/M04_v1_top.png"
+        ],
+        "bbox_m": [
+          -23.35,
+          -3.986,
+          0.0,
+          -10.65,
+          3.986,
+          7.269
+        ]
+      },
+      {
+        "key": "v2",
+        "label": "RedBarn_V2_Weathered",
+        "panels": [
+          "renders/M04_v2_front.png",
+          "renders/M04_v2_side.png",
+          "renders/M04_v2_top.png"
+        ],
+        "bbox_m": [
+          -6.35,
+          -3.986,
+          0.0,
+          6.35,
+          3.986,
+          7.269
+        ]
+      },
+      {
+        "key": "v3",
+        "label": "RedBarn_V3_Dilapidated",
+        "panels": [
+          "renders/M04_v3_front.png",
+          "renders/M04_v3_side.png",
+          "renders/M04_v3_top.png"
+        ],
+        "bbox_m": [
+          10.65,
+          -3.986,
+          0.0,
+          23.35,
+          3.986,
+          7.36
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 14,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 10,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M05": {
+    "item": "M05",
+    "english": "ObservationShedScope",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M05_ObservationShedScope_LOD0.glb",
+        "bytes": 63368
+      },
+      "LOD1": {
+        "file": "粗模_M05_ObservationShedScope_LOD1.glb",
+        "bytes": 23488
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "ObservationShedScope": {
+          "tris": 1168,
+          "size_m": [
+            4.6,
+            3.723,
+            3.22
+          ]
+        }
+      },
+      "LOD1": {
+        "ObservationShedScope": {
+          "tris": 383,
+          "size_m": [
+            4.6,
+            3.723,
+            3.22
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "all",
+        "label": "ObservationShedScope_M05",
+        "panels": [
+          "renders/M05_all_front.png",
+          "renders/M05_all_side.png",
+          "renders/M05_all_top.png"
+        ],
+        "bbox_m": [
+          -2.3,
+          -1.862,
+          0.0,
+          2.3,
+          1.862,
+          3.22
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 11,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 8,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M06": {
+    "item": "M06",
+    "english": "BirdwatchingTower",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M06_BirdwatchingTower_LOD0.glb",
+        "bytes": 73792
+      },
+      "LOD1": {
+        "file": "粗模_M06_BirdwatchingTower_LOD1.glb",
+        "bytes": 24564
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "BirdwatchingTower": {
+          "tris": 1336,
+          "size_m": [
+            6.35,
+            4.3,
+            9.217
+          ]
+        }
+      },
+      "LOD1": {
+        "BirdwatchingTower": {
+          "tris": 396,
+          "size_m": [
+            6.35,
+            4.3,
+            9.212
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "all",
+        "label": "BirdwatchingTower_M06",
+        "panels": [
+          "renders/M06_all_front.png",
+          "renders/M06_all_side.png",
+          "renders/M06_all_top.png"
+        ],
+        "bbox_m": [
+          -2.15,
+          -2.15,
+          -0.017,
+          4.2,
+          2.15,
+          9.2
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 5,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 5,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M07": {
+    "item": "M07",
+    "english": "Birch",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M07_Birch_LOD0.glb",
+        "bytes": 118752
+      },
+      "LOD1": {
+        "file": "粗模_M07_Birch_LOD1.glb",
+        "bytes": 37592
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_TallSlim": {
+          "tris": 892,
+          "size_m": [
+            4.139,
+            4.649,
+            12.4
+          ]
+        },
+        "V2_TwinStem": {
+          "tris": 1612,
+          "size_m": [
+            4.691,
+            5.147,
+            13.9
+          ]
+        },
+        "V3_Leaning": {
+          "tris": 994,
+          "size_m": [
+            5.711,
+            5.578,
+            15.3
+          ]
+        },
+        "V4_BroadCrown": {
+          "tris": 1166,
+          "size_m": [
+            6.428,
+            6.795,
+            16.8
+          ]
+        },
+        "V5_CurvedSparse": {
+          "tris": 892,
+          "size_m": [
+            4.751,
+            3.826,
+            17.9
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_TallSlim": {
+          "tris": 161,
+          "size_m": [
+            3.855,
+            2.625,
+            12.4
+          ]
+        },
+        "V2_TwinStem": {
+          "tris": 284,
+          "size_m": [
+            4.046,
+            4.814,
+            13.9
+          ]
+        },
+        "V3_Leaning": {
+          "tris": 199,
+          "size_m": [
+            5.412,
+            4.116,
+            15.3
+          ]
+        },
+        "V4_BroadCrown": {
+          "tris": 237,
+          "size_m": [
+            6.235,
+            5.718,
+            16.8
+          ]
+        },
+        "V5_CurvedSparse": {
+          "tris": 161,
+          "size_m": [
+            4.764,
+            2.163,
+            17.9
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "v1",
+        "label": "Birch_V1_TallSlim",
+        "panels": [
+          "renders/M07_v1_front.png",
+          "renders/M07_v1_side.png",
+          "renders/M07_v1_top.png"
+        ],
+        "bbox_m": [
+          -14.218,
+          -2.8,
+          0.0,
+          -10.08,
+          1.849,
+          12.4
+        ]
+      },
+      {
+        "key": "v2",
+        "label": "Birch_V2_TwinStem",
+        "panels": [
+          "renders/M07_v2_front.png",
+          "renders/M07_v2_side.png",
+          "renders/M07_v2_top.png"
+        ],
+        "bbox_m": [
+          -8.725,
+          -2.58,
+          0.0,
+          -4.033,
+          2.567,
+          13.9
+        ]
+      },
+      {
+        "key": "v3",
+        "label": "Birch_V3_Leaning",
+        "panels": [
+          "renders/M07_v3_front.png",
+          "renders/M07_v3_side.png",
+          "renders/M07_v3_top.png"
+        ],
+        "bbox_m": [
+          -2.67,
+          -2.959,
+          0.0,
+          3.041,
+          2.619,
+          15.3
+        ]
+      },
+      {
+        "key": "v4",
+        "label": "Birch_V4_BroadCrown",
+        "panels": [
+          "renders/M07_v4_front.png",
+          "renders/M07_v4_side.png",
+          "renders/M07_v4_top.png"
+        ],
+        "bbox_m": [
+          2.515,
+          -3.669,
+          0.0,
+          8.944,
+          3.126,
+          16.8
+        ]
+      },
+      {
+        "key": "v5",
+        "label": "Birch_V5_CurvedSparse",
+        "panels": [
+          "renders/M07_v5_front.png",
+          "renders/M07_v5_side.png",
+          "renders/M07_v5_top.png"
+        ],
+        "bbox_m": [
+          9.824,
+          -1.674,
+          0.0,
+          14.575,
+          2.152,
+          17.9
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 6,
+      "meshes": 5,
+      "materials": 7,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 6,
+      "meshes": 5,
+      "materials": 6,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M08": {
+    "item": "M08",
+    "english": "ScotsPine",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M08_ScotsPine_LOD0.glb",
+        "bytes": 144392
+      },
+      "LOD1": {
+        "file": "粗模_M08_ScotsPine_LOD1.glb",
+        "bytes": 36244
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_YoungStraight": {
+          "tris": 1282,
+          "size_m": [
+            5.506,
+            5.792,
+            15.0
+          ]
+        },
+        "V2_LeaningWindswept": {
+          "tris": 1372,
+          "size_m": [
+            7.475,
+            6.807,
+            16.8
+          ]
+        },
+        "V3_ForkedCrown": {
+          "tris": 1372,
+          "size_m": [
+            7.379,
+            8.144,
+            18.8
+          ]
+        },
+        "V4_OldBroad": {
+          "tris": 1562,
+          "size_m": [
+            8.897,
+            8.997,
+            20.5
+          ]
+        },
+        "V5_TallFlatTop": {
+          "tris": 1652,
+          "size_m": [
+            10.645,
+            9.726,
+            22.0
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_YoungStraight": {
+          "tris": 227,
+          "size_m": [
+            5.295,
+            4.893,
+            15.0
+          ]
+        },
+        "V2_LeaningWindswept": {
+          "tris": 227,
+          "size_m": [
+            7.44,
+            5.103,
+            16.8
+          ]
+        },
+        "V3_ForkedCrown": {
+          "tris": 227,
+          "size_m": [
+            6.634,
+            6.355,
+            18.8
+          ]
+        },
+        "V4_OldBroad": {
+          "tris": 227,
+          "size_m": [
+            7.555,
+            7.495,
+            20.5
+          ]
+        },
+        "V5_TallFlatTop": {
+          "tris": 263,
+          "size_m": [
+            9.098,
+            8.242,
+            22.0
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "v1",
+        "label": "ScotsPine_V1_YoungStraight",
+        "panels": [
+          "renders/M08_v1_front.png",
+          "renders/M08_v1_side.png",
+          "renders/M08_v1_top.png"
+        ],
+        "bbox_m": [
+          -17.364,
+          -3.261,
+          0.0,
+          -11.859,
+          2.53,
+          15.0
+        ]
+      },
+      {
+        "key": "v2",
+        "label": "ScotsPine_V2_LeaningWindswept",
+        "panels": [
+          "renders/M08_v2_front.png",
+          "renders/M08_v2_side.png",
+          "renders/M08_v2_top.png"
+        ],
+        "bbox_m": [
+          -11.221,
+          -3.104,
+          0.0,
+          -3.746,
+          3.703,
+          16.8
+        ]
+      },
+      {
+        "key": "v3",
+        "label": "ScotsPine_V3_ForkedCrown",
+        "panels": [
+          "renders/M08_v3_front.png",
+          "renders/M08_v3_side.png",
+          "renders/M08_v3_top.png"
+        ],
+        "bbox_m": [
+          -3.438,
+          -3.535,
+          0.0,
+          3.941,
+          4.609,
+          18.8
+        ]
+      },
+      {
+        "key": "v4",
+        "label": "ScotsPine_V4_OldBroad",
+        "panels": [
+          "renders/M08_v4_front.png",
+          "renders/M08_v4_side.png",
+          "renders/M08_v4_top.png"
+        ],
+        "bbox_m": [
+          3.661,
+          -4.305,
+          0.0,
+          12.557,
+          4.691,
+          20.5
+        ]
+      },
+      {
+        "key": "v5",
+        "label": "ScotsPine_V5_TallFlatTop",
+        "panels": [
+          "renders/M08_v5_front.png",
+          "renders/M08_v5_side.png",
+          "renders/M08_v5_top.png"
+        ],
+        "bbox_m": [
+          9.215,
+          -4.914,
+          0.0,
+          19.86,
+          4.812,
+          22.0
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 6,
+      "meshes": 5,
+      "materials": 5,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 6,
+      "meshes": 5,
+      "materials": 5,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M09": {
+    "item": "M09",
+    "english": "NorwaySpruce",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M09_NorwaySpruce_LOD0.glb",
+        "bytes": 298452
+      },
+      "LOD1": {
+        "file": "粗模_M09_NorwaySpruce_LOD1.glb",
+        "bytes": 73796
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_ClassicCone": {
+          "tris": 991,
+          "size_m": [
+            6.44,
+            7.002,
+            18.0
+          ]
+        },
+        "V2_TallDense": {
+          "tris": 1094,
+          "size_m": [
+            9.269,
+            9.867,
+            19.5
+          ]
+        },
+        "V3_NarrowSparse": {
+          "tris": 1094,
+          "size_m": [
+            6.226,
+            6.711,
+            21.0
+          ]
+        },
+        "V4_OldWide": {
+          "tris": 1197,
+          "size_m": [
+            10.697,
+            10.731,
+            23.0
+          ]
+        },
+        "V5_GiantSpire": {
+          "tris": 1300,
+          "size_m": [
+            8.589,
+            8.32,
+            25.0
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_ClassicCone": {
+          "tris": 250,
+          "size_m": [
+            5.843,
+            5.723,
+            18.0
+          ]
+        },
+        "V2_TallDense": {
+          "tris": 250,
+          "size_m": [
+            7.605,
+            7.696,
+            19.5
+          ]
+        },
+        "V3_NarrowSparse": {
+          "tris": 250,
+          "size_m": [
+            4.857,
+            5.474,
+            21.0
+          ]
+        },
+        "V4_OldWide": {
+          "tris": 250,
+          "size_m": [
+            7.577,
+            8.749,
+            23.0
+          ]
+        },
+        "V5_GiantSpire": {
+          "tris": 292,
+          "size_m": [
+            7.052,
+            7.554,
+            25.0
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "v1",
+        "label": "NorwaySpruce_V1_ClassicCone",
+        "panels": [
+          "renders/M09_v1_front.png",
+          "renders/M09_v1_side.png",
+          "renders/M09_v1_top.png"
+        ],
+        "bbox_m": [
+          -19.248,
+          -3.501,
+          0.0,
+          -12.809,
+          3.501,
+          18.0
+        ]
+      },
+      {
+        "key": "v2",
+        "label": "NorwaySpruce_V2_TallDense",
+        "panels": [
+          "renders/M09_v2_front.png",
+          "renders/M09_v2_side.png",
+          "renders/M09_v2_top.png"
+        ],
+        "bbox_m": [
+          -12.625,
+          -5.185,
+          0.0,
+          -3.357,
+          4.682,
+          19.5
+        ]
+      },
+      {
+        "key": "v3",
+        "label": "NorwaySpruce_V3_NarrowSparse",
+        "panels": [
+          "renders/M09_v3_front.png",
+          "renders/M09_v3_side.png",
+          "renders/M09_v3_top.png"
+        ],
+        "bbox_m": [
+          -3.123,
+          -3.434,
+          0.0,
+          3.103,
+          3.277,
+          21.0
+        ]
+      },
+      {
+        "key": "v4",
+        "label": "NorwaySpruce_V4_OldWide",
+        "panels": [
+          "renders/M09_v4_front.png",
+          "renders/M09_v4_side.png",
+          "renders/M09_v4_top.png"
+        ],
+        "bbox_m": [
+          2.548,
+          -5.437,
+          0.0,
+          13.245,
+          5.294,
+          23.0
+        ]
+      },
+      {
+        "key": "v5",
+        "label": "NorwaySpruce_V5_GiantSpire",
+        "panels": [
+          "renders/M09_v5_front.png",
+          "renders/M09_v5_side.png",
+          "renders/M09_v5_top.png"
+        ],
+        "bbox_m": [
+          11.453,
+          -4.207,
+          0.0,
+          20.042,
+          4.113,
+          25.0
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 6,
+      "meshes": 5,
+      "materials": 4,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 6,
+      "meshes": 5,
+      "materials": 4,
+      "animations": [],
+      "skins": 0
+    }
+  },
+  "M10": {
+    "item": "M10",
+    "english": "AlderWillowShrub",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M10_AlderWillowShrub_LOD0.glb",
+        "bytes": 84088
+      },
+      "LOD1": {
+        "file": "粗模_M10_AlderWillowShrub_LOD1.glb",
+        "bytes": 27084
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "V1_GreyAlderClump": {
+          "tris": 1185,
+          "size_m": [
+            4.113,
+            3.796,
+            5.7
+          ]
+        },
+        "V2_UprightWillow": {
+          "tris": 1212,
+          "size_m": [
+            3.038,
+            3.089,
+            4.8
+          ]
+        },
+        "V3_LowDenseShrub": {
+          "tris": 1062,
+          "size_m": [
+            3.114,
+            3.35,
+            3.5
+          ]
+        }
+      },
+      "LOD1": {
+        "V1_GreyAlderClump": {
+          "tris": 290,
+          "size_m": [
+            3.637,
+            3.666,
+            5.7
+          ]
+        },
+        "V2_UprightWillow": {
+          "tris": 232,
+          "size_m": [
+            3.172,
+            2.742,
+            4.8
+          ]
+        },
+        "V3_LowDenseShrub": {
+          "tris": 348,
+          "size_m": [
+            2.61,
+            2.575,
+            3.5
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "v1",
+        "label": "AlderWillowShrub_V1_GreyAlderClump",
+        "panels": [
+          "renders/M10_v1_front.png",
+          "renders/M10_v1_side.png",
+          "renders/M10_v1_top.png"
+        ],
+        "bbox_m": [
+          -6.28,
+          -1.734,
+          0.0,
+          -2.167,
+          2.062,
+          5.7
+        ]
+      },
+      {
+        "key": "v2",
+        "label": "AlderWillowShrub_V2_UprightWillow",
+        "panels": [
+          "renders/M10_v2_front.png",
+          "renders/M10_v2_side.png",
+          "renders/M10_v2_top.png"
+        ],
+        "bbox_m": [
+          -1.478,
+          -1.437,
+          0.0,
+          1.56,
+          1.652,
+          4.8
+        ]
+      },
+      {
+        "key": "v3",
+        "label": "AlderWillowShrub_V3_LowDenseShrub",
+        "panels": [
+          "renders/M10_v3_front.png",
+          "renders/M10_v3_side.png",
+          "renders/M10_v3_top.png"
+        ],
+        "bbox_m": [
+          2.467,
+          -1.639,
+          0.0,
+          5.581,
+          1.711,
+          3.5
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 4,
+      "animations": [],
+      "skins": 0
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 4,
+      "animations": [],
+      "skins": 0
+    }
+  }
+}

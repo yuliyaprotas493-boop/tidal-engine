@@ -1,0 +1,9 @@
+# build tools and build output (not shipped)
+experience/engine/target/
+experience/engine/.tools/
+# local working data (terrain sample is fetched by scripts/fetch_terrarium.py)
+experience/data/
+__pycache__/
+*.pyc
+*.o
+*.rcgu.o

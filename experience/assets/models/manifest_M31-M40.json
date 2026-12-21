@@ -1,0 +1,1534 @@
+{
+  "M31": {
+    "item": "M31",
+    "english": "OvercastCloudDome",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M31_OvercastCloudDome_LOD0.glb",
+        "bytes": 102084
+      },
+      "LOD1": {
+        "file": "粗模_M31_OvercastCloudDome_LOD1.glb",
+        "bytes": 31196
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "OvercastCloudDome_500m": {
+          "tris": 1604,
+          "size_m": [
+            1000.0,
+            1000.0,
+            500.0
+          ]
+        }
+      },
+      "LOD1": {
+        "OvercastCloudDome_500m": {
+          "tris": 404,
+          "size_m": [
+            1000.0,
+            1000.0,
+            500.0
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "OvercastCloudDome_500m",
+        "label": "OvercastCloudDome_OvercastCloudDome_500m",
+        "panels": [
+          "M31_OvercastCloudDome_500m_front.png",
+          "M31_OvercastCloudDome_500m_side.png",
+          "M31_OvercastCloudDome_500m_top.png"
+        ],
+        "bbox_m": [
+          -496.902,
+          -501.514,
+          0.0,
+          503.098,
+          498.486,
+          500.0
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 6,
+      "primitives": 6,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.6200000047683716
+        ],
+        [
+          1,
+          1,
+          1,
+          0.550000011920929
+        ],
+        [
+          1,
+          1,
+          1,
+          0.5
+        ],
+        [
+          1,
+          1,
+          1,
+          0.9399999976158142
+        ]
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 5,
+      "primitives": 5,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.550000011920929
+        ],
+        [
+          1,
+          1,
+          1,
+          0.5
+        ],
+        [
+          1,
+          1,
+          1,
+          0.9399999976158142
+        ],
+        [
+          1,
+          1,
+          1,
+          0.9200000166893005
+        ]
+      ]
+    }
+  },
+  "M32": {
+    "item": "M32",
+    "english": "NightStarDome",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M32_NightStarDome_LOD0.glb",
+        "bytes": 126584
+      },
+      "LOD1": {
+        "file": "粗模_M32_NightStarDome_LOD1.glb",
+        "bytes": 41392
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "NightStarDome_500m": {
+          "tris": 1170,
+          "size_m": [
+            1000.0,
+            1000.0,
+            500.0
+          ]
+        }
+      },
+      "LOD1": {
+        "NightStarDome_500m": {
+          "tris": 342,
+          "size_m": [
+            1000.0,
+            1000.0,
+            500.0
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "NightStarDome_500m",
+        "label": "NightStarDome_NightStarDome_500m",
+        "panels": [
+          "M32_NightStarDome_500m_front.png",
+          "M32_NightStarDome_500m_side.png",
+          "M32_NightStarDome_500m_top.png"
+        ],
+        "bbox_m": [
+          -500.0,
+          -500.0,
+          0.0,
+          500.0,
+          500.0,
+          500.0
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 9,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.9599999785423279
+        ],
+        [
+          1,
+          1,
+          1,
+          0.9800000190734863
+        ],
+        [
+          1,
+          1,
+          1,
+          0.9900000095367432
+        ],
+        [
+          1,
+          1,
+          1,
+          0.2800000011920929
+        ]
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 9,
+      "primitives": 9,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.9599999785423279
+        ],
+        [
+          1,
+          1,
+          1,
+          0.9800000190734863
+        ],
+        [
+          1,
+          1,
+          1,
+          0.9900000095367432
+        ],
+        [
+          1,
+          1,
+          1,
+          0.2800000011920929
+        ]
+      ]
+    }
+  },
+  "M33": {
+    "item": "M33",
+    "english": "LowFogBands",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M33_LowFogBands_LOD0.glb",
+        "bytes": 12260
+      },
+      "LOD1": {
+        "file": "粗模_M33_LowFogBands_LOD1.glb",
+        "bytes": 5880
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "LowFogBands_100x20m": {
+          "tris": 228,
+          "size_m": [
+            100.0,
+            24.056,
+            1.378
+          ]
+        }
+      },
+      "LOD1": {
+        "LowFogBands_100x20m": {
+          "tris": 46,
+          "size_m": [
+            100.0,
+            24.036,
+            0.946
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "LowFogBands_100x20m",
+        "label": "LowFogBands_LowFogBands_100x20m",
+        "panels": [
+          "M33_LowFogBands_100x20m_front.png",
+          "M33_LowFogBands_100x20m_side.png",
+          "M33_LowFogBands_100x20m_top.png"
+        ],
+        "bbox_m": [
+          -50.0,
+          -11.814,
+          0.076,
+          50.0,
+          12.242,
+          1.453
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 3,
+      "primitives": 3,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.2800000011920929
+        ],
+        [
+          1,
+          1,
+          1,
+          0.2199999988079071
+        ],
+        [
+          1,
+          1,
+          1,
+          0.1599999964237213
+        ]
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 3,
+      "primitives": 3,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        [
+          1,
+          1,
+          1,
+          0.2800000011920929
+        ],
+        [
+          1,
+          1,
+          1,
+          0.2199999988079071
+        ],
+        [
+          1,
+          1,
+          1,
+          0.1599999964237213
+        ]
+      ]
+    }
+  },
+  "M34": {
+    "item": "M34",
+    "english": "WildflowerPatches",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M34_WildflowerPatches_LOD0.glb",
+        "bytes": 62996
+      },
+      "LOD1": {
+        "file": "粗模_M34_WildflowerPatches_LOD1.glb",
+        "bytes": 28172
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "LupinePurple": {
+          "tris": 140,
+          "size_m": [
+            0.42,
+            0.435,
+            0.663
+          ]
+        },
+        "OxeyeDaisyWhite": {
+          "tris": 117,
+          "size_m": [
+            0.447,
+            0.508,
+            0.411
+          ]
+        },
+        "ButtercupYellow": {
+          "tris": 126,
+          "size_m": [
+            0.455,
+            0.38,
+            0.39
+          ]
+        }
+      },
+      "LOD1": {
+        "LupinePurple": {
+          "tris": 44,
+          "size_m": [
+            0.303,
+            0.458,
+            0.513
+          ]
+        },
+        "OxeyeDaisyWhite": {
+          "tris": 39,
+          "size_m": [
+            0.37,
+            0.458,
+            0.339
+          ]
+        },
+        "ButtercupYellow": {
+          "tris": 51,
+          "size_m": [
+            0.425,
+            0.395,
+            0.384
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "LupinePurple",
+        "label": "WildflowerPatches_LupinePurple",
+        "panels": [
+          "M34_LupinePurple_front.png",
+          "M34_LupinePurple_side.png",
+          "M34_LupinePurple_top.png"
+        ],
+        "bbox_m": [
+          -0.871,
+          -0.209,
+          -0.001,
+          -0.451,
+          0.227,
+          0.662
+        ]
+      },
+      {
+        "key": "OxeyeDaisyWhite",
+        "label": "WildflowerPatches_OxeyeDaisyWhite",
+        "panels": [
+          "M34_OxeyeDaisyWhite_front.png",
+          "M34_OxeyeDaisyWhite_side.png",
+          "M34_OxeyeDaisyWhite_top.png"
+        ],
+        "bbox_m": [
+          -0.205,
+          -0.303,
+          0.0,
+          0.242,
+          0.205,
+          0.411
+        ]
+      },
+      {
+        "key": "ButtercupYellow",
+        "label": "WildflowerPatches_ButtercupYellow",
+        "panels": [
+          "M34_ButtercupYellow_front.png",
+          "M34_ButtercupYellow_side.png",
+          "M34_ButtercupYellow_top.png"
+        ],
+        "bbox_m": [
+          0.457,
+          -0.235,
+          0.0,
+          0.912,
+          0.145,
+          0.39
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 8,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 7,
+      "primitives": 10,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M35": {
+    "item": "M35",
+    "english": "FernBlueberryUnderstory",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M35_FernBlueberryUnderstory_LOD0.glb",
+        "bytes": 46288
+      },
+      "LOD1": {
+        "file": "粗模_M35_FernBlueberryUnderstory_LOD1.glb",
+        "bytes": 18480
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "FernRosette": {
+          "tris": 160,
+          "size_m": [
+            1.051,
+            1.032,
+            0.423
+          ]
+        },
+        "BlueberryShrub": {
+          "tris": 196,
+          "size_m": [
+            0.883,
+            0.993,
+            0.544
+          ]
+        }
+      },
+      "LOD1": {
+        "FernRosette": {
+          "tris": 44,
+          "size_m": [
+            0.995,
+            1.072,
+            0.334
+          ]
+        },
+        "BlueberryShrub": {
+          "tris": 72,
+          "size_m": [
+            0.761,
+            0.881,
+            0.541
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "FernRosette",
+        "label": "FernBlueberryUnderstory_FernRosette",
+        "panels": [
+          "M35_FernRosette_front.png",
+          "M35_FernRosette_side.png",
+          "M35_FernRosette_top.png"
+        ],
+        "bbox_m": [
+          -1.147,
+          -0.501,
+          -0.005,
+          -0.096,
+          0.531,
+          0.418
+        ]
+      },
+      {
+        "key": "BlueberryShrub",
+        "label": "FernBlueberryUnderstory_BlueberryShrub",
+        "panels": [
+          "M35_BlueberryShrub_front.png",
+          "M35_BlueberryShrub_side.png",
+          "M35_BlueberryShrub_top.png"
+        ],
+        "bbox_m": [
+          0.286,
+          -0.483,
+          -0.011,
+          1.169,
+          0.51,
+          0.533
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 6,
+      "primitives": 6,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 3,
+      "meshes": 2,
+      "materials": 6,
+      "primitives": 6,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M36": {
+    "item": "M36",
+    "english": "TrailInfoSigns",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M36_TrailInfoSigns_LOD0.glb",
+        "bytes": 63768
+      },
+      "LOD1": {
+        "file": "粗模_M36_TrailInfoSigns_LOD1.glb",
+        "bytes": 29344
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "InfoBoard": {
+          "tris": 252,
+          "size_m": [
+            1.28,
+            0.266,
+            1.847
+          ]
+        },
+        "ArrowTrailSign": {
+          "tris": 122,
+          "size_m": [
+            1.04,
+            0.321,
+            1.925
+          ]
+        },
+        "MilepostMarker": {
+          "tris": 116,
+          "size_m": [
+            0.34,
+            0.3,
+            1.84
+          ]
+        }
+      },
+      "LOD1": {
+        "InfoBoard": {
+          "tris": 104,
+          "size_m": [
+            1.28,
+            0.266,
+            1.847
+          ]
+        },
+        "ArrowTrailSign": {
+          "tris": 68,
+          "size_m": [
+            1.04,
+            0.168,
+            1.82
+          ]
+        },
+        "MilepostMarker": {
+          "tris": 36,
+          "size_m": [
+            0.34,
+            0.165,
+            1.66
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "InfoBoard",
+        "label": "TrailInfoSigns_InfoBoard",
+        "panels": [
+          "M36_InfoBoard_front.png",
+          "M36_InfoBoard_side.png",
+          "M36_InfoBoard_top.png"
+        ],
+        "bbox_m": [
+          -1.78,
+          -0.153,
+          0.0,
+          -0.5,
+          0.113,
+          1.847
+        ]
+      },
+      {
+        "key": "ArrowTrailSign",
+        "label": "TrailInfoSigns_ArrowTrailSign",
+        "panels": [
+          "M36_ArrowTrailSign_front.png",
+          "M36_ArrowTrailSign_side.png",
+          "M36_ArrowTrailSign_top.png"
+        ],
+        "bbox_m": [
+          -0.05,
+          -0.147,
+          -0.025,
+          0.99,
+          0.174,
+          1.9
+        ]
+      },
+      {
+        "key": "MilepostMarker",
+        "label": "TrailInfoSigns_MilepostMarker",
+        "panels": [
+          "M36_MilepostMarker_front.png",
+          "M36_MilepostMarker_side.png",
+          "M36_MilepostMarker_top.png"
+        ],
+        "bbox_m": [
+          1.44,
+          -0.15,
+          0.0,
+          1.78,
+          0.15,
+          1.84
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 11,
+      "primitives": 21,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 8,
+      "primitives": 12,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M37": {
+    "item": "M37",
+    "english": "UtilityPolesWires",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M37_UtilityPolesWires_LOD0.glb",
+        "bytes": 62600
+      },
+      "LOD1": {
+        "file": "粗模_M37_UtilityPolesWires_LOD1.glb",
+        "bytes": 25208
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "UtilityPolesWires_56m": {
+          "tris": 837,
+          "size_m": [
+            56.401,
+            1.95,
+            9.006
+          ]
+        }
+      },
+      "LOD1": {
+        "UtilityPolesWires_56m": {
+          "tris": 273,
+          "size_m": [
+            56.435,
+            1.95,
+            9.007
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "UtilityPolesWires_56m",
+        "label": "UtilityPolesWires_UtilityPolesWires_56m",
+        "panels": [
+          "M37_UtilityPolesWires_56m_front.png",
+          "M37_UtilityPolesWires_56m_side.png",
+          "M37_UtilityPolesWires_56m_top.png"
+        ],
+        "bbox_m": [
+          -28.134,
+          -0.975,
+          -0.004,
+          28.267,
+          0.975,
+          9.002
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 6,
+      "primitives": 6,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 2,
+      "meshes": 1,
+      "materials": 5,
+      "primitives": 5,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M38": {
+    "item": "M38",
+    "english": "OtherBirdsSwanCraneDunlin",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M38_OtherBirdsSwanCraneDunlin_LOD0.glb",
+        "bytes": 134332
+      },
+      "LOD1": {
+        "file": "粗模_M38_OtherBirdsSwanCraneDunlin_LOD1.glb",
+        "bytes": 57892
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "WhooperSwan": {
+          "tris": 678,
+          "size_m": [
+            0.559,
+            1.676,
+            1.336
+          ]
+        },
+        "CommonCrane": {
+          "tris": 750,
+          "size_m": [
+            0.443,
+            1.658,
+            1.599
+          ]
+        },
+        "Dunlin": {
+          "tris": 426,
+          "size_m": [
+            0.17,
+            0.49,
+            0.316
+          ]
+        }
+      },
+      "LOD1": {
+        "WhooperSwan": {
+          "tris": 196,
+          "size_m": [
+            0.5,
+            1.672,
+            1.311
+          ]
+        },
+        "CommonCrane": {
+          "tris": 242,
+          "size_m": [
+            0.454,
+            1.654,
+            1.597
+          ]
+        },
+        "Dunlin": {
+          "tris": 182,
+          "size_m": [
+            0.142,
+            0.49,
+            0.31
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "WhooperSwan",
+        "label": "OtherBirdsSwanCraneDunlin_WhooperSwan",
+        "panels": [
+          "M38_WhooperSwan_front.png",
+          "M38_WhooperSwan_side.png",
+          "M38_WhooperSwan_top.png"
+        ],
+        "bbox_m": [
+          -1.036,
+          -0.977,
+          -0.535,
+          -0.477,
+          0.699,
+          0.801
+        ]
+      },
+      {
+        "key": "CommonCrane",
+        "label": "OtherBirdsSwanCraneDunlin_CommonCrane",
+        "panels": [
+          "M38_CommonCrane_front.png",
+          "M38_CommonCrane_side.png",
+          "M38_CommonCrane_top.png"
+        ],
+        "bbox_m": [
+          -0.027,
+          -1.046,
+          -0.737,
+          0.416,
+          0.612,
+          0.862
+        ]
+      },
+      {
+        "key": "Dunlin",
+        "label": "OtherBirdsSwanCraneDunlin_Dunlin",
+        "panels": [
+          "M38_Dunlin_front.png",
+          "M38_Dunlin_side.png",
+          "M38_Dunlin_top.png"
+        ],
+        "bbox_m": [
+          0.866,
+          -0.306,
+          -0.202,
+          1.036,
+          0.184,
+          0.114
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 12,
+      "primitives": 16,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 10,
+      "primitives": 14,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M39": {
+    "item": "M39",
+    "english": "DistantMammalsMooseFoxRoeDeer",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M39_DistantMammalsMooseFoxRoeDeer_LOD0.glb",
+        "bytes": 172676
+      },
+      "LOD1": {
+        "file": "粗模_M39_DistantMammalsMooseFoxRoeDeer_LOD1.glb",
+        "bytes": 91920
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "Moose": {
+          "tris": 1048,
+          "size_m": [
+            1.952,
+            2.838,
+            2.138
+          ]
+        },
+        "RedFox": {
+          "tris": 566,
+          "size_m": [
+            0.305,
+            2.02,
+            0.724
+          ]
+        },
+        "RoeDeer": {
+          "tris": 728,
+          "size_m": [
+            0.4,
+            1.468,
+            1.475
+          ]
+        }
+      },
+      "LOD1": {
+        "Moose": {
+          "tris": 400,
+          "size_m": [
+            1.846,
+            2.854,
+            2.147
+          ]
+        },
+        "RedFox": {
+          "tris": 238,
+          "size_m": [
+            0.297,
+            2.031,
+            0.724
+          ]
+        },
+        "RoeDeer": {
+          "tris": 326,
+          "size_m": [
+            0.4,
+            1.468,
+            1.474
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "Moose",
+        "label": "DistantMammalsMooseFoxRoeDeer_Moose",
+        "panels": [
+          "M39_Moose_front.png",
+          "M39_Moose_side.png",
+          "M39_Moose_top.png"
+        ],
+        "bbox_m": [
+          -2.229,
+          -1.739,
+          0.035,
+          -0.276,
+          1.099,
+          2.173
+        ]
+      },
+      {
+        "key": "RedFox",
+        "label": "DistantMammalsMooseFoxRoeDeer_RedFox",
+        "panels": [
+          "M39_RedFox_front.png",
+          "M39_RedFox_side.png",
+          "M39_RedFox_top.png"
+        ],
+        "bbox_m": [
+          0.624,
+          -0.956,
+          -0.003,
+          0.928,
+          1.064,
+          0.721
+        ]
+      },
+      {
+        "key": "RoeDeer",
+        "label": "DistantMammalsMooseFoxRoeDeer_RoeDeer",
+        "panels": [
+          "M39_RoeDeer_front.png",
+          "M39_RoeDeer_side.png",
+          "M39_RoeDeer_top.png"
+        ],
+        "bbox_m": [
+          1.829,
+          -0.867,
+          0.009,
+          2.229,
+          0.601,
+          1.484
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 12,
+      "primitives": 14,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 4,
+      "meshes": 3,
+      "materials": 13,
+      "primitives": 14,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  },
+  "M40": {
+    "item": "M40",
+    "english": "GroundDetailScatterPack",
+    "files": {
+      "LOD0": {
+        "file": "粗模_M40_GroundDetailScatterPack_LOD0.glb",
+        "bytes": 76156
+      },
+      "LOD1": {
+        "file": "粗模_M40_GroundDetailScatterPack_LOD1.glb",
+        "bytes": 30348
+      }
+    },
+    "variants": {
+      "LOD0": {
+        "BirchLeafCluster": {
+          "tris": 14,
+          "size_m": [
+            0.415,
+            0.341,
+            0.036
+          ]
+        },
+        "TwigFork": {
+          "tris": 72,
+          "size_m": [
+            0.445,
+            0.397,
+            0.047
+          ]
+        },
+        "GooseFeather": {
+          "tris": 12,
+          "size_m": [
+            0.261,
+            0.065,
+            0.02
+          ]
+        },
+        "Droppings": {
+          "tris": 100,
+          "size_m": [
+            0.149,
+            0.14,
+            0.06
+          ]
+        },
+        "PuddleSmall": {
+          "tris": 54,
+          "size_m": [
+            0.692,
+            0.44,
+            0.032
+          ]
+        },
+        "BarkChips": {
+          "tris": 48,
+          "size_m": [
+            0.313,
+            0.276,
+            0.034
+          ]
+        },
+        "MossClump": {
+          "tris": 75,
+          "size_m": [
+            0.231,
+            0.225,
+            0.194
+          ]
+        },
+        "PineCone": {
+          "tris": 50,
+          "size_m": [
+            0.203,
+            0.211,
+            0.217
+          ]
+        },
+        "PebbleCluster": {
+          "tris": 80,
+          "size_m": [
+            0.333,
+            0.274,
+            0.104
+          ]
+        },
+        "GrassLitter": {
+          "tris": 18,
+          "size_m": [
+            0.442,
+            0.274,
+            0.017
+          ]
+        }
+      },
+      "LOD1": {
+        "BirchLeafCluster": {
+          "tris": 4,
+          "size_m": [
+            0.213,
+            0.341,
+            0.016
+          ]
+        },
+        "TwigFork": {
+          "tris": 18,
+          "size_m": [
+            0.443,
+            0.077,
+            0.042
+          ]
+        },
+        "GooseFeather": {
+          "tris": 8,
+          "size_m": [
+            0.261,
+            0.06,
+            0.02
+          ]
+        },
+        "Droppings": {
+          "tris": 16,
+          "size_m": [
+            0.095,
+            0.099,
+            0.06
+          ]
+        },
+        "PuddleSmall": {
+          "tris": 21,
+          "size_m": [
+            0.491,
+            0.32,
+            0.015
+          ]
+        },
+        "BarkChips": {
+          "tris": 24,
+          "size_m": [
+            0.203,
+            0.238,
+            0.034
+          ]
+        },
+        "MossClump": {
+          "tris": 8,
+          "size_m": [
+            0.15,
+            0.116,
+            0.081
+          ]
+        },
+        "PineCone": {
+          "tris": 20,
+          "size_m": [
+            0.099,
+            0.1,
+            0.19
+          ]
+        },
+        "PebbleCluster": {
+          "tris": 16,
+          "size_m": [
+            0.223,
+            0.248,
+            0.09
+          ]
+        },
+        "GrassLitter": {
+          "tris": 6,
+          "size_m": [
+            0.173,
+            0.262,
+            0.011
+          ]
+        }
+      }
+    },
+    "preview_rows": [
+      {
+        "key": "BirchLeafCluster",
+        "label": "GroundDetailScatterPack_BirchLeafCluster",
+        "panels": [
+          "M40_BirchLeafCluster_front.png",
+          "M40_BirchLeafCluster_side.png",
+          "M40_BirchLeafCluster_top.png"
+        ],
+        "bbox_m": [
+          -2.831,
+          -0.165,
+          -0.0,
+          -2.416,
+          0.176,
+          0.036
+        ]
+      },
+      {
+        "key": "TwigFork",
+        "label": "GroundDetailScatterPack_TwigFork",
+        "panels": [
+          "M40_TwigFork_front.png",
+          "M40_TwigFork_side.png",
+          "M40_TwigFork_top.png"
+        ],
+        "bbox_m": [
+          -2.167,
+          -0.183,
+          0.006,
+          -1.722,
+          0.213,
+          0.053
+        ]
+      },
+      {
+        "key": "GooseFeather",
+        "label": "GroundDetailScatterPack_GooseFeather",
+        "panels": [
+          "M40_GooseFeather_front.png",
+          "M40_GooseFeather_side.png",
+          "M40_GooseFeather_top.png"
+        ],
+        "bbox_m": [
+          -1.462,
+          -0.022,
+          0.019,
+          -1.202,
+          0.042,
+          0.038
+        ]
+      },
+      {
+        "key": "Droppings",
+        "label": "GroundDetailScatterPack_Droppings",
+        "panels": [
+          "M40_Droppings_front.png",
+          "M40_Droppings_side.png",
+          "M40_Droppings_top.png"
+        ],
+        "bbox_m": [
+          -0.953,
+          -0.113,
+          -0.002,
+          -0.804,
+          0.027,
+          0.058
+        ]
+      },
+      {
+        "key": "PuddleSmall",
+        "label": "GroundDetailScatterPack_PuddleSmall",
+        "panels": [
+          "M40_PuddleSmall_front.png",
+          "M40_PuddleSmall_side.png",
+          "M40_PuddleSmall_top.png"
+        ],
+        "bbox_m": [
+          -0.575,
+          -0.213,
+          0.005,
+          0.117,
+          0.227,
+          0.037
+        ]
+      },
+      {
+        "key": "BarkChips",
+        "label": "GroundDetailScatterPack_BarkChips",
+        "panels": [
+          "M40_BarkChips_front.png",
+          "M40_BarkChips_side.png",
+          "M40_BarkChips_top.png"
+        ],
+        "bbox_m": [
+          0.385,
+          -0.157,
+          0.001,
+          0.698,
+          0.119,
+          0.035
+        ]
+      },
+      {
+        "key": "MossClump",
+        "label": "GroundDetailScatterPack_MossClump",
+        "panels": [
+          "M40_MossClump_front.png",
+          "M40_MossClump_side.png",
+          "M40_MossClump_top.png"
+        ],
+        "bbox_m": [
+          0.883,
+          -0.089,
+          -0.013,
+          1.114,
+          0.136,
+          0.181
+        ]
+      },
+      {
+        "key": "PineCone",
+        "label": "GroundDetailScatterPack_PineCone",
+        "panels": [
+          "M40_PineCone_front.png",
+          "M40_PineCone_side.png",
+          "M40_PineCone_top.png"
+        ],
+        "bbox_m": [
+          1.359,
+          -0.108,
+          -0.015,
+          1.561,
+          0.103,
+          0.202
+        ]
+      },
+      {
+        "key": "PebbleCluster",
+        "label": "GroundDetailScatterPack_PebbleCluster",
+        "panels": [
+          "M40_PebbleCluster_front.png",
+          "M40_PebbleCluster_side.png",
+          "M40_PebbleCluster_top.png"
+        ],
+        "bbox_m": [
+          1.798,
+          -0.132,
+          0.0,
+          2.13,
+          0.142,
+          0.104
+        ]
+      },
+      {
+        "key": "GrassLitter",
+        "label": "GroundDetailScatterPack_GrassLitter",
+        "panels": [
+          "M40_GrassLitter_front.png",
+          "M40_GrassLitter_side.png",
+          "M40_GrassLitter_top.png"
+        ],
+        "bbox_m": [
+          2.307,
+          -0.198,
+          0.008,
+          2.749,
+          0.076,
+          0.025
+        ]
+      }
+    ],
+    "glb_LOD0": {
+      "nodes": 11,
+      "meshes": 10,
+      "materials": 23,
+      "primitives": 26,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "glb_LOD1": {
+      "nodes": 11,
+      "meshes": 10,
+      "materials": 17,
+      "primitives": 17,
+      "COLOR_0": true,
+      "TEXCOORD_0": true,
+      "baseColorFactors": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
+  }
+}
