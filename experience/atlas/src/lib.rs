@@ -726,7 +726,7 @@ impl Atlas {
 
         // Smooth documentary exposure adapted to solar elevation
         let day_t = ((sdir[1] + 0.14) / 0.34).clamp(0.0, 1.0);
-        let exposure = 1.65 - 0.55 * day_t;
+        let exposure = 1.48 - 0.36 * day_t;
         let bloom_strength = if use_taa { 0.14 } else { 0.08 };
         let is_srgb = if matches!(self.config.format, TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb) { 1.0 } else { 0.0 };
 

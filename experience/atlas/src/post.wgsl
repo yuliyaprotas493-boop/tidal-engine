@@ -67,7 +67,6 @@ fn ycocg_to_rgb(y: vec3f) -> vec3f {
   return vec4f(curr, 1.);
  }
 
- // 3x3 YCoCg neighborhood min/max clamp to prevent ghosting on moving camera/clouds
  var n_min = vec3f(1e9);
  var n_max = vec3f(-1e9);
  for (var oy = -1; oy <= 1; oy++) {
@@ -85,11 +84,11 @@ fn ycocg_to_rgb(y: vec3f) -> vec3f {
  return vec4f(mix(hist_clamped, curr, alpha), 1.);
 }
 
-// Pass 3a: Half-resolution Karis-weighted bright-pass extraction
 fn luma(c: vec3f) -> f32 {
  return dot(c, vec3f(.2126, .7152, .0722));
 }
 
+// Pass 3a: Half-resolution Karis-weighted bright-pass extraction
 @fragment fn fs_bloom_extract(i: FullOut) -> @location(0) vec4f {
  let dx = p.screen.zw * .75;
  let c0 = textureSampleLevel(src_a, lin_samp, i.uv + vec2f(-dx.x, -dx.y), 0.).rgb;
@@ -102,14 +101,13 @@ fn luma(c: vec3f) -> f32 {
  let w3 = 1. / (1. + luma(c3));
  let avg = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3) / (w0 + w1 + w2 + w3);
  let br = max(avg.r, max(avg.g, avg.b));
- let thresh = 1.05;
- let knee = .55;
+ let thresh = 1.15;
+ let knee = .45;
  let soft = clamp(br - thresh + knee, 0., 2. * knee);
  let contrib = max(br - thresh, (soft * soft) / (4. * knee + 1e-5)) / max(br, 1e-5);
- return vec4f(min(avg * contrib, vec3f(6.)), 1.);
+ return vec4f(min(avg * contrib, vec3f(5.)), 1.);
 }
 
-// Pass 3b & 3c: Separable 9-tap Gaussian blur (half-resolution)
 fn blur_1d(uv: vec2f, dir: vec2f) -> vec4f {
  let w = array<f32, 5>(.227027, .1945946, .1216216, .054054, .016216);
  var acc = textureSampleLevel(src_a, lin_samp, uv, 0.).rgb * w[0];
@@ -129,7 +127,7 @@ fn blur_1d(uv: vec2f, dir: vec2f) -> vec4f {
  return blur_1d(i.uv, vec2f(0., p.screen.w * 2.));
 }
 
-// Troy Sobotka AgX Documentary Tone Mapping (smooth highlight desaturation, zero neon clip)
+// Troy Sobotka AgX Documentary Tone Mapping -> returns display-encoded sRGB [0, 1]
 fn agx_default_contrast_approx(x: vec3f) -> vec3f {
  let x2 = x * x;
  let x4 = x2 * x2;
@@ -142,7 +140,7 @@ fn agx_default_contrast_approx(x: vec3f) -> vec3f {
       - 0.00232;
 }
 
-fn agx_tonemap(val: vec3f) -> vec3f {
+fn agx_tonemap_srgb(val: vec3f) -> vec3f {
  let agx_mat = mat3x3f(
   vec3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051),
   vec3f(0.0784335999999992, 0.878468636469772, 0.0784336),
@@ -160,34 +158,36 @@ fn agx_tonemap(val: vec3f) -> vec3f {
  c = (c - min_ev) / (max_ev - min_ev);
  c = agx_default_contrast_approx(c);
  c = agx_mat_inv * c;
- // Subtle documentary punch (clean shadows, restrained saturation)
+ // AgX Punchy documentary look (crisp shadow floor + natural Nordic saturation)
+ c = pow(max(c, vec3f(0.)), vec3f(1.12));
  let l = luma(c);
- c = mix(vec3f(l), c, 1.08);
+ c = mix(vec3f(l), c, 1.16);
  return clamp(c, vec3f(0.), vec3f(1.));
 }
 
-fn linear_to_srgb(c: vec3f) -> vec3f {
- let lo = c * 12.92;
- let hi = 1.055 * pow(max(c, vec3f(0.)), vec3f(1. / 2.4)) - .055;
- return select(hi, lo, c <= vec3f(.0031308));
+fn srgb_to_linear(c: vec3f) -> vec3f {
+ let lo = c / 12.92;
+ let hi = pow((c + .055) / 1.055, vec3f(2.4));
+ return select(hi, lo, c <= vec3f(.04045));
 }
 
-// Pass 4: Cinema Optical Composite (Exposure + Bloom + AgX + Subtle Vignette + 1/255 Dither)
+// Pass 4: Cinema Optical Composite (Exposure + Bloom + AgX Punchy + Vignette + 1/255 Dither)
 @fragment fn fs_composite(i: FullOut) -> @location(0) vec4f {
  let hdr = textureSampleLevel(src_a, lin_samp, i.uv, 0.).rgb;
  let bloom = textureSampleLevel(src_b, lin_samp, i.uv, 0.).rgb;
  var col = (hdr + bloom * p.optics.z) * p.optics.y;
- col = agx_tonemap(col);
+ // agx_tonemap_srgb returns display-ready sRGB [0, 1] — NEVER double-gamma!
+ col = agx_tonemap_srgb(col);
  // Subtle cinema lens vignette
  let centered = i.uv - vec2f(.5);
- let vig = 1. - dot(centered, centered) * .26;
+ let vig = 1. - dot(centered, centered) * .22;
  col *= vig;
- // Micro blue-noise-like dither to eliminate 8-bit sky banding on PC monitors
+ // Micro dither to eliminate 8-bit sky banding on PC monitors
  let ign = fract(52.9829189 * fract(dot(i.pos.xy, vec2f(.06711056, .00583715))));
  col = clamp(col + (ign - .5) / 255., vec3f(0.), vec3f(1.));
- // Output linear if swapchain is sRGB (hardware encodes), else encode sRGB manually
- if (p.optics.w < .5) {
-  col = linear_to_srgb(col);
+ // If swapchain is sRGB (hardware encodes), convert display sRGB -> linear so hardware OETF restores exact AgX
+ if (p.optics.w > .5) {
+  col = srgb_to_linear(col);
  }
  return vec4f(col, 1.);
 }
