@@ -188,6 +188,7 @@ pub struct Vertex {
     pub normal: [f32; 3],
     pub color: [f32; 3],
     pub aux: f32,
+    pub uv: [f32; 2],
 }
 
 pub fn srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
@@ -200,14 +201,15 @@ pub fn srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
 impl Vertex {
     /// Procedural palette colours are authored in sRGB; convert to linear.
     pub fn new(position: [f32; 3], normal: [f32; 3], color_srgb: [f32; 3]) -> Self {
-        Self { position, normal, color: srgb_to_linear(color_srgb), aux: 0.0 }
+        Self { position, normal, color: srgb_to_linear(color_srgb), aux: 0.0, uv: [-1.0, -1.0] }
     }
     /// GLB baseColorFactor / COLOR_0 are already linear; keep as-is. Also for
     /// non-colour payloads packed in color (water depth01).
     pub fn new_linear(position: [f32; 3], normal: [f32; 3], color_linear: [f32; 3]) -> Self {
-        Self { position, normal, color: color_linear, aux: 0.0 }
+        Self { position, normal, color: color_linear, aux: 0.0, uv: [-1.0, -1.0] }
     }
     pub fn with_aux(mut self, aux: f32) -> Self { self.aux = aux; self }
+    pub fn with_uv(mut self, uv: [f32; 2]) -> Self { self.uv = uv; self }
 }
 
 /// GPU-resident triangle list. Only the dedicated replay actor is writable.
@@ -315,6 +317,11 @@ pub struct SceneRenderer {
     scene_buffer: Buffer,
     camera_bind_group: BindGroup,
     shadow_bind_group: BindGroup,
+    atlas_layout: BindGroupLayout,
+    atlas_sampler: wgpu::Sampler,
+    atlas_bind_group: BindGroup,
+    _atlas_albedo: Texture,
+    _atlas_detail: Texture,
     _camera_layout: BindGroupLayout,
     shader_srgb_encode: bool,
 }
@@ -414,9 +421,56 @@ impl SceneRenderer {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&shadow_sampler) },
             ],
         });
+        let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tidal-pbr-atlas-layout"),
+            entries: &[
+                BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("tidal-pbr-atlas-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+        let (atlas_albedo, atlas_detail, atlas_bind_group) =
+            create_default_pbr_atlas(device, &atlas_layout, &atlas_sampler);
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("tidal-scene-pipeline-layout"),
             bind_group_layouts: &[Some(&camera_layout), Some(&shadow_layout)],
+            immediate_size: 0,
+        });
+        let prop_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("tidal-prop-pbr-pipeline-layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&shadow_layout), Some(&atlas_layout)],
             immediate_size: 0,
         });
         let sky_pipeline = create_pipeline(
@@ -442,7 +496,7 @@ impl SceneRenderer {
             DepthMode { write: true, compare: CompareFunction::LessEqual, bias: DepthBiasState::default() },
         );
         let atmosphere_pipeline = create_pipeline(
-            device, &layout, color_format, "tidal-atmosphere-pipeline", "atmosphere.wgsl", ATMOSPHERE_WGSL,
+            device, &prop_layout, color_format, "tidal-atmosphere-pipeline", "atmosphere.wgsl", ATMOSPHERE_WGSL,
             DepthMode { write: true, compare: CompareFunction::LessEqual, bias: DepthBiasState::default() },
         );
         // m24 lanes 7-12: night dome (opaque emissive, no depth write) + mist (alpha blend, no depth write).
@@ -458,7 +512,7 @@ impl SceneRenderer {
         );
         let shadow_only_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("tidal-shadow-pipeline-layout"),
-            bind_group_layouts: &[Some(&camera_layout)],
+            bind_group_layouts: &[Some(&camera_layout), Some(&atlas_layout)],
             immediate_size: 0,
         });
         let shadow_pipeline = create_shadow_pipeline(device, &shadow_only_layout);
@@ -477,12 +531,75 @@ impl SceneRenderer {
             scene_buffer,
             camera_bind_group,
             shadow_bind_group,
+            atlas_layout,
+            atlas_sampler,
+            atlas_bind_group,
+            _atlas_albedo: atlas_albedo,
+            _atlas_detail: atlas_detail,
             _camera_layout: camera_layout,
             shader_srgb_encode: !matches!(
                 color_format,
                 TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb
             ),
         }
+    }
+
+    /// Upload the decoded Nordic PBR foliage & surface atlas textures to GPU.
+    pub fn upload_pbr_atlas(
+        &mut self,
+        device: &Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        albedo_rgba: &[u8],
+        detail_rgba: &[u8],
+    ) {
+        if width == 0 || height == 0 { return; }
+        let expected = (width as usize) * (height as usize) * 4;
+        if albedo_rgba.len() != expected || detail_rgba.len() != expected { return; }
+        let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+        let alb_tex = device.create_texture(&TextureDescriptor {
+            label: Some("tidal-pbr-atlas-albedo"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8UnormSrgb,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            texture_binding_view_dimension: None,
+            view_formats: &[],
+        });
+        let det_tex = device.create_texture(&TextureDescriptor {
+            label: Some("tidal-pbr-atlas-detail"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            texture_binding_view_dimension: None,
+            view_formats: &[],
+        });
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        };
+        queue.write_texture(alb_tex.as_image_copy(), albedo_rgba, layout, size);
+        queue.write_texture(det_tex.as_image_copy(), detail_rgba, layout, size);
+        let alb_view = alb_tex.create_view(&TextureViewDescriptor::default());
+        let det_view = det_tex.create_view(&TextureViewDescriptor::default());
+        self.atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tidal-pbr-atlas-bind-group"),
+            layout: &self.atlas_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&alb_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&det_view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.atlas_sampler) },
+            ],
+        });
+        self._atlas_albedo = alb_tex;
+        self._atlas_detail = det_tex;
     }
 
     /// Draw the full scene in one render pass with a single clear.
@@ -546,29 +663,7 @@ impl SceneRenderer {
                 multiview_mask: None,
             });
             shadow_pass.set_bind_group(0, &self.camera_bind_group, &[]);
-            shadow_pass.set_pipeline(&self.shadow_pipeline);
-            // Grass receives shadows but does not cast: 400k+ blade triangles
-            // in the depth pass buy only noise at 2048 texels over 300 m.
-            for mesh in meshes.props {
-                shadow_pass.set_vertex_buffer(0, mesh.buffer.slice(..));
-                shadow_pass.draw(0..mesh.vertex_count, 0..1);
-            }
-        }
-
-        if params.occlusion_enabled {
-            let mut shadow_pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("tidal-sun-shadow-pass"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: &self.shadow_view,
-                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            shadow_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            shadow_pass.set_bind_group(1, &self.atlas_bind_group, &[]);
             shadow_pass.set_pipeline(&self.shadow_pipeline);
             // Grass receives shadows but does not cast: 400k+ blade triangles
             // in the depth pass buy only noise at 2048 texels over 300 m.
@@ -625,6 +720,7 @@ impl SceneRenderer {
             pass.draw(0..grass.vertex_count, 0..1);
         }
         pass.set_pipeline(&self.atmosphere_pipeline);
+        pass.set_bind_group(2, &self.atlas_bind_group, &[]);
         for mesh in meshes.props {
             pass.set_vertex_buffer(0, mesh.buffer.slice(..));
             pass.draw(0..mesh.vertex_count, 0..1);
@@ -653,8 +749,8 @@ fn create_blend_pipeline(
         label: Some(shader_label),
         source: ShaderSource::Wgsl(source.into()),
     });
-    const ATTRIBUTES: [VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
+    const ATTRIBUTES: [VertexAttribute; 5] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2];
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -713,8 +809,8 @@ fn create_pipeline(
         label: Some(shader_label),
         source: ShaderSource::Wgsl(source.into()),
     });
-    const ATTRIBUTES: [VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
+    const ATTRIBUTES: [VertexAttribute; 5] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2];
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -778,8 +874,8 @@ fn create_shadow_pipeline(device: &Device, layout: &wgpu::PipelineLayout) -> Ren
         label: Some("shadow.wgsl"),
         source: ShaderSource::Wgsl(SHADOW_WGSL.into()),
     });
-    const ATTRIBUTES: [VertexAttribute; 4] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
+    const ATTRIBUTES: [VertexAttribute; 5] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32, 4 => Float32x2];
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some("tidal-sun-shadow-pipeline"),
         layout: Some(layout),
@@ -810,8 +906,55 @@ fn create_shadow_pipeline(device: &Device, layout: &wgpu::PipelineLayout) -> Ren
             bias: DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
         }),
         multisample: MultisampleState::default(),
-        fragment: None,
+        fragment: Some(FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
         multiview_mask: None,
         cache: None,
     })
+}
+
+fn create_default_pbr_atlas(
+    device: &Device,
+    layout: &BindGroupLayout,
+    sampler: &wgpu::Sampler,
+) -> (Texture, Texture, BindGroup) {
+    let size = wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 };
+    let alb = device.create_texture(&TextureDescriptor {
+        label: Some("tidal-pbr-atlas-albedo-fallback"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8UnormSrgb,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        texture_binding_view_dimension: None,
+        view_formats: &[],
+    });
+    let det = device.create_texture(&TextureDescriptor {
+        label: Some("tidal-pbr-atlas-detail-fallback"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8Unorm,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+        texture_binding_view_dimension: None,
+        view_formats: &[],
+    });
+    let alb_view = alb.create_view(&TextureViewDescriptor::default());
+    let det_view = det.create_view(&TextureViewDescriptor::default());
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("tidal-pbr-atlas-fallback-bg"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&alb_view) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&det_view) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
+        ],
+    });
+    (alb, det, bg)
 }
