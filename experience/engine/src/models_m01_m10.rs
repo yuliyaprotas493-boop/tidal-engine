@@ -25,13 +25,13 @@ use wasm_bindgen_futures::JsFuture;
 
 /// 1 = visual gate: M01 Standing only + M04 barn + M07 birches.
 /// 2 = full batch: all M01-M10 placements (M02 static pose only).
-pub const STAGE: u8 = 1;
+pub const STAGE: u8 = 3;
 
 /// Default LOD switch distance; individual assets override it in `lod_threshold_m`.
 pub const LOD_DIST_DEFAULT_M: f32 = 95.0;
 
 const FILES: [(&str, &str, &str); 10] = [
-    ("M01", "粗模_M01_BarnacleGoose_LOD0.glb", "粗模_M01_BarnacleGoose_LOD1.glb"),
+    ("M01", "Field_M01_BarnacleGoose_LOD0.glb", "Field_M01_BarnacleGoose_LOD1.glb"),
     ("M02", "粗模_M02_WhiteFrontedGoose_LOD0.glb", "粗模_M02_WhiteFrontedGoose_LOD1.glb"),
     ("M03", "粗模_M03_GooseFlock_LOD0.glb", "粗模_M03_GooseFlock_LOD1.glb"),
     ("M04", "粗模_M04_RedBarn_LOD0.glb", "粗模_M04_RedBarn_LOD1.glb"),
@@ -187,7 +187,7 @@ fn push_m07_specs(v: &mut Vec<Spec>) {
         ("Birch_V4_BroadCrown", -10.0, -75.0, 110.0, 1.00),
     ];
     for (part, x, z, yaw, scale) in near {
-        v.push(Spec::ground("M07", part, x, z, yaw, scale, -0.08));
+        v.push(Spec::ground("M07", part, x * 1.2 - 14.0, z - 17.0, yaw, scale * 0.72, -0.08));
     }
     // Far scatter in the right mixed belt (x 28..80, z -70..-95): LOD1 by distance.
     let far: [(&'static str, f32, f32, f32, f32); 6] = [
@@ -199,7 +199,7 @@ fn push_m07_specs(v: &mut Vec<Spec>) {
         ("Birch_V1_TallSlim", 35.0, -90.0, 300.0, 0.92),
     ];
     for (part, x, z, yaw, scale) in far {
-        v.push(Spec::ground("M07", part, x, z, yaw, scale, -0.08));
+        v.push(Spec::ground("M07", part, x * 1.2 - 14.0, z - 17.0, yaw, scale * 0.72, -0.08));
     }
 }
 
@@ -212,7 +212,6 @@ fn build_specs() -> Vec<Spec> {
         v.push(Spec::ground("M01", "BarnacleGoose_Standing", -2.0, -9.8, 95.0, 1.26, 0.0));
         // M04 red barn at the existing barn anchor; long wall faces +Z (camera).
         v.push(Spec::ground("M04", "RedBarn_V1_Intact", 17.0, -62.0, 0.0, 1.0, -0.25));
-        push_m07_specs(&mut v);
         return v;
     }
 
@@ -266,6 +265,13 @@ fn build_specs() -> Vec<Spec> {
         v.push(Spec::ground("M01", part, x, z, yaw, scale, 0.0));
     }
 
+    // 草甸只用白颊黑雁，夜航白额雁独立加载。
+    if STAGE == 3 {
+        v.push(Spec::ground("M04", "RedBarn_V1_Intact", 17.0, -62.0, 0.0, 1.0, -0.25));
+        push_m07_specs(&mut v);
+        return v;
+    }
+
     // ---- M02 white-fronted goose: static bind pose only in the day sky ----
     v.push(Spec::flying("M02", "WhiteFrontedGoose_LOD0", 28.0, -50.0, -98.0, 1.00, 21.5));
     v.push(Spec::flying("M02", "WhiteFrontedGoose_LOD0", 33.0, -56.0, -96.0, 1.00, 23.5));
@@ -284,8 +290,9 @@ fn build_specs() -> Vec<Spec> {
     // ---- M06 birdwatching tower: replaces the old procedural tower at (-34,-52) ----
     v.push(Spec::ground("M06", "BirdwatchingTower_LOD0", -33.0, -51.0, 25.0, 1.0, -0.10));
 
-    // ---- M07 birches (same 16 near + 6 far as stage 1) ----
-    push_m07_specs(&mut v);
+    // M07 GLB birches retired in item 3: their solid ellipsoid crowns are
+    // replaced by procedural leaf-card birches (scene::foliage::build_birches),
+    // so the M07 flag stays false and the procedural group is built.
 
     // ---- M08 Scots pines: right mixed belt, orange upper trunks + umbrella crowns ----
     let m08: [(&'static str, f32, f32, f32, f32); 13] = [
@@ -342,7 +349,7 @@ fn build_specs() -> Vec<Spec> {
         ("AlderWillowShrub_V2_UprightWillow", -18.5, -46.0, 310.0, 1.00),
     ];
     for (part, x, z, yaw, scale) in m10 {
-        v.push(Spec::ground("M10", part, x, z, yaw, scale, -0.08));
+        v.push(Spec::ground("M10", part, x * 1.2 - 14.0, z - 17.0, yaw, scale * 0.72, -0.08));
     }
 
     v
@@ -487,10 +494,38 @@ fn bake_lod(asset: &ParsedAsset, lod: u8, spec: &Spec, terrain: &Terrain) -> Opt
             let nz = -v.normal[0] * s + v.normal[2] * c;
             let nl = (nx * nx + ny * ny + nz * nz).sqrt();
             let inv = if nl > 1e-6 { 1.0 / nl } else { 0.0 };
-            out.push(Vertex::new([wx, wy, wz], [nx * inv, ny * inv, nz * inv], v.color));
+            // 白桦冠层按世界坐标扰动，保持共享顶点一致，树干不变。
+            let mut point = [wx, wy, wz];
+            let mut tint = v.color;
+            if spec.item == "M07" && wy > gy + 3.0 && tint[1] > tint[2] * 1.4 {
+                let gust = (wx * 7.2 + wy * 3.1 + wz * 1.77).sin();
+                point[0] += 0.52 * gust;
+                point[1] += 0.44 * (wy * 5.7 - wx * 6.3).cos();
+                point[2] += 0.45 * (wz * 4.1 + wy * 6.1).sin();
+                tint = [0.16 + 0.08*gust, 0.24 + 0.09*gust, 0.096 + 0.03*gust];
+            }
+            out.push(Vertex::new_linear(point, [nx * inv, ny * inv, nz * inv], tint).with_aux(v.aux));
         }
     }
     Some(out)
+}
+
+// 地面阴影与鸟共用绘制批次。负红色通道保留给专用材质。
+fn ground_bird(verts: &mut Vec<Vertex>, spec: &Spec, terrain: &Terrain) -> Option<f32> {
+    let y = terrain.mesh_y(spec.x,spec.z)?;
+    let bottom = verts.iter().map(|v| v.position[1]).fold(f32::INFINITY,f32::min);
+    let shift = y-bottom;
+    for v in verts.iter_mut() { v.position[1] += shift; }
+    let (sin,cos) = spec.yaw_deg.to_radians().sin_cos();
+    for (u,v) in [(-1.,-1.),(-1.,1.),(1.,1.),(-1.,-1.),(1.,1.),(1.,-1.)] {
+        let a = u*0.24*spec.scale;
+        let b = v*0.43*spec.scale;
+        let x = spec.x + a*cos + b*sin;
+        let z = spec.z - a*sin + b*cos;
+        let h = terrain.mesh_y(x,z).unwrap_or(y);
+        verts.push(Vertex::new([x,h+0.006,z],[0.,1.,0.],[-2.,u,v]));
+    }
+    Some(y-terrain.source_height(spec.x,spec.z))
 }
 
 /// Fetch + parse + bake every placement for the current stage.
@@ -540,25 +575,34 @@ pub async fn load_model_bundle(terrain: &Terrain) -> ModelBundle {
 
     let mut flags = ModelFlags::default();
     let mut placements: Vec<ModelPlacementVerts> = Vec::new();
+    let mut offsets = Vec::new();
     for spec in &specs {
         let asset = match assets.get(spec.item) {
             Some(a) => a,
             None => continue,
         };
-        let v0 = match bake_lod(asset, 0, spec, terrain) {
+        let mut v0 = match bake_lod(asset, 0, spec, terrain) {
             Some(v) if !v.is_empty() => v,
             _ => {
                 errors.push(format!("{}: bake LOD0 failed for part {}", spec.item, spec.part));
                 continue;
             }
         };
-        let v1 = match bake_lod(asset, 1, spec, terrain) {
+        let mut v1 = match bake_lod(asset, 1, spec, terrain) {
             Some(v) if !v.is_empty() => v,
             _ => {
                 errors.push(format!("{}: bake LOD1 failed for part {}", spec.item, spec.part));
                 continue;
             }
         };
+        if spec.item == "M01" {
+            if let Some(dy) = ground_bird(&mut v0,spec,terrain) {
+                ground_bird(&mut v1,spec,terrain);
+                offsets.push([spec.x, spec.z, dy]);
+            } else {
+                errors.push(format!("M01 无地面 {},{}",spec.x,spec.z));
+            }
+        }
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = Vec3::splat(f32::NEG_INFINITY);
         for v in &v0 {
@@ -573,8 +617,8 @@ pub async fn load_model_bundle(terrain: &Terrain) -> ModelBundle {
 
     let err_json: Vec<String> = errors.iter().map(|e| format!("\"{}\"", e.replace('"', "'").replace('\n', " "))).collect();
     let load_report = format!(
-        "{{\"stage\":{},\"lod_dist_default_m\":{:.1},\"models\":[{}],\"errors\":[{}],\"m02_animation\":\"not connected (static bind pose only)\"}}",
-        STAGE,
+        "{{\"bird_x_z_shift_m\":{:?},\"stage\":{},\"lod_dist_default_m\":{:.1},\"models\":[{}],\"errors\":[{}],\"m02_animation\":\"not connected (static bind pose only)\"}}",
+        offsets, STAGE,
         LOD_DIST_DEFAULT_M,
         infos.join(","),
         err_json.join(",")

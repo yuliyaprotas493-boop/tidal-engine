@@ -1,0 +1,355 @@
+use glam::{Mat4, Vec3};
+use wasm_bindgen::prelude::*;
+use web_sys::HtmlCanvasElement;
+use wgpu::{util::DeviceExt, *};
+
+#[wasm_bindgen]
+pub struct Atlas {
+    device: Device,
+    queue: Queue,
+    surface: Surface<'static>,
+    config: SurfaceConfiguration,
+    pipeline: RenderPipeline,
+    group: BindGroup,
+    uniform: Buffer,
+    depth: TextureView,
+    indices: Buffer,
+    count: u32,
+    side: u32,
+    dem: TextureView,
+    land: TextureView,
+}
+
+#[wasm_bindgen]
+pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, JsValue> {
+    console_error_panic_hook::set_once();
+    let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    instance_desc.backends = wgpu::Backends::BROWSER_WEBGPU;
+    let instance = wgpu::Instance::new(instance_desc);
+    let surface = instance
+        .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
+        .map_err(|e| JsValue::from_str(&format!("create surface: {e}")))?;
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            apply_limit_buckets: true,
+        })
+        .await
+        .map_err(|e| JsValue::from_str(&format!("request adapter: {e}")))?;
+
+    let capabilities = surface.get_capabilities(&adapter);
+    let format = capabilities
+        .formats
+        .first()
+        .copied()
+        .ok_or_else(|| JsValue::from_str("surface has no compatible color format"))?;
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("tidal-engine-web-device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                .using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        })
+        .await
+        .map_err(|e| JsValue::from_str(&format!("request device: {e}")))?;
+    let width = canvas.width().max(1);
+    let height = canvas.height().max(1);
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        color_space: wgpu::SurfaceColorSpace::Auto,
+        width,
+        height,
+        present_mode: capabilities
+            .present_modes
+            .iter()
+            .copied()
+            .find(|m| *m == wgpu::PresentMode::Fifo)
+            .or_else(|| capabilities.present_modes.first().copied())
+            .ok_or_else(|| JsValue::from_str("surface has no present mode"))?,
+        desired_maximum_frame_latency: 2,
+        alpha_mode: capabilities
+            .alpha_modes
+            .first()
+            .copied()
+            .unwrap_or(wgpu::CompositeAlphaMode::Auto),
+        view_formats: vec![],
+    };
+    surface.configure(&device, &config);
+    let depth = device
+        .create_texture(&texture(
+            width,
+            height,
+            TextureFormat::Depth32Float,
+            TextureUsages::RENDER_ATTACHMENT,
+        ))
+        .create_view(&Default::default());
+    let layer = |n, format| {
+        device
+            .create_texture(&texture(
+                n,
+                n,
+                format,
+                TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            ))
+            .create_view(&Default::default())
+    };
+    let dem = layer(640, TextureFormat::R16Uint);
+    let land = layer(2560, TextureFormat::R8Uint);
+    let uniform = device.create_buffer(&BufferDescriptor {
+        label: None,
+        size: 176,
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let shader = device.create_shader_module(ShaderModuleDescriptor {
+        label: Some("区域地形"),
+        source: ShaderSource::Wgsl(include_str!("land.wgsl").into()),
+    });
+    let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: None,
+        layout: None,
+        vertex: VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: Some(DepthStencilState {
+            format: TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(CompareFunction::LessEqual),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(ColorTargetState {
+                format,
+                blend: None,
+                write_mask: ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let group = device.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            BindGroupEntry {
+                binding: 1,
+                resource: BindingResource::TextureView(&dem),
+            },
+            BindGroupEntry {
+                binding: 2,
+                resource: BindingResource::TextureView(&land),
+            },
+        ],
+    });
+    // 前三个索引画天空。地形只上传一次索引，顶点由显卡按相机位置生成。
+    let side: u32 = if low { 144 } else { 256 };
+    let mut grid = vec![0, 1, 2];
+    for y in 0..side {
+        for x in 0..side {
+            let a = 3 + y * (side + 1) + x;
+            let b = a + side + 1;
+            grid.extend([a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    let count = grid.len() as u32;
+    let indices = device.create_buffer_init(&util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::cast_slice(&grid),
+        usage: BufferUsages::INDEX,
+    });
+    Ok(Atlas {
+        device,
+        queue,
+        surface,
+        config,
+        pipeline,
+        group,
+        uniform,
+        depth,
+        indices,
+        count,
+        side,
+        dem,
+        land,
+    })
+}
+
+fn texture(
+    width: u32,
+    height: u32,
+    format: TextureFormat,
+    usage: TextureUsages,
+) -> TextureDescriptor<'static> {
+    TextureDescriptor {
+        texture_binding_view_dimension: None,
+        label: None,
+        size: Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+    }
+}
+
+#[wasm_bindgen]
+impl Atlas {
+    // 两层纹理共用固定的 4×4 环形槽。按全局块号取余，不搬移重叠区。
+    pub fn install(&self, x: u32, z: u32, data: &[u8]) -> Result<(), JsValue> {
+        if x >= 8 || z >= 8 || data.len() != 460800 {
+            return Err("瓦片格式异常".into());
+        }
+        let (height, land) = data.split_at(51200);
+        for (view, n, stride, src) in [(&self.dem, 160, 320, height), (&self.land, 640, 640, land)]
+        {
+            self.queue.write_texture(
+                TexelCopyTextureInfo {
+                    texture: view.texture(),
+                    mip_level: 0,
+                    origin: Origin3d {
+                        x: (x % 4) * n,
+                        y: (z % 4) * n,
+                        z: 0,
+                    },
+                    aspect: TextureAspect::All,
+                },
+                src,
+                TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: None,
+                },
+                Extent3d {
+                    width: n,
+                    height: n,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        Ok(())
+    }
+    pub fn resize(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        self.config.width = width;
+        self.config.height = height;
+        self.surface.configure(&self.device, &self.config);
+        self.depth = self
+            .device
+            .create_texture(&texture(
+                width,
+                height,
+                TextureFormat::Depth32Float,
+                TextureUsages::RENDER_ATTACHMENT,
+            ))
+            .create_view(&Default::default());
+    }
+
+    pub fn draw(
+        &self,
+        x: f32,
+        z: f32,
+        h: f32,
+        yaw: f32,
+        pitch: f32,
+        time: f32,
+        sun: f32,
+        ox: i32,
+        oz: i32,
+    ) -> Result<bool, JsValue> {
+        let frame = match self.surface.get_current_texture() {
+            CurrentSurfaceTexture::Success(f) | CurrentSurfaceTexture::Suboptimal(f) => f,
+            CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(&self.device, &self.config);
+                return Ok(false);
+            }
+            CurrentSurfaceTexture::Validation => return Err("绘制验证失败".into()),
+            _ => return Ok(false),
+        };
+        let eye = Vec3::new(x, h, z);
+        let ray = Vec3::new(
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        );
+        let view = Mat4::look_to_rh(Vec3::ZERO, ray, Vec3::Y);
+        let vp = Mat4::perspective_rh(
+            0.91,
+            self.config.width as f32 / self.config.height as f32,
+            5.,
+            65000.,
+        ) * view;
+        let mut data = [0f32; 44];
+        data[..16].copy_from_slice(&vp.to_cols_array());
+        data[16..32].copy_from_slice(&vp.inverse().to_cols_array());
+        data[32..35].copy_from_slice(&eye.to_array());
+        data[35..40].copy_from_slice(&[time, self.side as f32, sun, 71.29892, 0.]);
+        data[40] = ox as f32 * 160.;
+        data[41] = oz as f32 * 160.;
+        self.queue
+            .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
+        let target = frame.texture.create_view(&Default::default());
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(Color::BLACK),
+                        store: StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(Operations {
+                        load: LoadOp::Clear(1.),
+                        store: StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.group, &[]);
+            pass.set_index_buffer(self.indices.slice(..), IndexFormat::Uint32);
+            pass.draw_indexed(0..self.count, 0, 0..1);
+            // 林地近景单次实例绘制，镜头升高后完全跳过。
+            if h < 2100.0 {
+                let n = if self.side < 200 { 128 } else { 256 };
+                pass.draw(0..6, 1..1 + n * n);
+            }
+        }
+        self.queue.submit(Some(enc.finish()));
+        self.queue.present(frame);
+        Ok(true)
+    }
+}

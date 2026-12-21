@@ -168,6 +168,11 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
             let nrm_view = attrs["NORMAL"].as_u64().map(|i| accessor_view(&json, bin, i as usize)).transpose()?;
             let col_view = attrs["COLOR_0"].as_u64().map(|i| accessor_view(&json, bin, i as usize)).transpose()?;
             let idx_view = prim["indices"].as_u64().map(|i| accessor_view(&json, bin, i as usize)).transpose()?;
+            // 只标记白颊黑雁覆羽，局部坐标随个体旋转和缩放。
+            let wing = name.starts_with("BarnacleGoose_") && prim["material"].as_u64()
+                .and_then(|i| materials.get(i as usize))
+                .and_then(|m| m["name"].as_str())
+                .is_some_and(|s| s.starts_with("goose_grey_dark_"));
             let base_col: [f32; 3] = prim["material"].as_u64()
                 .and_then(|mi| materials.get(mi as usize))
                 .and_then(|m| m["pbrMetallicRoughness"]["baseColorFactor"].as_array().map(|a| {
@@ -193,7 +198,8 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
                     .filter(|c| c.len() >= 3)
                     .map(|c| [c[0] * base_col[0], c[1] * base_col[1], c[2] * base_col[2]])
                     .unwrap_or(base_col);
-                verts.push(Vertex::new([p[0], p[1], p[2]], n.to_array(), c));
+                let c = if wing { [-1.0,p[2],p[1]] } else { c };
+                verts.push(Vertex::new_linear([p[0], p[1], p[2]], n.to_array(), c));
             }
         }
         parts.push(GlbPart { name, vertices: verts });

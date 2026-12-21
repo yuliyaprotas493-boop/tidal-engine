@@ -14,11 +14,11 @@ use super::*;
 const GRASS_H_LO: f32 = 0.06;
 const GRASS_H_HI: f32 = 0.22;
 /// 草叶宽区间（视觉细条，实际再取窄）。
-const GRASS_W_LO: f32 = 0.008;
-const GRASS_W_HI: f32 = 0.024;
+const GRASS_W_LO: f32 = 0.040;
+const GRASS_W_HI: f32 = 0.100;
 /// 一丛草叶数区间（5–8 片）。
-const BLADES_PER_TUFT_LO: u32 = 5;
-const BLADES_PER_TUFT_HI: u32 = 8;
+const BLADES_PER_TUFT_LO: u32 = 8;
+const BLADES_PER_TUFT_HI: u32 = 12;
 /// 枯黄草叶占比（18–22%，视觉参数）。
 const STRAW_FRACTION: f32 = 0.20;
 
@@ -31,8 +31,8 @@ const HCLUMP_H_HI: f32 = 0.50;      // 高草簇叶高上限（米）
 
 // ---- 视觉参数：排水沟 / 泥辙带状位置（与 terrain_material.wgsl 协调） ----
 /// 排水沟中心线（沿 x 延伸，微弯）。
-fn ditch_center_z(x: f32) -> f32 {
-    -6.2 + (x * 0.06).sin() * 0.5
+pub(crate) fn ditch_center_z(x: f32) -> f32 {
+    -5.35 + (x * 0.24).sin() * 2.35
 }
 /// 拖拉机泥辙中心线（微弯、略斜，x ≈ -30..+38）。
 fn rut_center_z(x: f32) -> f32 {
@@ -45,7 +45,8 @@ const RUT_GRASS_CLEAR_M: f32 = 1.15;
 
 const UP: [f32; 3] = [0.0, 1.0, 0.0];
 
-/// 推一片两段弯折细叶（2 个三角形）：基部深绿 → 中段过渡 → 叶尖黄绿。
+/// 推一片三段弯折草叶（5 个三角形，item 3）：根部深绿 → 叶尖黄绿，
+/// 法线取叶面法线与 UP 混合，aux 为根 0 → 尖 1 的渐变因子。
 fn push_blade(
     out: &mut Vec<Vertex>,
     x: f32,
@@ -60,23 +61,24 @@ fn push_blade(
 ) {
     let (dx, dz) = dir;
     let (sx, sz) = (-dz, dx); // 垂直于倒伏方向的叶宽方向
-    let mid = lerp3(base, tip, 0.5);
-
-    let bx = x;
-    let bz = z;
-    let mx = x + dx * lean * 0.5;
-    let mz = z + dz * lean * 0.5;
-    let tx = x + dx * lean;
-    let tz = z + dz * lean;
-
-    // 下段三角形：基部两侧 → 中段
-    out.push(Vertex::new([bx - sx * w, ground + 0.01, bz - sz * w], UP, base));
-    out.push(Vertex::new([bx + sx * w, ground + 0.01, bz + sz * w], UP, base));
-    out.push(Vertex::new([mx, ground + h * 0.55, mz], UP, mid));
-    // 上段三角形：中段两侧 → 叶尖
-    out.push(Vertex::new([mx - sx * w * 0.7, ground + h * 0.55, mz - sz * w * 0.7], UP, mid));
-    out.push(Vertex::new([mx + sx * w * 0.7, ground + h * 0.55, mz + sz * w * 0.7], UP, mid));
-    out.push(Vertex::new([tx, ground + h, tz], UP, tip));
+    // Meadow4 geometry budget (far single triangle, near quad+tip) with
+    // item-3 blended normal and root-to-tip aux gradient retained.
+    let n = Vec3::new(sx, 0.0, sz) * 0.45 + Vec3::Y * 0.85;
+    let normal = n.normalize_or_zero().to_array();
+    let width = w * 0.63;
+    let root = |side: f32| Vertex::new(
+        [x + side*sx*width, ground - 0.004, z + side*sz*width], normal, base).with_aux(0.0);
+    let end = Vertex::new([x + dx*lean, ground+h, z + dz*lean], normal, tip).with_aux(1.0);
+    if x*x + (z-3.0).powi(2) > 121.0 {
+        out.extend_from_slice(&[root(-1.), root(1.), end]);
+        return;
+    }
+    let mid = |side: f32| Vertex::new(
+        [x + dx*lean*0.23 + side*sx*width*0.68, ground+h*0.62,
+         z + dz*lean*0.23 + side*sz*width*0.68],
+        normal, lerp3(base,tip,0.46)).with_aux(0.62);
+    let (a,b,c,d) = (root(-1.),root(1.),mid(-1.),mid(1.));
+    out.extend_from_slice(&[a,b,c, c,b,d, c,d,end]);
 }
 
 /// 推一片单三角形弯折草茎（芦苇 / 枯草 / 新芽），基部深色 → 尖端麦色。
@@ -99,27 +101,6 @@ fn push_bent_stem(
     out.push(Vertex::new([x + dx * lean, ground + h, z + dz * lean * 0.6], UP, tip));
 }
 
-/// 推一个贴地扁椭圆（水洼反光斑），扇形细分。
-fn push_ellipse_patch(
-    out: &mut Vec<Vertex>,
-    cx: f32,
-    cz: f32,
-    y: f32,
-    rx: f32,
-    rz: f32,
-    col: [f32; 3],
-    segments: u32,
-) {
-    for k in 0..segments {
-        let a0 = k as f32 / segments as f32 * std::f32::consts::TAU;
-        let a1 = (k + 1) as f32 / segments as f32 * std::f32::consts::TAU;
-        out.push(Vertex::new([cx, y, cz], UP, col));
-        out.push(Vertex::new([cx + a1.cos() * rx, y, cz + a1.sin() * rz], UP, col));
-        out.push(Vertex::new([cx + a0.cos() * rx, y, cz + a0.sin() * rz], UP, col));
-    }
-}
-
-/// 草叶配色：鲜绿 / 枯草两套（基部 → 叶尖），shade 为每丛明度扰动。
 fn blade_colors(straw: bool, shade: f32) -> ([f32; 3], [f32; 3]) {
     if straw {
         (
@@ -145,14 +126,21 @@ pub fn build_grass(terrain: &Terrain) -> (Vec<Vertex>, usize) {
     let mut rng = Lcg(0x9E37_79B9);
 
     // 确定性候选采样（固定种子 LCG，无时间随机）。
-    let max_candidates = 3500u32;
+    let max_candidates = 9500u32;
     for _ in 0..max_candidates {
         // 圆盘散布：偏相机起点；0–14 m 最密，14–25 m 中等，25–35 m 稀。
         let u = rng.next_f32();
-        let r = 0.45 + 39.55 * u.powf(1.55);
+        let r = if u < 0.72 {
+            0.45 + 11.55 * (u / 0.72).sqrt()
+        } else {
+            12.0 + 28.0 * ((u - 0.72) / 0.28).powf(1.6)
+        };
         let theta = rng.next_f32() * std::f32::consts::TAU;
         let x = r * theta.cos();
         let z = 3.0 + r * theta.sin();
+        if x.abs() < 2.95 && (0.48..5.0).contains(&z) {
+            continue;
+        }
 
         // 相机眼前 0.45 m 内不铺，避免近裁剪面穿插。
         if (x - CAMERA_START_X).hypot(z - CAMERA_START_Z) < 0.45 {
@@ -193,7 +181,7 @@ pub fn build_grass(terrain: &Terrain) -> (Vec<Vertex>, usize) {
             continue;
         }
 
-        let blades = BLADES_PER_TUFT_LO + (rng.next_f32() * 4.0) as u32;
+        let blades = BLADES_PER_TUFT_LO + (rng.next_f32() * (BLADES_PER_TUFT_HI - BLADES_PER_TUFT_LO + 1) as f32) as u32;
         let straw = rng.next_f32() < STRAW_FRACTION;
         for _ in 0..blades {
             let ang = rng.next_f32() * std::f32::consts::TAU;
@@ -204,10 +192,11 @@ pub fn build_grass(terrain: &Terrain) -> (Vec<Vertex>, usize) {
                 GRASS_H_LO + (GRASS_H_HI - GRASS_H_LO) * rng.next_f32()
             };
             let w = GRASS_W_LO + (GRASS_W_HI - GRASS_W_LO) * rng.next_f32();
-            let lean = h * (0.25 + 0.35 * rng.next_f32());
+            let lean = h * (0.34 + 0.59 * rng.next_f32());
             let shade = 0.88 + 0.30 * rng.next_f32();
             let (base, tip) = blade_colors(straw, shade);
-            push_blade(&mut out, x, z, ground, h, w, lean, dir, base, tip);
+            let spread = h * 0.27;
+            push_blade(&mut out, x + dir.0*spread, z + dir.1*spread, ground, h, w, lean, dir, base, tip);
         }
     }
 
@@ -217,6 +206,9 @@ pub fn build_grass(terrain: &Terrain) -> (Vec<Vertex>, usize) {
         let theta = rng.next_f32() * std::f32::consts::TAU;
         let x = r * theta.cos();
         let z = 3.0 + r * theta.sin();
+        if x.abs() < 2.95 && (0.48..5.0).contains(&z) {
+            continue;
+        }
         // 相机眼前 0.6 m 内不铺。
         if (x - CAMERA_START_X).hypot(z - CAMERA_START_Z) < 0.60 {
             continue;
@@ -245,7 +237,8 @@ pub fn build_grass(terrain: &Terrain) -> (Vec<Vertex>, usize) {
             let lean = h * (0.35 + 0.25 * rng.next_f32());
             let shade = 0.88 + 0.28 * rng.next_f32();
             let (base, tip) = blade_colors(straw, shade);
-            push_blade(&mut out, x, z, ground, h, w, lean, dir, base, tip);
+            let spread = h * 0.27;
+            push_blade(&mut out, x + dir.0*spread, z + dir.1*spread, ground, h, w, lean, dir, base, tip);
         }
     }
 
@@ -263,67 +256,14 @@ pub fn build_ground_extra(terrain: &Terrain) -> Vec<Vertex> {
     let mut out = Vec::new();
     let mut rng = Lcg(0x5eed_2026);
 
-    // ---- 1. 排水沟：暗褐灰湿泥 / 水面条带（贴地抬升 0.03–0.035 m，防 z-fighting） ----
-    let ditch_stations: u32 = 132;
-    struct DitchRow {
-        x: f32,
-        zl: f32,
-        zc: f32,
-        zr: f32,
-        yl: f32,
-        yc: f32,
-        yr: f32,
-        edge: [f32; 3],
-        mid: [f32; 3],
-    }
-    let mut ditch_rows: Vec<DitchRow> = Vec::with_capacity(ditch_stations as usize);
-    for s in 0..ditch_stations {
-        let t = s as f32 / (ditch_stations - 1) as f32;
-        let x = -30.0 + 68.0 * t;
-        let cz = ditch_center_z(x);
-        // 带宽 0.45–1.40 m（半宽 0.225–0.70），边缘不规则。
-        let hw = 0.225 + 0.475 * rng.next_f32();
-        let zl = cz - hw;
-        let zr = cz + hw;
-        let yl = terrain.sample_height(x, zl) + 0.030;
-        let yc = terrain.sample_height(x, cz) + 0.035;
-        let yr = terrain.sample_height(x, zr) + 0.030;
-        // 主色：暗褐灰（约 70% 长度）。
-        let edge = lerp3([0.10, 0.10, 0.09], [0.18, 0.16, 0.13], rng.next_f32());
-        // 仅约 28% 站点在中线叠窄条天光反光。
-        let mid = if rng.next_f32() < 0.28 {
-            [0.42, 0.47, 0.50]
-        } else {
-            edge
-        };
-        ditch_rows.push(DitchRow { x, zl, zc: cz, zr, yl, yc, yr, edge, mid });
-    }
-    for s in 0..ditch_stations - 1 {
-        let a = &ditch_rows[s as usize];
-        let b = &ditch_rows[s as usize + 1];
-        // 左半：L 列 ↔ C 列
-        out.push(Vertex::new([a.x, a.yl, a.zl], UP, a.edge));
-        out.push(Vertex::new([b.x, b.yl, b.zl], UP, b.edge));
-        out.push(Vertex::new([a.x, a.yc, a.zc], UP, a.mid));
-        out.push(Vertex::new([a.x, a.yc, a.zc], UP, a.mid));
-        out.push(Vertex::new([b.x, b.yl, b.zl], UP, b.edge));
-        out.push(Vertex::new([b.x, b.yc, b.zc], UP, b.mid));
-        // 右半：C 列 ↔ R 列
-        out.push(Vertex::new([a.x, a.yc, a.zc], UP, a.mid));
-        out.push(Vertex::new([b.x, b.yc, b.zc], UP, b.mid));
-        out.push(Vertex::new([a.x, a.yr, a.zr], UP, a.edge));
-        out.push(Vertex::new([a.x, a.yr, a.zr], UP, a.edge));
-        out.push(Vertex::new([b.x, b.yc, b.zc], UP, b.mid));
-        out.push(Vertex::new([b.x, b.yr, b.zr], UP, b.edge));
-    }
-
+    // 沟面由地形着色器绘制，芦苇与水面共用中心线。
     // ---- 2. 沟岸芦苇成簇：每处 3–5 片叶，集中在 |dz| < 1.6 两岸带 ----
-    let reed_clumps: u32 = 520;
+    let reed_clumps: u32 = 780;
     for i in 0..reed_clumps {
         let x = -30.0 + rng.next_f32() * 68.0;
         let side = if i % 2 == 0 { -1.0 } else { 1.0 };
         let cz = ditch_center_z(x);
-        let z = cz + side * (0.25 + rng.next_f32() * 1.35);
+        let z = cz + side * (0.78 + rng.next_f32() * 0.65);
         let ground = terrain.sample_height(x, z);
         let leaves = 3 + (rng.next_f32() * 3.0) as u32; // 3–5 片叶/簇
         for _ in 0..leaves {
@@ -345,60 +285,7 @@ pub fn build_ground_extra(terrain: &Terrain) -> Vec<Vertex> {
         }
     }
 
-    // ---- 3. 拖拉机双泥辙：湿泥底 + 边缘干浅色 ----
-    let rut_stations: u32 = 114;
-    for track in [-1.0f32, 1.0] {
-        // 行：(x, zl, cz, zr, yl, yc, yr, wet, dry)
-        let mut rows: Vec<(f32, f32, f32, f32, f32, f32, f32, [f32; 3], [f32; 3])> =
-            Vec::with_capacity(rut_stations as usize);
-        for s in 0..rut_stations {
-            let t = s as f32 / (rut_stations - 1) as f32;
-            let x = -30.0 + 68.0 * t;
-            let cz = rut_center_z(x) + track * 0.78; // 两辙间距约 1.2–1.5 m
-            let hw = 0.225 + 0.075 * rng.next_f32(); // 辙宽 0.45–0.60 m
-            let zl = cz - hw;
-            let zr = cz + hw;
-            let yl = terrain.sample_height(x, zl) + 0.020;
-            let yc = terrain.sample_height(x, cz) + 0.020;
-            let yr = terrain.sample_height(x, zr) + 0.020;
-            let wet = lerp3([0.13, 0.10, 0.08], [0.22, 0.17, 0.12], rng.next_f32());
-            let dry = [0.34, 0.28, 0.19];
-            rows.push((x, zl, cz, zr, yl, yc, yr, wet, dry));
-        }
-        for s in 0..rut_stations - 1 {
-            let a = rows[s as usize];
-            let b = rows[s as usize + 1];
-            // 外缘干浅色，辙内湿泥深色；三列 L / C / R 连线成条带。
-            // 左半：L ↔ C
-            out.push(Vertex::new([a.0, a.4, a.1], UP, a.8));
-            out.push(Vertex::new([b.0, b.4, b.1], UP, b.8));
-            out.push(Vertex::new([a.0, a.5, a.2], UP, a.7));
-            out.push(Vertex::new([a.0, a.5, a.2], UP, a.7));
-            out.push(Vertex::new([b.0, b.4, b.1], UP, b.8));
-            out.push(Vertex::new([b.0, b.5, b.2], UP, b.7));
-            // 右半：C ↔ R
-            out.push(Vertex::new([a.0, a.5, a.2], UP, a.7));
-            out.push(Vertex::new([b.0, b.5, b.2], UP, b.7));
-            out.push(Vertex::new([a.0, a.6, a.3], UP, a.8));
-            out.push(Vertex::new([a.0, a.6, a.3], UP, a.8));
-            out.push(Vertex::new([b.0, b.5, b.2], UP, b.7));
-            out.push(Vertex::new([b.0, b.6, b.3], UP, b.8));
-        }
-    }
-
-    // ---- 4. 辙内随机水洼：扁椭圆亮色反光（贴地 +0.025 m） ----
-    let puddle_count: u32 = 100;
-    for _ in 0..puddle_count {
-        let x = -28.0 + rng.next_f32() * 64.0;
-        let track = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
-        let z = rut_center_z(x) + track * 0.78 + (rng.next_f32() - 0.5) * 0.20;
-        let y = terrain.sample_height(x, z) + 0.025;
-        let rx = 0.18 + 0.30 * rng.next_f32();
-        let rz = 0.07 + 0.10 * rng.next_f32();
-        let col = lerp3([0.55, 0.60, 0.64], [0.66, 0.70, 0.73], rng.next_f32());
-        push_ellipse_patch(&mut out, x, z, y, rx, rz, col, 6);
-    }
-
+    // 泥辙与积水由地形材质按同一中心线生成。
     // ---- 5. 泥辙两侧干土块 / 倒伏稻草（细条状浅黄三角片，高 2–4 cm） ----
     let litter_count: u32 = 240;
     for _ in 0..litter_count {

@@ -284,8 +284,8 @@ pub fn build_models_m11_m20(terrain: &Terrain) -> Vec<Vertex> {
     let mut out = Vec::new();
     // M17 foreground ditch (banks + water), M18 mid-ground rut road,
     // M20 right-side duckboard, M15 cotton-grass tufts, M14 bog tile.
-    build_ditch(&mut out, terrain);
-    build_rut_road(&mut out, terrain);
+    // 排水沟与泥辙已由 ground 统一生成，避免重复铺面。
+
     build_duckboard(&mut out, terrain);
     build_cotton_tufts(&mut out, terrain);
     build_bog_tile(&mut out, terrain);

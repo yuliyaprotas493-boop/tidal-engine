@@ -19,31 +19,108 @@ struct CameraUniform {
     camera_position: vec4<f32>, // xyz: 相机世界位置（米）; w: 保留 0.0
 };
 struct SceneUniform {
-    time_params: vec4<f32>,     // x: 时间（秒）; y: 水面世界高程 y（=79.30）; z: 水流速度（视觉，m/s）; w: 风力强度（视觉 0..1）
-    flow_dir: vec4<f32>,        // xy: 世界 XZ 水流单位方向（视觉）; zw: 世界 XZ 风向单位向量（视觉）
-    extra: vec4<f32>,           // 保留（0）
-    reserved: vec4<f32>,        // 保留（0）
+    time_params: vec4<f32>,
+    flow_dir: vec4<f32>,
+    sun_color_intensity: vec4<f32>,
+    ambient_occlusion: vec4<f32>,
+    fog_color_density: vec4<f32>,
+    fog_params: vec4<f32>,
+    light_view_proj: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
 
+@group(1) @binding(0) var shadow_map: texture_depth_2d;
+@group(1) @binding(1) var shadow_sampler: sampler_comparison;
+// 2048 sun shadow map, PCF 3x3. Returns 1 = lit, 0 = shadowed.
+fn shadow_factor(wp: vec3<f32>) -> f32 {
+    if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
+    let clip = scene.light_view_proj * vec4<f32>(wp, 1.0);
+    if (clip.w <= 0.0) { return 1.0; }
+    let ndc = clip.xyz / clip.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0) {
+        return 1.0;
+    }
+    let texel = 1.0 / 2048.0;
+    let bias = 0.0012;
+    var sum = 0.0;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            sum += textureSampleCompareLevel(shadow_map, shadow_sampler,
+                uv + vec2<f32>(f32(dx) * texel, f32(dy) * texel), ndc.z - bias);
+        }
+    }
+    return sum / 9.0;
+}
+// Ground-contact occlusion from aux = height above ground (metres):
+// 0..0.5 m darkens 45% -> 0. Disabled together with shadows (G key).
+fn contact_ao(aux: f32) -> f32 {
+    if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
+    return mix(0.55, 1.0, smoothstep(0.0, 0.5, aux));
+}
+
+// ---- Linear pipeline helpers (item 1: sun/ambient/fog from SceneUniform) ----
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let v = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    let lo = v / 12.92;
+    let hi = pow((v + 0.055) / 1.055, vec3<f32>(2.4));
+    return mix(lo, hi, step(vec3<f32>(0.04045), v));
+}
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    let lo = v * 12.92;
+    let hi = 1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3<f32>(0.0031308), v));
+}
+fn aces(x: vec3<f32>) -> vec3<f32> {
+    let v = max(x, vec3<f32>(0.0));
+    return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+// Exposure -> ACES -> sRGB encode (shader-side only for non-sRGB surfaces).
+fn output_color(linear: vec3<f32>) -> vec4<f32> {
+    var c = aces(linear * max(camera.sun_exposure.w, 0.0));
+    if (scene.fog_params.w > 0.5) { c = linear_to_srgb(c); }
+    return vec4<f32>(c, 1.0);
+}
+fn output_color_alpha(linear: vec3<f32>, a: f32) -> vec4<f32> {
+    var c = aces(linear * max(camera.sun_exposure.w, 0.0));
+    if (scene.fog_params.w > 0.5) { c = linear_to_srgb(c); }
+    return vec4<f32>(c, a);
+}
+fn hemisphere_ambient(n: vec3<f32>) -> vec3<f32> {
+    let sky = scene.ambient_occlusion.rgb;
+    let ground = sky * vec3<f32>(0.55, 0.50, 0.42);
+    return mix(ground, sky, 0.5 + 0.5 * n.y);
+}
+fn sun_direct(ndotl: f32) -> vec3<f32> {
+    return scene.sun_color_intensity.rgb * ndotl * scene.sun_color_intensity.w;
+}
+fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
+    let dist = length(wp - camera.camera_position.xyz);
+    let h = max(wp.y - scene.fog_params.z, 0.0);
+    let weight = exp(-scene.fog_params.y * h);
+    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * scene.fog_color_density.w * weight), 0.0, 1.0);
+    return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
+}
+
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
+    @location(3) aux: f32,
 };
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) color: vec3<f32>,
     @location(2) world_position: vec3<f32>,
+    @location(3) aux: f32,
 };
 
 // ---- 统一常量（视觉参数，非实测）----
 // FOG_COLOR 为契约 §3 红线值，不得改动；SUN_COLOR 与契约 §3 一致。
-const FOG_COLOR: vec3<f32> = vec3<f32>(0.58, 0.66, 0.72);
-const SUN_COLOR: vec3<f32> = vec3<f32>(1.00, 0.94, 0.84);
 
 // ---- 天空 / 云层配色（视觉参数，非实测；阴天层积云观感调参）----
 // 蓝天底色：地平线浅灰蓝 → 天顶蓝灰。
@@ -100,6 +177,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     output.normal = input.normal;
     output.color = input.color;
     output.world_position = input.position;
+    output.aux = input.aux;
     return output;
 }
 
@@ -131,7 +209,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let warped = p + vec2<f32>(warp - 0.5) * CLOUD_WARP;
 
     // 云量场：cover 高 = 厚云体，低 = 透光云隙。整体覆盖约 55–62%。
-    let cover = fbm4(warped);
+    let cover = fbm4(warped) + 0.1 * (value_noise(warped * 18.0) - 0.5);
     let cover_n = clamp(cover / 0.9375, 0.0, 1.0);
 
     // 云量分区：左上 / 右上（方位角两侧）留出蓝隙。
@@ -142,7 +220,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var dens = smoothstep(0.42, 0.60, cover_n);
     dens = dens * (1.0 - 0.85 * side_open);
 
-    var col = sky_grad;
+    var col = srgb_to_linear(sky_grad);
     if (dens > 0.0) {
         // 太阳在云层平面上的投影方向（用于受光面 / 背光面伪高度采样）。
         let sun_xz = vec2<f32>(sun_dir.x, sun_dir.z);
@@ -165,24 +243,26 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         cloud_col = mix(cloud_col, CLOUD_LIT_TOP, top_lit);
 
         // 合成：云体覆盖蓝天。
-        col = mix(sky_grad, cloud_col, dens);
+        col = mix(col, srgb_to_linear(cloud_col), dens);
     }
 
     // 地平线层带：仰角越低，云层在透视上压扁并汇入雾色，与地形 / 道具雾无缝；
     // 中上天区保留更多云体 / 蓝天本色，避免被雾色洗成均匀灰白。
     let haze = pow(1.0 - elev, 3.5);
-    col = mix(col, FOG_COLOR, haze * 0.55);
+    col = mix(col, scene.fog_color_density.rgb, haze * 0.55);
 
     // 低于地平线的视线（几何上一般被地形遮挡）兜底用雾色。
     if (view_dir.y < 0.0) {
-        col = FOG_COLOR;
+        col = scene.fog_color_density.rgb;
     }
 
     // 太阳光晕：阴天柔光、无日盘；紧核 + 宽晕，总强度 ≤ 0.09，宁弱勿强。
     let s = max(dot(view_dir, sun_dir), 0.0);
     let glow = pow(s, 24.0) * 0.05 + pow(s, 6.0) * 0.04;
-    col = col + SUN_COLOR * glow;
+    col = col + scene.sun_color_intensity.rgb * glow * scene.sun_color_intensity.w * 0.35;
 
-    let color = clamp(col * exposure, vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(color, 1.0);
+    // Warm the sky toward the sun colour and keep it below terrain exposure.
+    let warm = pow(max(dot(view_dir, sun_dir), 0.0), 3.0) * 0.30;
+    col = mix(col, scene.sun_color_intensity.rgb * 0.42, warm) * 0.82;
+    return output_color(col);
 }

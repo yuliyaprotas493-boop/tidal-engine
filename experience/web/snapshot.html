@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Tidal snapshot acceptance</title>
+<canvas id="scene" width="1280" height="720"></canvas>
+<div id="engineState">INITIALIZING</div>
+<script type="module">
+const m = await import('./pkg/tidal_engine.js');
+await m.default();
+await m.start_snapshot(document.getElementById('scene'));
+window.__tidal = m;
+m.set_sun_phase(0.76);
+document.getElementById('engineState').textContent = 'RENDERING';
+</script>

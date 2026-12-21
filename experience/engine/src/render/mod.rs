@@ -7,9 +7,12 @@
 //! render pass with a single clear: sky, real-DEM terrain, lake water, grass and
 //! the generic lit prop/replay pipeline.
 //!
-//! Colors are display-referred approximations tuned by eye against real data
-//! (visual parameters, not measured values). No sRGB transfer or tone mapping is
-//! applied here; each shader applies lighting -> fog -> exposure -> clamp.
+//! Linear pipeline: procedural vertex colours are authored in sRGB and
+//! converted to linear when meshes are built; GLB colours stay linear.
+//! Shaders light and fog in linear space, then apply exposure + ACES tone
+//! mapping once, plus sRGB encoding when the surface format is not sRGB
+//! (hardware encodes otherwise). Sun colour/intensity, ambient and fog all
+//! arrive via SceneUniform from light::EnvironmentLighting.
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
@@ -34,6 +37,8 @@ const WATER_WGSL: &str = include_str!("../shaders/water.wgsl");
 const GRASS_WGSL: &str = include_str!("../shaders/grass.wgsl");
 const ATMOSPHERE_WGSL: &str = include_str!("../shaders/atmosphere.wgsl");
 const NIGHT_LANES_WGSL: &str = include_str!("../shaders/night_lanes.wgsl");
+const SHADOW_WGSL: &str = include_str!("../shaders/shadow.wgsl");
+const SHADOW_MAP_SIZE: u32 = 2048;
 
 /// `CameraUniform` is 96 bytes: view_proj (64) + sun_exposure (16) + camera_position (16).
 /// Field order and layout must match the WGSL declaration in every shader file.
@@ -47,24 +52,32 @@ pub struct CameraUniform {
     pub camera_position: [f32; 4],
 }
 
-/// `SceneUniform` is 64 bytes: time/water/wind parameters used by water and grass.
+/// `SceneUniform` is 160 bytes: scene time/flow, sun, ambient, fog and the
+/// shadow light matrix (identity until the shadow pass lands).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct SceneUniform {
-    /// x: time seconds; y: water surface world y (m); z: flow speed (visual); w: wind strength (visual 0..1).
+    /// x: time seconds; y: water surface world y (m); z: flow speed; w: wind strength.
     pub time_params: [f32; 4],
-    /// xy: unit water flow direction in world XZ (visual); zw: unit wind direction in world XZ (visual).
+    /// xy: unit water flow direction in world XZ; zw: unit wind direction in world XZ.
     pub flow_dir: [f32; 4],
-    /// Reserved (0).
-    pub extra: [f32; 4],
-    /// Reserved (0).
-    pub reserved: [f32; 4],
+    /// rgb: linear sun colour; w: sun intensity.
+    pub sun_color_intensity: [f32; 4],
+    /// rgb: linear ambient (sky) fill; w: occlusion enabled (1 = shadows/AO on).
+    pub ambient_occlusion: [f32; 4],
+    /// rgb: linear fog colour; w: fog density per metre.
+    pub fog_color_density: [f32; 4],
+    /// x: fog start m; y: fog height falloff /m; z: fog base m; w: 1 if the
+    /// shader must sRGB-encode (non-sRGB surface), else 0 (hardware encodes).
+    pub fog_params: [f32; 4],
+    /// World -> shadow clip matrix (identity until the shadow pass lands).
+    pub light_view_proj: [[f32; 4]; 4],
 }
 
 pub const CAMERA_UNIFORM_BYTES: usize = core::mem::size_of::<CameraUniform>();
 pub const SCENE_UNIFORM_BYTES: usize = core::mem::size_of::<SceneUniform>();
 const _: () = assert!(CAMERA_UNIFORM_BYTES == 96, "CameraUniform must be 96 bytes");
-const _: () = assert!(SCENE_UNIFORM_BYTES == 64, "SceneUniform must be 64 bytes");
+const _: () = assert!(SCENE_UNIFORM_BYTES == 160, "SceneUniform must be 160 bytes");
 
 /// What the frame loop should do after acquiring a surface texture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,19 +179,35 @@ impl RenderState {
 }
 
 /// One interleaved, lit triangle-list vertex in world-space metres.
-/// Layout is unchanged from M1.5: position / normal / color (36 bytes).
+/// Layout: position / normal / linear color / aux (40 bytes). `aux` carries
+/// per-vertex data for later passes (grass tip factor, ground-contact height).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub color: [f32; 3],
+    pub aux: f32,
+}
+
+pub fn srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
+    core::array::from_fn(|i| {
+        let v = c[i].clamp(0.0, 1.0);
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    })
 }
 
 impl Vertex {
-    pub const fn new(position: [f32; 3], normal: [f32; 3], color: [f32; 3]) -> Self {
-        Self { position, normal, color }
+    /// Procedural palette colours are authored in sRGB; convert to linear.
+    pub fn new(position: [f32; 3], normal: [f32; 3], color_srgb: [f32; 3]) -> Self {
+        Self { position, normal, color: srgb_to_linear(color_srgb), aux: 0.0 }
     }
+    /// GLB baseColorFactor / COLOR_0 are already linear; keep as-is. Also for
+    /// non-colour payloads packed in color (water depth01).
+    pub fn new_linear(position: [f32; 3], normal: [f32; 3], color_linear: [f32; 3]) -> Self {
+        Self { position, normal, color: color_linear, aux: 0.0 }
+    }
+    pub fn with_aux(mut self, aux: f32) -> Self { self.aux = aux; self }
 }
 
 /// GPU-resident triangle list. Only the dedicated replay actor is writable.
@@ -238,6 +267,15 @@ pub struct FrameParams {
     pub flow_dir: [f32; 2],
     /// Unit wind direction in world XZ (visual).
     pub wind_dir: [f32; 2],
+    pub sun_color: [f32; 3],
+    pub sun_intensity: f32,
+    pub ambient: [f32; 3],
+    pub fog_color: [f32; 3],
+    pub fog_density: f32,
+    pub fog_start_m: f32,
+    pub fog_falloff: f32,
+    pub occlusion_enabled: bool,
+    pub light_view_proj: glam::Mat4,
     pub clear_color: Color,
 }
 
@@ -270,10 +308,15 @@ pub struct SceneRenderer {
     // m24 lanes 7-12 (Doubao): unlit emissive dome + alpha-blended mist.
     emissive_pipeline: RenderPipeline,
     mist_pipeline: RenderPipeline,
+    shadow_pipeline: RenderPipeline,
+    _shadow_texture: Texture,
+    shadow_view: TextureView,
     camera_buffer: Buffer,
     scene_buffer: Buffer,
     camera_bind_group: BindGroup,
+    shadow_bind_group: BindGroup,
     _camera_layout: BindGroupLayout,
+    shader_srgb_encode: bool,
 }
 
 impl SceneRenderer {
@@ -315,6 +358,25 @@ impl SceneRenderer {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let shadow_texture = device.create_texture(&TextureDescriptor {
+            label: Some("tidal-sun-shadow-map"),
+            size: wgpu::Extent3d { width: SHADOW_MAP_SIZE, height: SHADOW_MAP_SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+            texture_binding_view_dimension: None,
+            view_formats: &[],
+        });
+        let shadow_view = shadow_texture.create_view(&TextureViewDescriptor::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("tidal-sun-shadow-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(CompareFunction::LessEqual),
+            ..Default::default()
+        });
         let camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tidal-camera-bind-group"),
             layout: &camera_layout,
@@ -323,9 +385,38 @@ impl SceneRenderer {
                 wgpu::BindGroupEntry { binding: 1, resource: scene_buffer.as_entire_binding() },
             ],
         });
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tidal-shadow-layout"),
+            entries: &[
+                BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: ShaderStages::FRAGMENT,
+                    ty: BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tidal-shadow-bind-group"),
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&shadow_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&shadow_sampler) },
+            ],
+        });
         let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
             label: Some("tidal-scene-pipeline-layout"),
-            bind_group_layouts: &[Some(&camera_layout)],
+            bind_group_layouts: &[Some(&camera_layout), Some(&shadow_layout)],
             immediate_size: 0,
         });
         let sky_pipeline = create_pipeline(
@@ -365,6 +456,12 @@ impl SceneRenderer {
             DepthMode { write: false, compare: CompareFunction::Less, bias: DepthBiasState::default() },
             "fs_mist",
         );
+        let shadow_only_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
+            label: Some("tidal-shadow-pipeline-layout"),
+            bind_group_layouts: &[Some(&camera_layout)],
+            immediate_size: 0,
+        });
+        let shadow_pipeline = create_shadow_pipeline(device, &shadow_only_layout);
         Self {
             sky_pipeline,
             terrain_pipeline,
@@ -373,10 +470,18 @@ impl SceneRenderer {
             atmosphere_pipeline,
             emissive_pipeline,
             mist_pipeline,
+            shadow_pipeline,
+            _shadow_texture: shadow_texture,
+            shadow_view,
             camera_buffer,
             scene_buffer,
             camera_bind_group,
+            shadow_bind_group,
             _camera_layout: camera_layout,
+            shader_srgb_encode: !matches!(
+                color_format,
+                TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba8UnormSrgb
+            ),
         }
     }
 
@@ -418,11 +523,60 @@ impl SceneRenderer {
                 params.wind_dir[0],
                 params.wind_dir[1],
             ],
-            extra: [0.0; 4],
-            reserved: [0.0; 4],
+            sun_color_intensity: [params.sun_color[0], params.sun_color[1], params.sun_color[2], params.sun_intensity],
+            ambient_occlusion: [params.ambient[0], params.ambient[1], params.ambient[2], if params.occlusion_enabled { 1.0 } else { 0.0 }],
+            fog_color_density: [params.fog_color[0], params.fog_color[1], params.fog_color[2], params.fog_density],
+            fog_params: [params.fog_start_m, params.fog_falloff, 79.30, if self.shader_srgb_encode { 1.0 } else { 0.0 }],
+            light_view_proj: params.light_view_proj.to_cols_array_2d(),
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
         queue.write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&scene));
+
+        if params.occlusion_enabled {
+            let mut shadow_pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("tidal-sun-shadow-pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &self.shadow_view,
+                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            shadow_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            shadow_pass.set_pipeline(&self.shadow_pipeline);
+            // Grass receives shadows but does not cast: 400k+ blade triangles
+            // in the depth pass buy only noise at 2048 texels over 300 m.
+            for mesh in meshes.props {
+                shadow_pass.set_vertex_buffer(0, mesh.buffer.slice(..));
+                shadow_pass.draw(0..mesh.vertex_count, 0..1);
+            }
+        }
+
+        if params.occlusion_enabled {
+            let mut shadow_pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("tidal-sun-shadow-pass"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &self.shadow_view,
+                    depth_ops: Some(Operations { load: LoadOp::Clear(1.0), store: StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            shadow_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            shadow_pass.set_pipeline(&self.shadow_pipeline);
+            // Grass receives shadows but does not cast: 400k+ blade triangles
+            // in the depth pass buy only noise at 2048 texels over 300 m.
+            for mesh in meshes.props {
+                shadow_pass.set_vertex_buffer(0, mesh.buffer.slice(..));
+                shadow_pass.draw(0..mesh.vertex_count, 0..1);
+            }
+        }
 
         let color_attachments = [Some(RenderPassColorAttachment {
             view: color_view,
@@ -443,6 +597,7 @@ impl SceneRenderer {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        pass.set_bind_group(1, &self.shadow_bind_group, &[]);
 
         pass.set_pipeline(&self.sky_pipeline);
         pass.set_vertex_buffer(0, meshes.sky.buffer.slice(..));
@@ -498,8 +653,8 @@ fn create_blend_pipeline(
         label: Some(shader_label),
         source: ShaderSource::Wgsl(source.into()),
     });
-    const ATTRIBUTES: [VertexAttribute; 3] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
+    const ATTRIBUTES: [VertexAttribute; 4] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -558,8 +713,8 @@ fn create_pipeline(
         label: Some(shader_label),
         source: ShaderSource::Wgsl(source.into()),
     });
-    const ATTRIBUTES: [VertexAttribute; 3] =
-        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
+    const ATTRIBUTES: [VertexAttribute; 4] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
     device.create_render_pipeline(&RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -594,7 +749,9 @@ fn create_pipeline(
             module: &shader,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(ColorTargetState { format: color_format, blend: None, write_mask: ColorWrites::ALL })],
+            targets: &[Some(ColorTargetState { format: color_format,
+                blend: (shader_label == "atmosphere.wgsl").then_some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: ColorWrites::ALL })],
         }),
         multiview_mask: None,
         cache: None,
@@ -615,4 +772,46 @@ fn create_depth(device: &Device, width: u32, height: u32) -> (Texture, TextureVi
     });
     let view = texture.create_view(&TextureViewDescriptor::default());
     (texture, view)
+}
+fn create_shadow_pipeline(device: &Device, layout: &wgpu::PipelineLayout) -> RenderPipeline {
+    let shader = device.create_shader_module(ShaderModuleDescriptor {
+        label: Some("shadow.wgsl"),
+        source: ShaderSource::Wgsl(SHADOW_WGSL.into()),
+    });
+    const ATTRIBUTES: [VertexAttribute; 4] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32];
+    device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("tidal-sun-shadow-pipeline"),
+        layout: Some(layout),
+        vertex: VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[Some(VertexBufferLayout {
+                array_stride: core::mem::size_of::<Vertex>() as u64,
+                step_mode: VertexStepMode::Vertex,
+                attributes: &ATTRIBUTES,
+            })],
+        },
+        primitive: PrimitiveState {
+            topology: PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: FrontFace::Ccw,
+            cull_mode: None,
+            unclipped_depth: false,
+            polygon_mode: PolygonMode::Fill,
+            conservative: false,
+        },
+        depth_stencil: Some(DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(CompareFunction::LessEqual),
+            stencil: Default::default(),
+            bias: DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
+        }),
+        multisample: MultisampleState::default(),
+        fragment: None,
+        multiview_mask: None,
+        cache: None,
+    })
 }

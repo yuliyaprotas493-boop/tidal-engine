@@ -87,6 +87,7 @@ pub struct Terrain {
     seed: u32,
     bounds: TileBounds,
     rtin: Option<MartiniRtin>,
+    surface: Vec<Vec<[[f32;3];3]>>,
 }
 
 impl Terrain {
@@ -96,6 +97,7 @@ impl Terrain {
             seed,
             bounds: TileBounds::FINLAND_SAMPLE,
             rtin: None,
+            surface: Vec::new(),
         }
     }
 
@@ -124,6 +126,7 @@ impl Terrain {
             seed: 0,
             bounds,
             rtin: Some(MartiniRtin::new(grid)),
+            surface: Vec::new(),
         })
     }
 
@@ -195,6 +198,46 @@ impl Terrain {
     /// Sample metres above the local prototype datum. Outside coordinates are
     /// clamped to the tile edge, ensuring callers never read beyond the tile.
     pub fn sample_height(&self, x: f32, z: f32) -> f32 {
+        self.mesh_y(x,z).unwrap_or_else(|| self.source_height(x,z))
+    }
+
+    // 64×64 空间索引。只在场景显式绑定后启用，地形源数据保持原样。
+    fn cell(&self, x: f32, z: f32) -> (usize,usize) {
+        let bin = |v: f32, lo: f32, hi: f32| (((v-lo)*64.0/(hi-lo)) as usize).min(63);
+        (bin(x,self.bounds.min_x,self.bounds.max_x),bin(z,self.bounds.min_z,self.bounds.max_z))
+    }
+
+    pub fn bind_surface(&mut self, tris: impl Iterator<Item=[[f32;3];3]>) {
+        self.surface = vec![Vec::new();4096];
+        for tri in tris {
+            let cells = tri.map(|v| self.cell(v[0],v[2]));
+            let xs = cells.map(|c| c.0);
+            let zs = cells.map(|c| c.1);
+            for j in *zs.iter().min().unwrap()..=*zs.iter().max().unwrap() {
+                for i in *xs.iter().min().unwrap()..=*xs.iter().max().unwrap() {
+                    self.surface[j*64+i].push(tri);
+                }
+            }
+        }
+    }
+
+    pub fn mesh_y(&self, x:f32,z:f32) -> Option<f32> {
+        let (i,j) = self.cell(x,z);
+        for &[a,b,c] in self.surface.get(j*64+i)? {
+            let ux=b[0]-a[0]; let uz=b[2]-a[2];
+            let vx=c[0]-a[0]; let vz=c[2]-a[2];
+            let det=ux*vz-uz*vx;
+            if det.abs()<1e-7 {continue;}
+            let s=((x-a[0])*vz-(z-a[2])*vx)/det;
+            let t=((z-a[2])*ux-(x-a[0])*uz)/det;
+            if s>=-1e-6 && t>=-1e-6 && s+t<=1.000001 {
+                return Some(a[1]+s*(b[1]-a[1])+t*(c[1]-a[1]));
+            }
+        }
+        None
+    }
+
+    pub fn source_height(&self, x: f32, z: f32) -> f32 {
         let x = x.clamp(self.bounds.min_x, self.bounds.max_x);
         let z = z.clamp(self.bounds.min_z, self.bounds.max_z);
         if let Some(rtin) = &self.rtin {
@@ -268,6 +311,23 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mesh_height_interpolates_and_preserves_source() {
+        let mut terrain = Terrain::finland_sample(23);
+        let before = terrain.source_height(1.0, 2.0);
+        terrain.bind_surface([
+            [[0., 0., 0.]; 3],
+            [[0., 3., 0.], [8., 11., 0.], [0., 19., 8.]],
+            [[8., 27., 8.], [8., 11., 0.], [0., 19., 8.]],
+        ].into_iter());
+        for (x,z) in [(1.,2.),(4.,4.),(7.,6.),(0.,0.),(8.,8.)] {
+            assert_eq!(terrain.mesh_y(x,z), Some(3. + x + 2.*z));
+        }
+        assert_eq!(terrain.source_height(1.,2.), before);
+        assert_eq!(terrain.mesh_y(-1.,0.), None);
+        assert_eq!(terrain.sample_height(-1.,0.), terrain.source_height(-1.,0.));
+    }
 
     #[test]
     fn bounds_are_100_metres_and_samples_clamp() {

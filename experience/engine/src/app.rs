@@ -76,6 +76,8 @@ struct Engine {
     lane_mist_mesh: Option<SceneMesh>,
     night: f32,
     mist_on: bool,
+    present_enabled: bool,
+    occlusion_enabled: bool,
     lanes_report: String,
     // m25: M01-M10 GLB rough models with per-placement LOD0/LOD1 selection.
     model_lods: Vec<ModelLodGpu>,
@@ -100,6 +102,7 @@ struct Engine {
     position: Vec3,
     yaw: f32,
     pitch: f32,
+    scope: bool,
     forward: f32,
     strafe: f32,
     turn: f32,
@@ -133,7 +136,8 @@ struct ReplayBird {
 }
 
 impl ReplayBird {
-    fn new(device: &wgpu::Device, (local,rig): (Vec<Vertex>,Option<crate::glb::BirdRig>)) -> Result<Self, &'static str> {
+    fn new(device: &wgpu::Device, (mut local,rig): (Vec<Vertex>,Option<crate::glb::BirdRig>)) -> Result<Self, &'static str> {
+        for v in local.iter_mut() { v.aux = 10.0; }
         let mesh = SceneMesh::new_dynamic(device, &local)?;
         let world = local.clone();
         Ok(Self { mesh, local, world, rig, last_transform: None, yaw: None, bank: 0.0,
@@ -191,6 +195,19 @@ struct LoadedReplay {
 
 #[wasm_bindgen]
 pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
+    start_inner(canvas, true).await
+}
+
+/// Acceptance start: same scene/camera, but never acquires or presents the
+/// surface. Headless SwiftShader destroys the device on first swapchain
+/// present (shared-image backing failure); offscreen snapshot_rgba() is the
+/// evidence path there. Normal pages use start().
+#[wasm_bindgen]
+pub async fn start_snapshot(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
+    start_inner(canvas, false).await
+}
+
+async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result<(), JsValue> {
     console_error_panic_hook::set_once();
     let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
     instance_desc.backends = wgpu::Backends::BROWSER_WEBGPU;
@@ -209,7 +226,11 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         .map_err(|e| JsValue::from_str(&format!("request adapter: {e}")))?;
     let info = adapter.get_info();
     let capabilities = surface.get_capabilities(&adapter);
-    let format = capabilities.formats.first().copied()
+    // Prefer an sRGB surface so the hardware performs the final sRGB encode
+    // after ACES tone mapping in the shaders (linear pipeline, item 1).
+    let format = capabilities.formats.iter().copied()
+        .find(|f| matches!(f, wgpu::TextureFormat::Bgra8UnormSrgb | wgpu::TextureFormat::Rgba8UnormSrgb))
+        .or_else(|| capabilities.formats.first().copied())
         .ok_or_else(|| JsValue::from_str("surface has no compatible color format"))?;
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
@@ -222,6 +243,12 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         })
         .await
         .map_err(|e| JsValue::from_str(&format!("request device: {e}")))?;
+    device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| {
+        web_sys::console::error_1(&JsValue::from_str(&format!("wgpu uncaptured: {e}")));
+    }));
+    device.set_device_lost_callback(|reason, msg| {
+        web_sys::console::error_1(&JsValue::from_str(&format!("wgpu device lost: {reason:?} {msg}")));
+    });
     canvas.set_width(1280);
     canvas.set_height(720);
     let width = canvas.width().max(1);
@@ -245,7 +272,7 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
     let renderer = SceneRenderer::new(&device, format);
 
     // ---- Real DEM terrain (raw f32 heights, never modified) ------------------
-    let terrain = load_real_terrain();
+    let mut terrain = load_real_terrain();
     let (terrain_vertices, terrain_triangles) = build_terrain_mesh(&terrain);
     let terrain_mesh = SceneMesh::new(&device, &terrain_vertices)
         .map_err(|e| JsValue::from_str(&format!("terrain ({} verts): {e}", terrain_vertices.len())))?;
@@ -261,6 +288,8 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         Some(SceneMesh::new(&device, &water_vertices).map_err(|e| JsValue::from_str(&format!("water ({} verts): {e}", water_vertices.len())))?)
     };
 
+    terrain.bind_surface(terrain_vertices.chunks_exact(3)
+        .map(|t| [t[0].position,t[1].position,t[2].position]));
     let (grass_vertices, grass_triangles) = crate::scene::ground::build_grass(&terrain);
     let grass_mesh = if grass_vertices.is_empty() {
         None
@@ -274,7 +303,9 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
     let model_flags = model_bundle.flags;
     let model_load_report = model_bundle.load_report;
     let mut model_lods: Vec<ModelLodGpu> = Vec::new();
-    for p in model_bundle.placements {
+    for mut p in model_bundle.placements {
+        apply_ground_aux(&mut p.lod0, &terrain);
+        apply_ground_aux(&mut p.lod1, &terrain);
         if let Ok(m) = ModelLodGpu::upload(&device, p) {
             model_lods.push(m);
         }
@@ -282,7 +313,8 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
 
     let mut prop_triangles = 0usize;
     let mut prop_meshes = Vec::new();
-    for (gi, group) in build_props(&terrain, &model_flags).into_iter().enumerate() {
+    for (gi, mut group) in build_props(&terrain, &model_flags).into_iter().enumerate() {
+        apply_ground_aux(&mut group, &terrain);
         if group.is_empty() { continue; } // e.g. an optional round-2 group that produced nothing
         prop_triangles += group.len() / 3;
         prop_meshes.push(SceneMesh::new(&device, &group)
@@ -290,7 +322,9 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
     }
 
     // ---- m24 lanes 7-12 (Doubao): Blender rough-model GLBs fetched from ../assets/models ----
-    let lane_meshes = crate::lanes::load_lane_meshes(&terrain).await;
+    let mut lane_meshes = crate::lanes::load_lane_meshes(&terrain).await;
+    apply_ground_aux(&mut lane_meshes.day, &terrain);
+    apply_ground_aux(&mut lane_meshes.night_props, &terrain);
     let mut lane_night_meshes = Vec::new();
     if !lane_meshes.day.is_empty() {
         prop_triangles += lane_meshes.day.len() / 3;
@@ -333,6 +367,8 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         lane_mist_mesh,
         night: 0.0,
         mist_on: false,
+        present_enabled,
+        occlusion_enabled: true,
         lanes_report: lane_meshes.report,
         model_lods,
         model_load_report,
@@ -357,6 +393,7 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         position: Vec3::new(0.0, ground + EYE_HEIGHT_M, 3.0),
         yaw: 0.0,
         pitch: DEFAULT_PITCH_RAD,
+        scope: false,
         forward: 0.0,
         strafe: 0.0,
         turn: 0.0,
@@ -399,6 +436,14 @@ pub fn set_resolution(width: u32, height: u32) {
         canvas.set_width(width.clamp(320, 2560));
         canvas.set_height(height.clamp(240, 1440));
     }
+}
+
+// 望远镜只改变视角，保留相机位置和轨迹时钟。
+#[wasm_bindgen]
+pub fn set_scope(on: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.scope = on;
+    });
 }
 
 #[wasm_bindgen]
@@ -448,7 +493,7 @@ pub fn set_replay_track_json(payload: &str) -> Result<(), JsValue> {
     let load_bird = ENGINE.with(|slot| {
         let mut slot = slot.borrow_mut();
         let e = slot.as_mut().ok_or_else(|| JsValue::from_str("renderer is not ready"))?;
-        let anchor_y = e.terrain.sample_height(REPLAY_ANCHOR_XZ[0], REPLAY_ANCHOR_XZ[1]) + REPLAY_Y_OFFSET_M;
+        let anchor_y = e.terrain.source_height(REPLAY_ANCHOR_XZ[0], REPLAY_ANCHOR_XZ[1]) + REPLAY_Y_OFFSET_M;
         let layout = ReplayLayout::new(&track, REPLAY_SPAN_M, anchor_y, REPLAY_ANCHOR_XZ);
         let (vertices, triangles) = build_replay_scene(&track, &layout);
         let mesh = if vertices.is_empty() { None } else {
@@ -636,6 +681,12 @@ pub fn set_mist(on: bool) {
     ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() { e.mist_on = on; });
 }
 
+/// G key: toggle sun shadows + ground-contact occlusion together.
+#[wasm_bindgen]
+pub fn set_occlusion(on: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() { e.occlusion_enabled = on; });
+}
+
 /// m24 lanes 7-12 load report (JSON): placements, per-lane triangles, fetched models, errors.
 #[wasm_bindgen]
 pub fn lanes_report() -> String {
@@ -674,6 +725,89 @@ pub fn models_report() -> String {
             lod0_all, lod1_all, per.join(","), e.model_load_report
         )
     }).unwrap_or_else(|| "{}".into()))
+}
+
+
+/// Acceptance snapshot: render the current scene offscreen (same size/format
+/// as the surface) and return tightly packed RGBA8 bytes, row-major top-down.
+/// Headless WebGPU canvas capture returns blank, so evidence screenshots use
+/// this readback instead. Does not alter the presented frame.
+#[wasm_bindgen]
+pub async fn snapshot_rgba() -> Result<Vec<u8>, JsValue> {
+    let (buffer, _texture, scope, queue, width, height, padded_row, bgra, fmt_dbg) = ENGINE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let e = slot.as_mut().ok_or_else(|| JsValue::from_str("engine not started"))?;
+        let width = e.state.config().width.max(1);
+        let height = e.state.config().height.max(1);
+        let format = e.state.config().format;
+        let texture = e.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("tidal-snapshot"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            texture_binding_view_dimension: None,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let scope = e.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let time_s = e.last_render_time / 1000.0;
+        e.render_to(&view, time_s);
+        let padded_row = (width * 4).div_ceil(256) * 256;
+        let buffer = e.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("tidal-snapshot-readback"),
+            size: (padded_row * height) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = e.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tidal-snapshot-copy") });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: Some(height) } },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        e.queue.submit(Some(encoder.finish()));
+        let bgra = matches!(format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        Ok::<_, JsValue>((buffer, texture, scope, e.queue.clone(), width, height, padded_row, bgra, format!("{format:?}")))
+    })?;
+    if let Some(err) = scope.pop().await {
+        return Err(JsValue::from_str(&format!("snapshot validation: {err}")));
+    }
+    let done = js_sys::Promise::new(&mut |resolve, _reject| {
+        let resolve = resolve.clone();
+        queue.on_submitted_work_done(move || {
+            let _ = resolve.call0(&JsValue::NULL);
+        });
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(done).await;
+    let slice = buffer.slice(..);
+    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+        let resolve = resolve.clone();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let msg = match result { Ok(()) => "ok".to_string(), Err(e) => format!("{e:?}") };
+            let _ = resolve.call1(&JsValue::NULL, &JsValue::from_str(&msg));
+        });
+    });
+    let ok = wasm_bindgen_futures::JsFuture::from(promise).await?;
+    if ok.as_string().as_deref() != Some("ok") {
+        return Err(JsValue::from_str(&format!("snapshot map failed: {:?} fmt={fmt_dbg} {width}x{height} row={padded_row}", ok.as_string())));
+    }
+    let data = slice.get_mapped_range().map_err(|e| JsValue::from_str(&format!("snapshot range: {e:?}")))?;
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height {
+        let start = (row * padded_row) as usize;
+        let line = &data[start..start + (width * 4) as usize];
+        if bgra {
+            for px in line.chunks_exact(4) { out.extend_from_slice(&[px[2], px[1], px[0], px[3]]); }
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    drop(data);
+    buffer.unmap();
+    Ok(out)
 }
 
 #[wasm_bindgen]
@@ -780,6 +914,9 @@ impl Engine {
             }
         }
 
+        if !self.present_enabled {
+            return;
+        }
         let w = canvas_dimension("scene", true);
         let h = canvas_dimension("scene", false);
         let _ = self.state.resize(&self.device, &self.surface, w, h);
@@ -795,6 +932,15 @@ impl Engine {
     }
 
     fn draw_frame(&mut self, frame: wgpu::SurfaceTexture, reconfigure: bool, time_s: f64) {
+        let output = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.render_to(&output, time_s);
+        self.queue.present(frame);
+        if reconfigure { self.surface.configure(&self.device, self.state.config()); }
+    }
+
+    /// Render the current scene into any color view with the surface size/format.
+    /// Shared by the present path and the offscreen acceptance snapshot.
+    fn render_to(&mut self, output: &wgpu::TextureView, time_s: f64) {
         let width = self.state.config().width.max(1) as f32;
         let height = self.state.config().height.max(1) as f32;
         // Unified sun direction / exposure from the lighting module (visual art control).
@@ -805,9 +951,10 @@ impl Engine {
             Some(pose) if self.replay_follow => Mat4::look_at_rh(pose.position, pose.target, Vec3::Y),
             _ => Mat4::look_at_rh(self.position, target, Vec3::Y),
         };
-        let projection = Mat4::perspective_rh(68f32.to_radians(), width / height, 0.10, 20_000.0);
+        let zoom = if self.scope && !self.replay_follow { 3.0 } else { 1.0 };
+        let fov = 2.0 * (34f32.to_radians().tan() / zoom).atan();
+        let projection = Mat4::perspective_rh(fov, width / height, 0.10, 20_000.0);
         let view_proj = projection * view;
-        let output = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tidal-frame") });
         let params = FrameParams {
             view_proj,
@@ -820,6 +967,15 @@ impl Engine {
             wind_strength: self.wind_strength,
             flow_dir: FLOW_DIR,
             wind_dir: WIND_DIR,
+            sun_color: env.sun_color_linear,
+            sun_intensity: env.sun_intensity,
+            ambient: env.ambient_linear,
+            fog_color: env.fog_color_linear,
+            fog_density: env.fog_density_per_m,
+            fog_start_m: env.fog_start_m,
+            fog_falloff: env.fog_height_falloff_per_m,
+            occlusion_enabled: self.occlusion_enabled,
+            light_view_proj: light_view_proj(self.position, sun_dir),
             clear_color: SCENE_CLEAR,
         };
         // Field mode: real DEM terrain + lake + grass + field props.
@@ -857,15 +1013,41 @@ impl Engine {
             emissive: lane_emissive,
             mist: lane_mist,
         };
-        self.renderer.draw_scene(&self.queue, &mut encoder, &self.state, &output, &meshes, &params);
+        self.renderer.draw_scene(&self.queue, &mut encoder, &self.state, output, &meshes, &params);
         self.queue.submit(Some(encoder.finish()));
-        self.queue.present(frame);
         self.frame_count += 1;
         self.model_last_lod0 = model_lod0;
         self.model_last_lod1 = model_lod1;
         self.model_last_tris = model_tris;
-        if reconfigure { self.surface.configure(&self.device, self.state.config()); }
     }
+}
+
+/// Record height above ground (m) in vertex aux for ground-contact AO.
+/// Grass keeps its tip factor in aux instead (separate pipeline).
+fn apply_ground_aux(vertices: &mut [Vertex], terrain: &Terrain) {
+    for v in vertices.iter_mut() {
+        if v.aux < 0.0 { continue; } // foliage marker (translucency), keep
+        let ground = terrain.sample_height(v.position[0], v.position[2]);
+        v.aux = (v.position[1] - ground).max(0.0);
+    }
+}
+
+/// Sun shadow matrix: orthographic box (300 m across) centred on the camera,
+/// snapped to shadow texels so edges do not shimmer while walking.
+fn light_view_proj(camera: Vec3, sun_dir: Vec3) -> Mat4 {
+    let half = 150.0f32;
+    let eye = camera + sun_dir * 250.0;
+    let view = Mat4::look_at_rh(eye, camera, Vec3::Y);
+    let texel = (half * 2.0) / 2048.0;
+    let centre_light = view.transform_point3(camera);
+    let snapped = Vec3::new(
+        (centre_light.x / texel).round() * texel,
+        (centre_light.y / texel).round() * texel,
+        centre_light.z,
+    );
+    let offset = snapped - centre_light;
+    let proj = Mat4::orthographic_rh(-half, half, -half, half, 20.0, 520.0);
+    proj * Mat4::from_translation(Vec3::new(offset.x, offset.y, 0.0)) * view
 }
 
 fn canvas_dimension(id: &str, horizontal: bool) -> u32 {
@@ -993,12 +1175,12 @@ fn build_water_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
             let p10 = Vec3::new(x1, WATER_LEVEL_M, z0);
             let p01 = Vec3::new(x0, WATER_LEVEL_M, z1);
             let p11 = Vec3::new(x1, WATER_LEVEL_M, z1);
-            out.push(Vertex::new(p00.to_array(), n, col(h00)));
-            out.push(Vertex::new(p10.to_array(), n, col(h10)));
-            out.push(Vertex::new(p01.to_array(), n, col(h01)));
-            out.push(Vertex::new(p10.to_array(), n, col(h10)));
-            out.push(Vertex::new(p11.to_array(), n, col(h11)));
-            out.push(Vertex::new(p01.to_array(), n, col(h01)));
+            out.push(Vertex::new_linear(p00.to_array(), n, col(h00)));
+            out.push(Vertex::new_linear(p10.to_array(), n, col(h10)));
+            out.push(Vertex::new_linear(p01.to_array(), n, col(h01)));
+            out.push(Vertex::new_linear(p10.to_array(), n, col(h10)));
+            out.push(Vertex::new_linear(p11.to_array(), n, col(h11)));
+            out.push(Vertex::new_linear(p01.to_array(), n, col(h01)));
         }
     }
     let triangles = out.len() / 3;
@@ -1720,16 +1902,16 @@ fn build_real_world_extras(terrain: &Terrain, skip_tower: bool) -> Vec<Vertex> {
         cone_colored(&mut out, Vec3::new(tx, ty+7.0, tz), 2.4, 1.1, [0.30,0.28,0.26], [0.38,0.36,0.34], 4);
     }
     // Wrapped silage bales (white/grey cylinders lying) scattered right field.
-    for i in 0..7 {
-        let x = 8.0 + rng.next_f32() * 22.0; let z = -24.0 - rng.next_f32() * 26.0;
+    for i in 0..2 {
+        let x = 35.0 + rng.next_f32() * 8.0; let z = -24.0 - rng.next_f32() * 26.0;
         let y = terrain.sample_height(x, z);
         cylinder_colored(&mut out, Vec3::new(x-0.65, y+0.62, z), Vec3::new(x+0.65, y+0.62, z),
             0.62, 0.62, [0.78,0.80,0.78], [0.68,0.70,0.68], 12);
         let _ = i;
     }
     // Glacial boulders + stones, varied scale/colour, no repetition.
-    for _ in 0..90 {
-        let x = -36.0 + rng.next_f32() * 72.0; let z = -8.0 - rng.next_f32() * 58.0;
+    for _ in 0..12 {
+        let x = (27.0 + 11.0 * rng.next_f32()) * if rng.next_f32() < 0.5 { -1.0 } else { 1.0 }; let z = -8.0 - rng.next_f32() * 58.0;
         let y = terrain.sample_height(x, z);
         let r = 0.12 + rng.next_f32() * 0.55;
         let g = 0.34 + rng.next_f32() * 0.22;
@@ -1740,7 +1922,7 @@ fn build_real_world_extras(terrain: &Terrain, skip_tower: bool) -> Vec<Vertex> {
     for _ in 0..160 {
         let x = -34.0 + rng.next_f32() * 68.0;
         let side = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
-        let z = -6.2 + side * (1.05 + rng.next_f32() * 0.5);
+        let z = crate::scene::ground::ditch_center_z(x) + side * (1.05 + rng.next_f32() * 0.5);
         let y = terrain.sample_height(x, z);
         let h = 0.45 + rng.next_f32() * 0.55;
         let lean = (rng.next_f32() - 0.5) * 0.35;

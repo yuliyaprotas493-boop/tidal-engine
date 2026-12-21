@@ -16,25 +16,104 @@ struct CameraUniform {
     camera_position: vec4<f32>, // xyz: 相机世界位置（米）; w: 保留 0.0
 };
 struct SceneUniform {
-    time_params: vec4<f32>,     // x: 时间（秒）; y: 水面世界高程 y（=79.30）; z: 水流速度（视觉，m/s）; w: 风力强度（视觉 0..1）
-    flow_dir: vec4<f32>,        // xy: 世界 XZ 水流单位方向（视觉）; zw: 世界 XZ 风向单位向量（视觉）
-    extra: vec4<f32>,           // 保留（0）
-    reserved: vec4<f32>,        // 保留（0）
+    time_params: vec4<f32>,
+    flow_dir: vec4<f32>,
+    sun_color_intensity: vec4<f32>,
+    ambient_occlusion: vec4<f32>,
+    fog_color_density: vec4<f32>,
+    fog_params: vec4<f32>,
+    light_view_proj: mat4x4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
+
+@group(1) @binding(0) var shadow_map: texture_depth_2d;
+@group(1) @binding(1) var shadow_sampler: sampler_comparison;
+// 2048 sun shadow map, PCF 3x3. Returns 1 = lit, 0 = shadowed.
+fn shadow_factor(wp: vec3<f32>) -> f32 {
+    if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
+    let clip = scene.light_view_proj * vec4<f32>(wp, 1.0);
+    if (clip.w <= 0.0) { return 1.0; }
+    let ndc = clip.xyz / clip.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z < 0.0 || ndc.z > 1.0) {
+        return 1.0;
+    }
+    let texel = 1.0 / 2048.0;
+    let bias = 0.0012;
+    var sum = 0.0;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            sum += textureSampleCompareLevel(shadow_map, shadow_sampler,
+                uv + vec2<f32>(f32(dx) * texel, f32(dy) * texel), ndc.z - bias);
+        }
+    }
+    return sum / 9.0;
+}
+// Ground-contact occlusion from aux = height above ground (metres):
+// 0..0.5 m darkens 45% -> 0. Disabled together with shadows (G key).
+fn contact_ao(aux: f32) -> f32 {
+    if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
+    return mix(0.55, 1.0, smoothstep(0.0, 0.5, aux));
+}
+
+// ---- Linear pipeline helpers (item 1: sun/ambient/fog from SceneUniform) ----
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let v = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    let lo = v / 12.92;
+    let hi = pow((v + 0.055) / 1.055, vec3<f32>(2.4));
+    return mix(lo, hi, step(vec3<f32>(0.04045), v));
+}
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    let lo = v * 12.92;
+    let hi = 1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3<f32>(0.0031308), v));
+}
+fn aces(x: vec3<f32>) -> vec3<f32> {
+    let v = max(x, vec3<f32>(0.0));
+    return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+// Exposure -> ACES -> sRGB encode (shader-side only for non-sRGB surfaces).
+fn output_color(linear: vec3<f32>) -> vec4<f32> {
+    var c = aces(linear * max(camera.sun_exposure.w, 0.0));
+    if (scene.fog_params.w > 0.5) { c = linear_to_srgb(c); }
+    return vec4<f32>(c, 1.0);
+}
+fn output_color_alpha(linear: vec3<f32>, a: f32) -> vec4<f32> {
+    var c = aces(linear * max(camera.sun_exposure.w, 0.0));
+    if (scene.fog_params.w > 0.5) { c = linear_to_srgb(c); }
+    return vec4<f32>(c, a);
+}
+fn hemisphere_ambient(n: vec3<f32>) -> vec3<f32> {
+    let sky = scene.ambient_occlusion.rgb;
+    let ground = sky * vec3<f32>(0.55, 0.50, 0.42);
+    return mix(ground, sky, 0.5 + 0.5 * n.y);
+}
+fn sun_direct(ndotl: f32) -> vec3<f32> {
+    return scene.sun_color_intensity.rgb * ndotl * scene.sun_color_intensity.w;
+}
+fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
+    let dist = length(wp - camera.camera_position.xyz);
+    let h = max(wp.y - scene.fog_params.z, 0.0);
+    let weight = exp(-scene.fog_params.y * h);
+    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * scene.fog_color_density.w * weight), 0.0, 1.0);
+    return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
+}
 
 // ---- 契约 §2.2 统一顶点/片元输入输出 ---------------------------------------
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
+    @location(3) aux: f32,
 };
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) color: vec3<f32>,
     @location(2) world_position: vec3<f32>,
+    @location(3) aux: f32,
 };
 
 @vertex
@@ -44,32 +123,19 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     output.normal = input.normal;
     output.color = input.color;
     output.world_position = input.position;
+    output.aux = input.aux;
     return output;
 }
 
 // ---- 契约 §3 统一光照 / 雾语义（函数与常量逐字一致） ------------------------
-fn height_fog_density(world_pos: vec3<f32>, fog_base: f32, fog_falloff: f32) -> f32 {
-    let h = max(world_pos.y - fog_base, 0.0);
-    return exp(-fog_falloff * h);
-}
-fn hemisphere_ambient(n: vec3<f32>, sky: vec3<f32>, ground: vec3<f32>) -> vec3<f32> {
-    let t = 0.5 + 0.5 * n.y;
-    return mix(ground, sky, t);
-}
+
+
 fn fresnel_rim(n: vec3<f32>, view_dir: vec3<f32>, strength: f32) -> f32 {
     let f = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0);
     return f * strength;
 }
 
 // 统一常量（视觉参数，非实测）：
-const FOG_COLOR: vec3<f32> = vec3<f32>(0.58, 0.66, 0.72);
-const FOG_BASE_M: f32 = 79.30;
-const FOG_FALLOFF_PER_M: f32 = 0.010;
-const FOG_DENSITY_PER_M: f32 = 0.00010; // 契约 §3（与 atmosphere/water/grass 统一）
-const AMBIENT_SKY: vec3<f32> = vec3<f32>(0.42, 0.52, 0.66) * 0.60;
-const AMBIENT_GROUND: vec3<f32> = vec3<f32>(0.18, 0.16, 0.13) * 0.60;
-const SUN_COLOR: vec3<f32> = vec3<f32>(1.00, 0.94, 0.84);
-const SUN_INTENSITY: f32 = 0.85;
 const RIM_STRENGTH: f32 = 0.02; // 地形极小轮廓补充（视觉参数）
 
 // ---- 标定阈值（视觉参数；由 calibrate_terrain.py 按真 DEM 分位给出） --------
@@ -106,8 +172,9 @@ const FINE_FILAMENT_VARIATION: f32 = 0.10;
 
 // ---- 低成本格点值噪声（无三角函数，仅打散视觉色带） -------------------------
 fn hash21(p: vec2<f32>) -> f32 {
-    let h = dot(p, vec2<f32>(127.1, 311.7));
-    return fract(h * 0.1031) * fract(h * 0.1031 + 0.17);
+    let q = fract(p * vec2<f32>(123.34,345.45));
+    let r = q + dot(q,q + vec2<f32>(34.56));
+    return fract(r.x * r.y);
 }
 fn value_noise(p: vec2<f32>) -> f32 {
     let cell = floor(p);
@@ -183,23 +250,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     patch_col = mix(patch_col, vec3<f32>(0.46, 0.40, 0.22), straw_patch * 0.55);
     var albedo = mix(patch_col, meadow, 0.35);
     albedo = mix(albedo, wetland, visual_wetness * 0.72);
-    // Muddy twin-rut track crossing the meadow (ref foreground-mid), z ~ -11.5 m.
-    // m22 rework: both ruts wider/darker with pale sky-reflecting puddles.
-    let track_z = -11.5 + sin(world.x * 0.045) * 1.3;
-    let rut = min(abs(world.z - (track_z - 0.78)), abs(world.z - (track_z + 0.78)));
-    let mud = (1.0 - smoothstep(0.30, 0.70, rut)) * (1.0 - smoothstep(18.0, 38.0, abs(world.x)));
-    albedo = mix(albedo, vec3<f32>(0.185, 0.145, 0.095), mud * 0.92);
-    // Foreground drainage ditch dark water band, z ~ -6.2 m (ref bottom).
-    let ditch_dz = abs(world.z + 6.2 + sin(world.x * 0.06) * 0.5);
-    let ditch = (1.0 - smoothstep(0.60, 1.10, ditch_dz)) * (1.0 - smoothstep(16.0, 34.0, abs(world.x)));
-    // Ditch water: sky-reflection band centre (rippled), dark mud edges (ref).
-    let ditch_core = (1.0 - smoothstep(0.22, 0.66, ditch_dz)) * (1.0 - smoothstep(16.0, 34.0, abs(world.x)));
-    albedo = mix(albedo, vec3<f32>(0.13, 0.16, 0.16), ditch * 0.94);
-    let ripple = 0.82 + 0.30 * value_noise(vec2<f32>(world.x * 0.7, world.z * 2.6));
-    albedo = mix(albedo, vec3<f32>(0.54, 0.61, 0.65) * ripple, ditch_core * 0.92);
-    // Puddles in ruts reflecting sky (wider, more frequent than before).
-    let puddle = (1.0 - smoothstep(0.06, 0.42, rut)) * smoothstep(0.20, 0.62, sin(world.x * 0.55) * sin(world.x * 0.13 + 2.0));
-    albedo = mix(albedo, vec3<f32>(0.52, 0.59, 0.63), puddle * 0.86);
     albedo = mix(albedo, shallow, pale_band * 0.80);
     albedo = mix(albedo, rock, rock_factor);
 
@@ -213,21 +263,56 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // ---- 统一光照（契约 §3） ----------------------------------------------
     let sun_dir = normalize(camera.sun_exposure.xyz);
     let ndotl = max(dot(normal, sun_dir), 0.0);
-    let hemi = hemisphere_ambient(normal, AMBIENT_SKY, AMBIENT_GROUND);
+    let hemi = hemisphere_ambient(normal);
     let view_dir = normalize(world - camera.camera_position.xyz);
     let rim = fresnel_rim(normal, view_dir, RIM_STRENGTH);
 
-    let lit = albedo * (hemi + SUN_COLOR * ndotl * SUN_INTENSITY) + SUN_COLOR * rim;
-
-    // ---- 距离雾 + 高度雾（契约 §3，语义与常量逐字一致） --------------------
+    albedo = srgb_to_linear(albedo);
+    let lit = albedo * (hemi + sun_direct(ndotl) * shadow_factor(world)) + scene.sun_color_intensity.rgb * rim;
     let dist = length(world - camera.camera_position.xyz);
-    let fog_weight = height_fog_density(world, FOG_BASE_M, FOG_FALLOFF_PER_M);
-    let fog_amount = clamp(1.0 - exp(-dist * FOG_DENSITY_PER_M * fog_weight), 0.0, 1.0);
-    let lit_fog = mix(FOG_COLOR, lit, 1.0 - fog_amount);
+        // 斑块与草丝锚定世界坐标，远处淡出细节。
+    let uv = world.xz;
+    let turf = value_noise(uv * vec2<f32>(0.63,0.86));
+    let footprint = max(length(dpdx(uv)), length(dpdy(uv)));
+    var base = lit;
+    if (dist < 170.0 && height > 81.0) {
+        // 交叉草纹按像素覆盖面积淡出，压住斜看时的闪烁。
+        let straw = value_noise(vec2<f32>(uv.x + uv.y*0.48, uv.y*0.26)*47.0);
+        let moss = value_noise(uv*8.7);
+        let detail = (straw-0.5)*0.23*(1.0-smoothstep(0.012,0.075,footprint))
+                   + (moss-0.5)*0.14*(1.0-smoothstep(0.05,0.28,footprint));
+        let turf_color = srgb_to_linear(mix(vec3<f32>(0.24,0.29,0.17),vec3<f32>(0.54,0.54,0.31),turf)) + detail;
+        let shade = 0.72 + 0.36 * ndotl + 0.24 * (n_high-0.5);
+        base = mix(lit,turf_color*shade,0.88*(1.0-smoothstep(48.0,170.0,dist))*smoothstep(81.0,86.0,height));
+    }
+    // 观测棚下的遮光与谷仓接地暗部。
+    let barn = max(abs(uv - vec2<f32>(17.0,-62.0))-vec2<f32>(7.4,3.0),vec2<f32>(0.0));
+    base *= 0.62 + 0.38*smoothstep(0.0,2.3,length(barn));
+    base *= 0.58 + 0.42*smoothstep(0.0,2.3,length(max(abs(uv-vec2<f32>(0.0,2.5))-vec2<f32>(2.6,1.8),vec2<f32>(0.0))));
+    // 与 ground.rs 的 ditch_center_z 一致。水面仅模拟天光反射。
+    let bank = abs(uv.y + 5.35 - sin(uv.x*0.24)*2.35);
+    if (bank < 1.65 && abs(uv.x-4.0) < 34.0) {
+        let edge = bank - 0.58 - 0.34*turf - 0.23*(value_noise(uv*5.0)-0.5);
+        let wave = value_noise(uv * vec2<f32>(3.0,32.0)+vec2<f32>(0.0,scene.time_params.x*scene.time_params.w*1.7));
+        let sky_weight = pow(1.0-clamp(abs(view_dir.y),0.0,1.0),3.0);
+        let glint = smoothstep(0.32,0.68,wave)*0.18;
+        let stream = mix(srgb_to_linear(vec3<f32>(0.13,0.18,0.16)),srgb_to_linear(vec3<f32>(0.75,0.82,0.88)),sky_weight*0.91+glint);
+        let mud = srgb_to_linear(vec3<f32>(0.24,0.205,0.15))*(0.65+value_noise(uv*17.0)*0.65);
+        let wet = mix(stream,mud,smoothstep(-0.19,0.04,edge+0.10*(wave-0.5)));
+        base = mix(base,wet,(1.0-smoothstep(0.04,0.38,edge))*(1.0-smoothstep(32.0,34.0,abs(uv.x-4.0))));
+    }
+    // 轮迹边缘由泥土噪声打散，积水只出现在辙内低洼区。
+    let rut = abs(abs(uv.y + 11.5 - sin(uv.x*0.045)*1.3)-0.78);
+    if (rut < 0.53 && abs(uv.x-4.0)<34.0) {
+        let grit = value_noise(uv*24.0);
+        let depth = 0.22-rut + 0.13*(grit-0.5) + 0.2*(turf-0.5);
+        let wet = smoothstep(0.66,0.83,value_noise(uv*vec2<f32>(1.3,7.0))+depth*0.72);
+        let clay = srgb_to_linear(vec3<f32>(0.29,0.235,0.17))*(0.73+0.59*grit-depth);
+        let puddle = srgb_to_linear(vec3<f32>(0.57,0.63,0.67))*(1.0-abs(view_dir.y));
+        let mask = smoothstep(-0.14,0.08,depth)*(1.0-smoothstep(31.0,34.0,abs(uv.x-4.0)));
+        base = mix(base,mix(clay,puddle,wet),mask);
+    }
 
-    // 后期顺序：光照 → 雾合成 → × exposure → clamp [0,1]。
-    let exposure = max(camera.sun_exposure.w, 0.0);
-    let final_color = clamp(lit_fog * exposure, vec3<f32>(0.0), vec3<f32>(1.0));
-
-    return vec4<f32>(final_color, 1.0);
+    let lit_fog = apply_fog(base, world);
+    return output_color(lit_fog);
 }

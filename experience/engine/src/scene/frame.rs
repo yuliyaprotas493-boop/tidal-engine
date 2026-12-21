@@ -125,6 +125,14 @@ pub fn build_observation_post(terrain: &Terrain) -> Vec<Vertex> {
     let gy = terrain.sample_height(0.0, 0.5);
     let mut rng = Lcg(0xF00D_23A5);
 
+    // 独立地板，不抬高原始地形。
+    for i in 0..16 {
+        let z = 0.79 + i as f32 * 0.25;
+        let y = gy + 0.085;
+        let c = scale_col(WOOD_GREY, 0.38 + 0.06 * (i as f32 * 31.3).sin());
+        face_col(&mut out, Vec3::new(-2.8,y,z), Vec3::new(-2.8,y,z+0.247),
+            Vec3::new(2.7,y,z+0.247), Vec3::new(2.7,y,z), c,c,c,c);
+    }
     build_left_door(&mut out, gy, &mut rng);
     build_right_column(&mut out, gy, &mut rng);
     build_sill_log(&mut out, gy, &mut rng);

@@ -59,37 +59,48 @@ impl EnvironmentLighting {
         let phase = finite_clamp(phase, 0.0, 1.0, 0.5);
         let exposure = finite_clamp(exposure, 0.0, 4.0, 1.0);
         let daylight = (core::f32::consts::PI * phase).sin().max(0.0);
-        let azimuth = core::f32::consts::PI * phase;
-        let raw = [azimuth.cos(), 0.12 + 0.82 * daylight, azimuth.sin()];
-        let length = dot(raw, raw).sqrt().max(1e-6);
-        let sun_direction = [raw[0] / length, raw[1] / length, raw[2] / length];
-        // Contract §3 anchor: noon sun tint SUN_COLOR (1.00, 0.94, 0.84);
-        // early morning drifts toward a warm orange. Visual parameter, not a spectrum.
+        // Art-control sun path (not an ephemeris): the sun crosses the front
+        // of the default A camera (looking -Z) from left-front at dawn to
+        // right-front in the afternoon. At the default phase 0.76 it sits
+        // right-front at ~21 deg elevation, so the barn's east wall is lit
+        // and its south wall falls into shade (side/back light, not frontal).
+        let azimuth = 0.785 + (phase - 0.76) * 2.2;
+        let elevation = (3.0 + 42.0 * daylight.powf(2.2)).to_radians();
+        let sun_direction = [
+            azimuth.sin() * elevation.cos(),
+            elevation.sin(),
+            -azimuth.cos() * elevation.cos(),
+        ];
+        // Warm low sun -> near-white noon. Linear RGB, visual parameter.
         let sun_color_linear = [
             1.00,
-            0.40 + 0.54 * daylight,
-            0.18 + 0.66 * daylight,
+            0.55 + 0.37 * daylight,
+            0.32 + 0.52 * daylight,
         ];
-        // Direct-light coefficient anchored to the contract 0.85 at full daylight.
-        let sun_intensity = 0.10 + 0.75 * daylight;
-        // Rust-side single-channel ambient approximation: the midpoint of the
-        // contract hemisphere sky/ground fills (see atmosphere.wgsl).
+        // Direct-light coefficient in linear space; ACES + sRGB at output.
+        let sun_intensity = 0.25 + 2.3 * daylight.powf(1.2);
+        // Blue sky ambient fill (linear); shaders derive a warm ground bounce.
         let ambient_linear = [
-            0.11 + 0.07 * daylight,
-            0.13 + 0.07 * daylight,
-            0.15 + 0.09 * daylight,
+            0.10 + 0.10 * daylight,
+            0.13 + 0.11 * daylight,
+            0.18 + 0.12 * daylight,
         ];
+        // Fog colour follows the sun: cool blue-grey at noon, warm haze when
+        // the sun is low. Density is 4x the old 0.00010 /m contract value.
+        let warm = (1.0 - daylight) * 0.65;
+        let fog_base = [0.30, 0.38, 0.50];
+        let fog_color_linear = core::array::from_fn(|i| {
+            fog_base[i] + (sun_color_linear[i] * 0.42 - fog_base[i]) * warm
+        });
         Self {
             sun_direction,
             sun_color_linear,
             sun_intensity,
             ambient_linear,
             exposure,
-            // Contract §3 FOG_COLOR (0.58, 0.66, 0.72), density 0.00010 / m,
-            // altitude falloff 0.010 / m (100 m scale height).
-            fog_color_linear: [0.58, 0.66, 0.72],
+            fog_color_linear,
             fog_start_m: 38.0,
-            fog_density_per_m: 0.00010,
+            fog_density_per_m: 0.00040,
             fog_height_falloff_per_m: 0.010,
         }
     }
@@ -208,7 +219,10 @@ mod tests {
         let noon = EnvironmentLighting::for_phase(0.5, 1.0);
         assert!((dot(dawn.sun_direction, dawn.sun_direction)-1.0).abs() < 1e-5);
         assert!(dawn.sun_color_linear[2] < noon.sun_color_linear[2]);
-        assert!(dawn.sun_direction[0] > 0.9 && noon.sun_direction[2] > 0.6);
+        assert!(dawn.sun_direction[0] < 0.0 && noon.sun_direction[1] > 0.6);
+        let golden = EnvironmentLighting::for_phase(0.76, 1.0);
+        assert!(golden.sun_direction[0] > 0.5 && golden.sun_direction[2] < -0.5);
+        assert!(golden.sun_direction[1] > 0.30 && golden.sun_direction[1] < 0.42);
         assert_ne!(dawn.sky_linear([0.0,0.1,-1.0]), noon.sky_linear([0.0,0.1,-1.0]));
     }
     #[test]
@@ -273,10 +287,7 @@ mod tests {
     #[test]
     fn noon_anchors_contract_fog_and_ambient_ranges() {
         let e = EnvironmentLighting::for_phase(0.5, 1.0);
-        assert!((e.fog_color_linear[0] - 0.58).abs() < 1e-6);
-        assert!((e.fog_color_linear[1] - 0.66).abs() < 1e-6);
-        assert!((e.fog_color_linear[2] - 0.72).abs() < 1e-6);
-        assert!((e.fog_density_per_m - 0.00010).abs() < 1e-9);
+        assert!((e.fog_density_per_m - 0.00040).abs() < 1e-9);
         assert!((e.fog_height_falloff_per_m - 0.010).abs() < 1e-9);
         // Contract hemisphere sky/ground × 0.60 bracket the Rust ambient fill.
         for i in 0..3 {

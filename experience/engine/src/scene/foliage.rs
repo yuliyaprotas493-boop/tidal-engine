@@ -127,10 +127,34 @@ fn birch_crown(
 
         let center = Vec3::new(x + ox, cy, z + oz);
         let radii = Vec3::new(rx * size, ry * size, rz * size);
-        if near {
-            ellipsoid_colored_n(out, center, radii, col_low, col_high, 6, 7);
-        } else {
-            ellipsoid_lowpoly(out, center, radii, col_low, col_high);
+        // Item 3: clump volume filled with alpha-shape leaf cards (diamond
+        // quads) instead of a solid ellipsoid, so the crown silhouette has
+        // gaps and a broken edge. Card normals bend outward from the crown
+        // axis (spherical normal) for soft wrap lighting; aux=-1 marks
+        // foliage for back-light translucency in the atmosphere shader.
+        let cards = if near { 34 } else { 12 };
+        let axis_point = Vec3::new(x, cy, z);
+        for _ in 0..cards {
+            let off = Vec3::new(
+                (rng.next_f32() - 0.5) * 2.3 * radii.x,
+                (rng.next_f32() - 0.5) * 2.0 * radii.y,
+                (rng.next_f32() - 0.5) * 2.3 * radii.z,
+            );
+            let c = center + off;
+            let theta = rng.next_f32() * std::f32::consts::TAU;
+            let phi = rng.range(-0.9, 0.9);
+            let u = Vec3::new(theta.cos(), phi, theta.sin()).normalize_or_zero();
+            let v = Vec3::new(-theta.sin(), rng.range(-0.4, 0.4), theta.cos()).normalize_or_zero();
+            let s = rng.range(0.09, 0.18);
+            let normal = ((c - axis_point) + Vec3::Y * 0.6).normalize_or_zero();
+            let col = scale_col(lerp3(col_low, col_high, rng.next_f32()), rng.range(0.72, 1.18));
+            let a = c + u * s;
+            let b = c + v * s * 0.55;
+            let d = c - u * s;
+            let e = c - v * s * 0.55;
+            for p in [a, b, d, a, d, e] {
+                out.push(Vertex::new(p.to_array(), normal.to_array(), col).with_aux(-1.0));
+            }
         }
     }
 }
@@ -246,18 +270,63 @@ fn spruce(
         rng.range(2.8, 3.3)
     };
 
+    let start = out.len();
     for k in 0..tiers {
         let t = k as f32 / (tiers.max(1) - 1) as f32;
-        let base_y = y + h * (0.14 + 0.62 * t);
+        let base_y = y + h * (0.035 + 0.725 * t);
         let ox = (rng.next_f32() - 0.5) * 0.5;
         let oz = (rng.next_f32() - 0.5) * 0.5;
         // Skirt radius shrinks layer by layer toward the tip; jitter keeps the
         // outline irregular instead of stacked coaxial cones.
-        let r = (r_base * (1.0 - 0.55 * t) + 0.30) * rng.range(0.88, 1.12);
-        let tier_h = h * (0.30 - 0.09 * t);
+        let r = (r_base * (1.0 - 0.78 * t) + 0.30) * rng.range(0.88, 1.12);
+        let tier_h = h * (0.42 - 0.19 * t);
         let c_base = lerp3(base, tip, t * 0.6);
         let c_tip = lerp3(base, tip, 0.35 + 0.65 * t);
-        cone_colored(out, Vec3::new(x + ox, base_y, z + oz), r, tier_h, c_base, c_tip, segs);
+        // 每圈枝尖交错下垂，保留原三角形预算。
+        let top = Vec3::new(x + ox, base_y + tier_h, z + oz);
+        let phase = 2.4 * k as f32 + x;
+        let branch = |i: u32| {
+            let a = phase + (i % segs) as f32 * std::f32::consts::TAU / segs as f32;
+            let spread = r * (0.93 + 0.28 * (a*3.0 + z).sin());
+            Vec3::new(x + spread*a.cos(), base_y + r*0.31*(a*5.0).cos(), z + spread*a.sin())
+        };
+        for i in 0..segs {
+            let a = branch(i);
+            let b = branch(i+1);
+            let n = (top-a).cross(b-a).normalize_or_zero().to_array();
+            out.push(Vertex::new(a.to_array(),n,c_base));
+            out.push(Vertex::new(top.to_array(),n,c_tip));
+            out.push(Vertex::new(b.to_array(),n,c_base));
+        }
+    }
+    // Item 3: bend cone normals outward + up (spherical wrap) and mark as
+    // foliage (aux=-1) for back-light translucency.
+    for v in out[start..].iter_mut() {
+        let radial = Vec3::new(v.position[0] - x, 0.0, v.position[2] - z).normalize_or_zero();
+        let n = Vec3::from_array(v.normal);
+        v.normal = (n * 0.45 + radial * 0.75 + Vec3::Y * 0.45).normalize_or_zero().to_array();
+        v.aux = -1.0;
+    }
+}
+
+/// Far-row spruce impostor: two crossed silhouette triangles with a
+/// base-to-tip colour gradient (item 3, replaces full cones in the last row).
+fn spruce_impostor(out: &mut Vec<Vertex>, x: f32, z: f32, y: f32, h: f32, rng: &mut Lcg) {
+    let r = rng.range(2.6, 3.4);
+    let base = [0.085, 0.130, 0.150];
+    let tip = [0.130, 0.180, 0.190];
+    for ang in [0.0f32, std::f32::consts::FRAC_PI_2] {
+        let (dx, dz) = (ang.cos(), ang.sin());
+        let normal = Vec3::new(-dz, 0.35, dx).normalize_or_zero();
+        let a = Vec3::new(x - dx * r, y, z - dz * r);
+        let b = Vec3::new(x + dx * r, y, z + dz * r);
+        let t = Vec3::new(x, y + h, z);
+        let m0 = a.lerp(t, 0.45);
+        let m1 = b.lerp(t, 0.45);
+        let mid = lerp3(base, tip, 0.45);
+        for (p, c) in [(a, base), (b, base), (m1, mid), (a, base), (m1, mid), (m0, mid), (m0, mid), (m1, mid), (t, tip)] {
+            out.push(Vertex::new(p.to_array(), normal.to_array(), c).with_aux(-1.0));
+        }
     }
 }
 
@@ -321,7 +390,9 @@ pub fn build_treeline(terrain: &Terrain) -> Vec<Vertex> {
             let u = i as f32 / (count - 1) as f32;
             // Even spacing base + ±1.1 m jitter (effective ~2.2–2.8 m spacing).
             let x = -170.0 + u * 340.0 + (rng.next_f32() - 0.5) * 2.2;
-            let z = zc - rng.next_f32() * zspread;
+            // 林缘退让出谷仓和中间的草甸。
+            let hollow = (-((x + 4.0) / 42.0).powi(2)).exp();
+            let z = zc - 18.0 - hollow * 44.0 - rng.next_f32() * zspread;
 
             // Keep the barn silhouette clear: no trees within ~10 m behind / in
             // front of the barn footprint.
@@ -340,7 +411,7 @@ pub fn build_treeline(terrain: &Terrain) -> Vec<Vertex> {
             let y = terrain.sample_height(x, z) - 0.3;
             // Skyline undulation: a slow sinusoid plus random height variation.
             let wave = 1.0 + 0.16 * (x * 0.045 + row_i as f32 * 1.3).sin();
-            let h = rng.range(h_lo, h_hi) * wave
+            let h = rng.range(h_lo, h_hi) * wave * (0.82 - hollow * 0.27)
                 * if dwarf { rng.range(0.55, 0.72) } else { 1.0 };
 
             // Right rear belt (x ≥ 24): mixed spruce + yellow-green broadleaf.
@@ -349,6 +420,8 @@ pub fn build_treeline(terrain: &Terrain) -> Vec<Vertex> {
             let broad_p = if mixed { 0.38 } else { 0.0 };
             if rng.next_f32() < broad_p {
                 broadleaf(&mut out, x, z, y, h, &mut rng);
+            } else if row_i == 3 {
+                spruce_impostor(&mut out, x, z, y, h, &mut rng);
             } else {
                 spruce(&mut out, x, z, y, h, tiers, segs, cool, &mut rng);
             }
@@ -363,106 +436,46 @@ pub fn build_treeline(terrain: &Terrain) -> Vec<Vertex> {
 // baked atmospheric perspective colours (the fog alone is too weak at 1–2 km).
 // ---------------------------------------------------------------------------
 
-/// One ridge strip facing the camera. `relief` is ridge-top height above the
-/// camera eye; the bottom edge is buried 30 m below the real DEM sample.
-/// All colours and relief values are visual parameters.
-fn ridge_strip(
-    out: &mut Vec<Vertex>,
-    terrain: &Terrain,
-    x0: f32,
-    x1: f32,
-    stations: u32,
-    z: f32,
-    relief_base: f32,
-    relief_amp: f32,
-    phase: f32,
-    col_low: [f32; 3],
-    col_high: [f32; 3],
-    ramp_left: bool,
-    eye_y: f32,
-) {
-    let normal = Vec3::new(0.0, 0.12, 1.0).normalize_or_zero();
-
-    let mut top_pts: Vec<(Vec3, [f32; 3])> = Vec::with_capacity(stations as usize);
-    let mut bot_pts: Vec<(Vec3, [f32; 3])> = Vec::with_capacity(stations as usize);
-
-    for i in 0..stations {
-        let u = i as f32 / (stations - 1) as f32;
-        let x = x0 + (x1 - x0) * u;
-
-        // Deterministic ridge-line noise: two sine combinations (visual).
-        let n = 0.5 + 0.5 * (x * 0.006 + phase).sin();
-        let n2 = 0.5 + 0.5 * (x * 0.017 + phase * 1.7).sin();
-        let mut relief = relief_base + relief_amp * n + relief_amp * 0.5 * n2;
-        if ramp_left {
-            // Left side stays low behind the dark spruce wall, rising eastward.
-            let w = ((x + 200.0) / 200.0).clamp(0.25, 1.0);
-            relief *= w;
+/// Forest canopy carpet draped over the DEM (item 3, replaces the vertical
+/// ridge_strip paper strips): a grid whose height is the DEM sample plus a
+/// deterministic crown-lump offset, coloured as mixed conifer canopy with
+/// per-vertex variation. Beyond the DEM extent the sample clamps to the edge
+/// row, so the carpet continues as a forested plain to the horizon; fog and
+/// the cool far colours carry the atmospheric perspective.
+fn canopy_mesh(out: &mut Vec<Vertex>, terrain: &Terrain) {
+    let (x0, x1, z0, z1) = (-600.0f32, 900.0f32, -1500.0f32, -150.0f32);
+    let (nx, nz) = (110u32, 46u32);
+    let mut pts: Vec<(Vec3, [f32; 3])> = Vec::with_capacity(((nx + 1) * (nz + 1)) as usize);
+    for j in 0..=nz {
+        for i in 0..=nx {
+            let x = x0 + (x1 - x0) * i as f32 / nx as f32;
+            let z = z0 + (z1 - z0) * j as f32 / nz as f32;
+            // Crown lumps: two deterministic sine octaves, 6-14 m of relief.
+            let lump = 9.0 + 5.0 * (x * 0.11 + z * 0.07).sin() + 3.0 * (x * 0.031 - z * 0.043).sin();
+            let y = terrain.sample_height(x, z) + lump;
+            let vary = 0.5 + 0.5 * (x * 0.23 + z * 0.19).sin() * (x * 0.017 - z * 0.029).cos();
+            let col = lerp3([0.10, 0.16, 0.15], [0.20, 0.27, 0.24], vary);
+            pts.push((Vec3::new(x, y, z), col));
         }
-        let y_top = eye_y + relief;
-        let y_base = terrain.sample_height(x, z) - 30.0;
-
-        top_pts.push((Vec3::new(x, y_top, z), col_high));
-        bot_pts.push((Vec3::new(x, y_base, z), col_low));
     }
-
-    for i in 0..stations - 1 {
-        let (b0, cb0) = bot_pts[i as usize];
-        let (b1, _cb1) = bot_pts[i as usize + 1];
-        let (t0, ct0) = top_pts[i as usize];
-        let (t1, _ct1) = top_pts[i as usize + 1];
-        let m0 = b0.lerp(t0, 0.55);
-        let m1 = b1.lerp(t1, 0.55);
-        let cm0 = lerp3(cb0, ct0, 0.55);
-
-        // Lower quad: bottom -> middle.
-        push_tri(out, b0, b1, m1, normal, cb0);
-        push_tri(out, b0, m1, m0, normal, cm0);
-        // Upper quad: middle -> ridge top.
-        push_tri(out, m0, m1, t1, normal, cm0);
-        push_tri(out, m0, t1, t0, normal, ct0);
+    let idx = |i: u32, j: u32| (j * (nx + 1) + i) as usize;
+    for j in 0..nz {
+        for i in 0..nx {
+            let (a, ca) = pts[idx(i, j)];
+            let (b, cb) = pts[idx(i + 1, j)];
+            let (c, cc) = pts[idx(i, j + 1)];
+            let (d, cd) = pts[idx(i + 1, j + 1)];
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            let n = if n.y < 0.0 { -n } else { n };
+            for (p, col) in [(a, ca), (c, cc), (b, cb), (b, cb), (c, cc), (d, cd)] {
+                out.push(Vertex::new(p.to_array(), n.to_array(), col).with_aux(-1.0));
+            }
+        }
     }
 }
 
 pub fn build_far_hills(terrain: &Terrain) -> Vec<Vertex> {
     let mut out = Vec::new();
-    let eye_y = terrain.sample_height(CAMERA_START_X, CAMERA_START_Z) + 1.62;
-
-    // Layer 1 (nearer ridge, z ≈ -1100): dark blue-green forest ridge.
-    // Top relief eye + 70–150 m (visual).
-    ridge_strip(
-        &mut out,
-        terrain,
-        -200.0,
-        1400.0,
-        120,
-        -1100.0,
-        70.0,
-        45.0,
-        0.6,
-        [0.13, 0.20, 0.20],
-        [0.23, 0.31, 0.31],
-        true,
-        eye_y,
-    );
-
-    // Layer 2 (farther ridge, z ≈ -2200, more to the right): lower-saturation
-    // blue-grey, atmospheric perspective baked into albedo (visual).
-    ridge_strip(
-        &mut out,
-        terrain,
-        -100.0,
-        2600.0,
-        120,
-        -2200.0,
-        160.0,
-        70.0,
-        2.1,
-        [0.26, 0.34, 0.40],
-        [0.36, 0.44, 0.52],
-        true,
-        eye_y,
-    );
-
+    canopy_mesh(&mut out, terrain);
     out
 }

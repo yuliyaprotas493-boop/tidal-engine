@@ -51,7 +51,7 @@ const M29: &str = "粗模_M29_GlacialBoulders_LOD0.glb";
 const M30: &str = "粗模_M30_DeadSnag_LOD0.glb";
 const M32: &str = "粗模_M32_NightSkyDome_LOD0.glb";
 const M33: &str = "粗模_M33_MistBands_LOD0.glb";
-const M34: &str = "粗模_M34_WildflowerPatch_LOD0.glb";
+const M34: &str = "Field_M34_WildflowerPatch_LOD0.glb";
 const M35: &str = "粗模_M35_FernShrub_LOD0.glb";
 const M36: &str = "粗模_M36_InfoBoardSign_LOD0.glb";
 const M37: &str = "粗模_M37_PowerPoleLine_LOD0.glb";
@@ -170,7 +170,7 @@ fn rot_y(x: f32, z: f32, cos_t: f32, sin_t: f32) -> (f32, f32) {
 /// Fetch + parse every model referenced by PLACEMENTS and bake world-space meshes.
 pub async fn load_lane_meshes(terrain: &Terrain) -> LaneMeshes {
     let mut models: Vec<&'static str> = Vec::new();
-    for p in PLACEMENTS {
+    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M34" | "M35")) {
         if !models.contains(&p.model) { models.push(p.model); }
     }
     let mut parsed: HashMap<&'static str, Vec<crate::glb::GlbPart>> = HashMap::new();
@@ -198,7 +198,7 @@ pub async fn load_lane_meshes(terrain: &Terrain) -> LaneMeshes {
     let mut used: Vec<usize> = Vec::new();
     let mut missing_parts: Vec<String> = Vec::new();
     let mut lane_tris = [0usize; 13];
-    for p in PLACEMENTS {
+    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M34" | "M35")) {
         let parts = match parsed.get(p.model) { Some(v) => v, None => continue };
         let part = match parts.iter().find(|g| g.name == p.part) {
             Some(g) if !g.vertices.is_empty() => g,
@@ -218,11 +218,11 @@ pub async fn load_lane_meshes(terrain: &Terrain) -> LaneMeshes {
             let (sx, sz) = (v.position[0] * p.scale, v.position[2] * p.scale);
             let (rx, rz) = rot_y(sx, sz, cos_t, sin_t);
             let (nx, nz) = rot_y(v.normal[0], v.normal[2], cos_t, sin_t);
-            Vertex::new(
+            Vertex::new_linear(
                 [p.x + rx, gy + v.position[1] * p.scale, p.z + rz],
                 [nx, v.normal[1], nz],
                 v.color,
-            )
+            ).with_aux(v.aux)
         }));
         let tris = (dst.len() - base) / 3;
         lane_tris[p.lane as usize] += tris;

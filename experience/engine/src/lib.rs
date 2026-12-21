@@ -1,3 +1,4 @@
+#[cfg(target_arch = "wasm32")]
 pub mod app;
 pub mod replay;
 pub mod scene;

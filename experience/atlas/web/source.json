@@ -1,0 +1,244 @@
+{
+  "center": [
+    62.19978751152973,
+    30.322952270507812
+  ],
+  "step_m": 71.29891915371225,
+  "width_m": 91262.61651675167,
+  "height_m": [
+    3.453125,
+    233.5078125
+  ],
+  "classes": {
+    "10": 18442688,
+    "20": 2169,
+    "30": 1352871,
+    "40": 781666,
+    "50": 93971,
+    "60": 5987,
+    "80": 5242400,
+    "90": 292505,
+    "100": 143
+  },
+  "original_sha256": "7fc4c907e9ff7210b1ca2b2b98d622d9448fcc3e3bb0b3db6fadb4d47f475352",
+  "sources": {
+    "595-281.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/595/281.png",
+      "5afef5dd94ba1c64f93c0b5395545abc668d1c8074e9e3a5398f1a0a6b137097"
+    ],
+    "596-281.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/596/281.png",
+      "271724bcedd2671f6e280fcd83db10833d2693ae249fde24261f43be266d4f2c"
+    ],
+    "597-281.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/597/281.png",
+      "b1807fdd6fa6f70791e5a2fdf98b1b3a62cc31529ffebe0b99089927811d9881"
+    ],
+    "598-281.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/598/281.png",
+      "ec8abfd9358c66cdbf600da904a55c0805a42dee11e8784ad6ffd856a4ff96e7"
+    ],
+    "599-281.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/599/281.png",
+      "b5bc4fd757d318cf4ed8c8392a0d2986ff9a7f699070355b169d11b65d738ef7"
+    ],
+    "600-281.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/600/281.png",
+      "0456195793ee53d6b2a799a3997ec6f15c7a8e974c1ea49a6324bd34a48c7d42"
+    ],
+    "595-282.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/595/282.png",
+      "ce0d17d815946a063f05aa92031da7d84d22b673e193549c92678aa51a21190a"
+    ],
+    "596-282.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/596/282.png",
+      "bffbbcd9a3c2a1d265f66e59b80d99162ed4997878ef93ef556534f71144a7eb"
+    ],
+    "597-282.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/597/282.png",
+      "6373460181274d059588e9e3512f95bcab5914fb6c8a0514a9323dcb2a64bb13"
+    ],
+    "598-282.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/598/282.png",
+      "37b630cdd2859b83593536545dd3575640a072b42e8b5e8e084cd414fa950970"
+    ],
+    "599-282.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/599/282.png",
+      "0d271b700c8f3feaa1fca2d3cf0214943200bd86c58121f3069cac29a27c1f92"
+    ],
+    "600-282.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/600/282.png",
+      "1476598ca7adf58af39259f34926b94d5d67150d00304203040dd4bbbbeb39fc"
+    ],
+    "595-283.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/595/283.png",
+      "9a66ab8fb5236597d96314f240c5ad5d0c39f8fb316a855a8a88091a90873574"
+    ],
+    "596-283.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/596/283.png",
+      "c4470ed5dc1635fdf33517de4e31fe5f8d370af7570c62f8020f4584d1075a3c"
+    ],
+    "597-283.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/597/283.png",
+      "3101b35a90363c422b09ee5aa6e75659b76939f6aaa32957dd4a457b6de04424"
+    ],
+    "598-283.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/598/283.png",
+      "c17bc95685075e90a8b6f8d9e72272f123e471670f0ad328ec1daaa6b273f5b4"
+    ],
+    "599-283.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/599/283.png",
+      "e17ffd038afba8bb0f6e4c7ac62680c6a3abf721e8364da0f8388787fe801b06"
+    ],
+    "600-283.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/600/283.png",
+      "08d3600324947184d14142f3b73a2cb4f8493bd66ecb5fdad436ccf53b94c31c"
+    ],
+    "595-284.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/595/284.png",
+      "3d71f2caf99fd93c9349c43a345a1fc54c1be66071fa877b0947d5e0f42f7e3b"
+    ],
+    "596-284.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/596/284.png",
+      "2be3398d5115014c39a670c1661f0306726d9365849dbc8f6a90480e3a1e3144"
+    ],
+    "597-284.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/597/284.png",
+      "1355cbbb08a2f21a0861cc21cddeb00d767b6e8805fde2e2c6bde21ebfbac84c"
+    ],
+    "598-284.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/598/284.png",
+      "5a22caac1b83f2567185fcd051afec4230bb2afa5e1b93c5f72e733bb5a0d186"
+    ],
+    "599-284.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/599/284.png",
+      "71b41d8c26608b3943fc9fd087e825308447e030f301fb3f9cfa4cd5b1b250a0"
+    ],
+    "600-284.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/600/284.png",
+      "1d503800d917d06076d5c73b999a9ac84c9f3fe42b1081ee439285fdede36dcc"
+    ],
+    "595-285.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/595/285.png",
+      "cf6db459f7c49a1e7cedf89e63a847c5e0908cff27f6e4855da3b87aa5ba3033"
+    ],
+    "596-285.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/596/285.png",
+      "a35c775fd8cbb2fd57c7209afd1ee0a3308dfdb5be36d85c87c9296bcc26ba32"
+    ],
+    "597-285.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/597/285.png",
+      "da0e2082300f05e68de30f3182e084f87f627a44b0dedb619ba5564f7a049d23"
+    ],
+    "598-285.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/598/285.png",
+      "a5e2e6d982159d4574fc8ee9307393ca816a1911ea7076fa2272324933fd321b"
+    ],
+    "599-285.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/599/285.png",
+      "ff291a19b82d969359a0ca3faa0cfbe86630f1f3430074f8ede05242185fa4a2"
+    ],
+    "600-285.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/600/285.png",
+      "ba44d10d8ff6d2233594ada613b8f11ddc8bba28da86264ab8ed44adc467f08f"
+    ],
+    "595-286.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/595/286.png",
+      "941ae5470770fb34fee755c1c59b68edb08e49b5b57c6193db515d2b5356278f"
+    ],
+    "596-286.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/596/286.png",
+      "b215716545dfdbc0124a5879e98e4a191b1ee5f4cdcc6c36882d157796fb9f34"
+    ],
+    "597-286.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/597/286.png",
+      "fdc32ad7e6ba3883d851b8fe013aa611419e63aa94b2e0d663b44cc360e3095e"
+    ],
+    "598-286.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/598/286.png",
+      "656e653b66a969cf989d7f67ec584d0619076d775dbc58a136075522d222f57f"
+    ],
+    "599-286.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/599/286.png",
+      "be5b81940b81972253593e373003349b218134f25e32fdf1306080be372cb83a"
+    ],
+    "600-286.png": [
+      "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/600/286.png",
+      "88f08cea92dc7b241724a90e59a7a8405d296b23ea8a2a701828533efe75caa4"
+    ],
+    "027.tif": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N60E027_Map.tif",
+      "4eb17cfec667a93f67cb1fbd37ac77369d7a205d7d9865d33b621462a412e7e9"
+    ],
+    "030.tif": [
+      "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N60E030_Map.tif",
+      "d87e4624609e66473230d6f5c06c459cc5e4355bb044881f4f891a470bd4cd53"
+    ]
+  },
+  "tiles": {
+    "0-0": "8d16916bed813645cdb069d8cd69c832d523a23e51f9ebb6d6776dbd154c6ae1",
+    "1-0": "87e118cd00a860d09a5e0b38c698330d972a7f93d12b6555c4e97ca39f57c3bb",
+    "2-0": "9ec1b41f5545b8507ec6791db50eec436c2f3e3a3feebfc58017fa0825af16e6",
+    "3-0": "509482199f4ed6b3e3470df1282f438deab8df951136dab6f82dd60c749d80e6",
+    "4-0": "33aad6c5be915ca80e9d235021bad56f0161e5210b385f6412c364d5ec2cea90",
+    "5-0": "aff47130a8cd6d837e42d3218568e5201a874e69994cb0a7d12999ef39bf9bb3",
+    "6-0": "0989d411a7f6489f08773c1dc8236f98dff46283e7d4587fca268ea13fe82294",
+    "7-0": "71f2ab4fc5ecb6f3c333fc6a0ddb479013f91a5eb58d502bd80b9256b7c6d787",
+    "0-1": "2fc4031d1b7716a94725f1c59122dea395aee325214cca88a30451cd060f2e1c",
+    "1-1": "a317aca3c94d8fb5684440c17f9764b471009ce096ce05871ca44877ad38c8d0",
+    "2-1": "9968517827d99347ae84cb7bd0ff300a17d61f8095bb859b69dc3a344cee8bcc",
+    "3-1": "3231ae0b1a27d6ed43d86478a806a6d293cb8ff517cf9c248ab70e85841cc087",
+    "4-1": "8631d0c5ee85368549a358af2985c6cbaa0eca1b2773b673a5cdc96b7c2d637c",
+    "5-1": "e6cd29269222196a08423a9585a3eb9586ab59cdba237b3a97d4efb532b5f048",
+    "6-1": "da4d402ab3ea0e655eb024c58dccbe5326990b74234bb97297610da9db00d1c1",
+    "7-1": "293ae498c443b0d50e353515440bde27bf06a5bd37952cb9fca1753145a3c11f",
+    "0-2": "3bc3f853db806e8055979a3848a6d0ab7839f5b951206b195edbcc0964e9b87e",
+    "1-2": "a8b4ae13f8ed745d8982149e8f8a52a1e75dd68bcdfc2c4192488b4146a1b2e3",
+    "2-2": "b7de68f2cbbd906fbbc35a8ef9a2262d758594f1bb342e642607aac865a70a9c",
+    "3-2": "dd255e70aabfab9abc2081144df4f691affa943549a40aa92bf6b56fe6781a0a",
+    "4-2": "00d4b5032c2b20d8034c9c2217335a62862137e4d7575da588c3d863ec724191",
+    "5-2": "1d33e78a2e8a3bb6cc292d8fc040cdff7a6e9678ef22b427234b3d1cab59a05d",
+    "6-2": "bd6119b1976195e3c37ce9e1da8775794d9d58b0d4e273cbfda22860c121f7d9",
+    "7-2": "209283601098ace53df444e092afab09848dd79529be0292510b694bdc0fcd97",
+    "0-3": "09d5f628f9809f8491c0d628198324132d2789b6ac4a11123914a3133c37ba54",
+    "1-3": "565c44943d3f95439a0ce9eecfb1bc4970006583b0065b8fc19bc16df762891a",
+    "2-3": "4c8cfbe7df53f6c86aa16c64190442a94aa2f74f07a112a71c4f6234763c24dc",
+    "3-3": "eab21c27f40c85b61beb66560998cfd318abad51187823aa641886af015b3096",
+    "4-3": "53a42011d7f1d47357492c82f5c255c349c3a9cd875eb1bc60e3be167ceba648",
+    "5-3": "8b0babd5f8b4d709e3b26638bf37e9c7701a3461a68126f52b7ac17444cad5b1",
+    "6-3": "b143a9bef3315283c65de3bf188f42ab2878f8783c5c2ef812b2622cbf1207b0",
+    "7-3": "74277ebbb6c4da7aa7c06f6264df418626094e8f84da5241274f7ffba7657243",
+    "0-4": "94498afab78c90292012ab9bee05d5d7593e8a1026c89826bfadc5be0a9565f2",
+    "1-4": "232179687808c454c0f6ca0118eef713b4f0d7fa0ec665844d8a6123208aaf6a",
+    "2-4": "79e3ee27a5c9aeeff9d8baef76412760e83884cbe09d669e5111ac4f2810ebf2",
+    "3-4": "ae6ab12b805401a2f35af8ed9e38bfa39b84bbff967d1e16d64a8867b6eb3909",
+    "4-4": "a73265e85c27a66d40412faf12b04f125d35b8b61c0203acaac1a2d16439cfc0",
+    "5-4": "65f883ac500f53c62bc6765a2128dc29a44c98971462f9a055f9ef0ab80ea3d5",
+    "6-4": "d43b32fa463b3721ffe5179ccd67acd5db46ef40277f2e046f005b5dd68f7b2f",
+    "7-4": "e6d9816108f4459aab7ff3bf0cd28cd959044294ec958e0706c7445a9ed162f0",
+    "0-5": "1cd77fd1b7c9f931e047e45439edbfda3c159f829f69266ab0dd762f123b008e",
+    "1-5": "69750afa4c0d1b3f99c822dece9e85c54710de71bce101911e0cf6ba7786b644",
+    "2-5": "8ab812f75cb5deb04681f3021b977daf8f763fed1772067a2c4913823ae33eb3",
+    "3-5": "4a1412a9976750f343fac81e16d81ed8cb8bf04dc91f14e05e408fb67d0a8f98",
+    "4-5": "9e540efba11b1dbd4d1f372e6555dc3646f8448f6cb78f6954ac713b50e75243",
+    "5-5": "a11d489c16bdb3866d32c818d2139d13d5a48456106c8b7d73d2235a9e0726da",
+    "6-5": "079b3edaba6bf11a487353b67666d28551afec288ea90bd48a7747aa7fa221f1",
+    "7-5": "0c23f7825f266be33c37b1d8dcc20d422319dcb93fc0cfa56c1d3fd7dfbee9d9",
+    "0-6": "b0545473cd0613793db8bb8e11b0e437b6a6ad6bab0842ca6a249dd2a47b75b5",
+    "1-6": "5e17d4447362a7d24e5bac7efc3a280340faa737715ecf41c0116e0117e3e0b1",
+    "2-6": "072c7295b67ecfcb27dca5f688987f4174a36104bbed19646ed6ecc8e9d77d13",
+    "3-6": "ca020420f7cb27249aa6454457d8f5943bd2b1e96df05393c72d41ac9d2d7c81",
+    "4-6": "2345fa343381666b26d92cf186e6e252199bc6545f6ac682601f44d431c01bce",
+    "5-6": "d99469ec00a78959d842b7e5e639d57f79f821a33fdd3cf9f824644ca4245e45",
+    "6-6": "0f8fcb77f28000af7d2f7843541d772ab46067fdb008ac96476e122a140bdad4",
+    "7-6": "5da51e52765f4bfc253fff98a5b296730ac12eb6d983837da6594ff0364dc45d",
+    "0-7": "cdbea02b7d25ff3dc69757c0a1f90258bce73b4c69516bbe9183b302502f3dc1",
+    "1-7": "c993b909fd3a5ef71f057af5b9ce077bd474224e9c8767c7d4f66aad6aa20f2f",
+    "2-7": "4c002747eb14429737eb34bdb79830bba98287724ac648a993524d224c59fd3e",
+    "3-7": "57c06433005510635ea8d7ebbda0ee292b9bba9c0704454980ee84d0281216fb",
+    "4-7": "c8c99eac2e4f3a8e8bae467f4aeedf8cfc83fbbf3089c4895fe6e855a1fdea58",
+    "5-7": "188ff4784a7818c69b452dbe1a684a4b16ac9e6bce4920d186d1b029c28bd773",
+    "6-7": "3948bb40fdb071bbf41c70f8ac1771f709873a6e5c87e4c497ddcb8245719771",
+    "7-7": "f4d4edee3cd02060725da1ed5e95424849a57cf8c262c20f47ea07632b977b35"
+  }
+}
