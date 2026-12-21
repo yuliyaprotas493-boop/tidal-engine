@@ -1,14 +1,17 @@
 import {WindowGrid} from './stream.js';
 import init,{open_atlas} from './tidal_atlas.js';
 const el=id=>document.getElementById(id), canvas=el('view'), status=el('status');
-let lite=new URLSearchParams(location.search).get('q')==='low'||(!location.search&&innerWidth<750);
+const qParam=new URLSearchParams(location.search).get('q');
+let lite=qParam==='low'||(!location.search&&innerWidth<750);
+const ultra=qParam==='ultra';
 function qualityLabel(){
  el('quality').href=lite?'?q=high':'?q=low';
 el('quality').textContent=lite?'切换精细画质':'切换节能画质';
 }
 qualityLabel();
 function size(){
- const ratio=Math.min((lite?960:2560)/innerWidth,(lite?600:1440)/innerHeight,devicePixelRatio);
+ const maxW=lite?960:(ultra?2560:1920), maxH=lite?600:(ultra?1440:1080);
+ const ratio=Math.min(maxW/innerWidth,maxH/innerHeight,devicePixelRatio);
  canvas.width=Math.round(innerWidth*ratio);canvas.height=Math.round(innerHeight*ratio);
 }
 size();
