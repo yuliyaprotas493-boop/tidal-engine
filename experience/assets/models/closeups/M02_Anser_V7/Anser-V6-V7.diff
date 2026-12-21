@@ -1,0 +1,324 @@
+--- V6/authoring/make.py
++++ V7/authoring/make.py
+@@ -5,6 +5,7 @@
+ from math import sin, cos, pi
+ sys.path.insert(0,str(Path(__file__).resolve().parent))
+ from head_geometry import sculpt
++from orbit import orbit_offset,cheek_ruff
+ from wing_research import STATIONS, pspline, surface, normal as shell_normal, uv_at, smooth as ss
+ P=Path(__file__).resolve().parent; D=P.parent; OUT=D/'hero'; E=D/'evidence'; OUT.mkdir(parents=True,exist_ok=True); E.mkdir(parents=True,exist_ok=True)
+ bpy.ops.wm.read_factory_settings(use_empty=True)
+@@ -14,9 +15,9 @@
+ def rgb(h):
+  return tuple(((int(h[i:i+2],16)/255+.055)/1.055)**2.4 for i in (0,2,4))
+ M=[mat('Plumage / hand-painted contours',rgb('887a68')),mat('Slate remiges',rgb('514c48')),mat('Large coverts',rgb('887e6f')),mat('Secondary feather tips',rgb('b0a796')),mat('Inner coverts',rgb('70685c')),mat('Rachis',rgb('716959')),mat('Bill / warm salmon',rgb('bc7753'),.55),mat('Tomia and nostril',rgb('5c493c'),.57),mat('Bill nail',rgb('dfbe9f')),mat('Tarsus and palm',rgb('ca8144')),mat('Eye',rgb('171513'),.20),mat('Eye rim',rgb('5c4b3c')),mat('White tail coverts',rgb('d7d3be')),mat('Scapulars',rgb('796e5f'))]
+-im=bpy.data.images.load(str(P/'plumage_head_v6.png'));im.pack();nt=M[0].node_tree;n=nt.nodes.new('ShaderNodeTexImage');n.image=im;nt.links.new(n.outputs['Color'],nt.nodes.get('Principled BSDF').inputs['Base Color'])
++im=bpy.data.images.load(str(P/'plumage_head_v7.png'));im.pack();nt=M[0].node_tree;n=nt.nodes.new('ShaderNodeTexImage');n.image=im;nt.links.new(n.outputs['Color'],nt.nodes.get('Principled BSDF').inputs['Base Color'])
+ M.append(mat('Plumage / feather vane atlas',rgb('817565')));vim=bpy.data.images.load(str(P/'vanes.png'));vim.pack();nt=M[-1].node_tree;n=nt.nodes.new('ShaderNodeTexImage');n.image=vim;nt.links.new(n.outputs['Color'],nt.nodes.get('Principled BSDF').inputs['Base Color'])
+-for m,name,strength in ((M[0],'plumage_head_normal_v6.png',.57),(M[-1],'vanes_micro_normal.png',.56)):
++for m,name,strength in ((M[0],'plumage_head_normal_v7.png',.57),(M[-1],'vanes_micro_normal.png',.56)):
+  image=bpy.data.images.load(str(P/name));image.colorspace_settings.name='Non-Color';image.pack()
+  nt=m.node_tree;tx=nt.nodes.new('ShaderNodeTexImage');tx.image=image;normal=nt.nodes.new('ShaderNodeNormalMap');normal.inputs['Strength'].default_value=strength
+  nt.links.new(tx.outputs['Color'],normal.inputs['Color']);nt.links.new(normal.outputs['Normal'],nt.nodes.get('Principled BSDF').inputs['Normal'])
+@@ -86,24 +87,68 @@
+  return [(1-t)*p1[0]+t*p2[0]]+[.5*(2*b+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t) for a,b,c,d in list(zip(p0,p1,p2,p3))[1:]]
+ # longitudinal section: y, width, height, centre z. tapered neck, cheeks, crown and forehead
+ body=[(-.286,.002,.004,.055),(-.254,.045,.033,.05),(-.204,.082,.056,.044),(-.128,.107,.079,.04),(-.045,.119,.09,.04),(.025,.116,.095,.045),(.084,.094,.085,.05),(.128,.068,.066,.062),(.175,.047,.05,.078),(.219,.039,.043,.092),(.254,.035,.037,.108),(.274,.038,.039,.124),(.294,.043,.039,.136),(.311,.044,.040,.139),(.325,.041,.037,.139),(.339,.0345,.033,.139),(.351,.028,.027,.135),(.362,.017,.017,.128),(.369,.002,.003,.123)]
++
++def head_params(y):
++ i=next((i for i in range(len(body)-1) if y<=body[i+1][0]),len(body)-2)
++ return spline(body,i,max(0.,min(1.,(y-body[i][0])/(body[i+1][0]-body[i][0]))))
+ def head_x(y,z):
+- i=next(i for i in range(len(body)-1) if y<=body[i+1][0]); _,rx,rz,cz=spline(body,i,(y-body[i][0])/(body[i+1][0]-body[i][0]))
++ _,rx,rz,cz=head_params(y)
+  return rx*max(0,1-((z-cz)/rz)**2)**.5
++def head_uv(x,y,z):
++ _,rx,rz,cz=head_params(y)
++ from math import acos
++ a=acos(max(-1,min(1,(z-cz)/rz)))
++ return ((y+.286)/.656,.5+(1 if x>=0 else -1)*a/(2*pi))
++def body_point(y,a):
++ _,rx,rz,cz=head_params(y); x=sin(a)*rx;z=cz+cos(a)*rz
++ if .301<y<.337 and abs(x)>.010:
++  x+=(1 if x>0 else -1)*orbit_offset(y,z)
++ return Vector((x,y,z))
++def body_norm(y,a):
++ dy=body_point(y+.00023,a)-body_point(y-.00023,a)
++ da=body_point(y,a+.0019)-body_point(y,a-.0019)
++ return da.cross(dy).normalized()
+ def trunk(low):
+- nr=26 if low else 56;sub=2 if low else 4;R=[]
+- for q in range((len(body)-1)*sub+1):
+-  i=min(q//sub,len(body)-2);t=q/sub-i;y,rx,rz,cz=spline(body,i,t);row=[]
+-  for j in range(nr+1):
+-   a=(j/nr-.5)*2*pi;row.append(vert((sin(a)*rx,y,cz+cos(a)*rz),shoulder_weight(sin(a)*rx,y,cz+cos(a)*rz,wb(y)),((y+.286)/.656,j/nr)))
+-  R.append(row)
+- ringmesh(R,lambda i,j:0)
++ # Keep the original torso/neck grid. Additional knots are needed only in
++ # the orbit and close feather belt instead of subdividing the whole head.
++ nr=26 if low else 56;sub=2 if low else 4
++ src=[spline(body,min(q//sub,len(body)-2),q/sub-min(q//sub,len(body)-2))[0] for q in range((len(body)-1)*sub+1)]
++ coarse=[j/nr for j in range(nr+1)]
++ angles=[]
++ for j in range(nr):
++  a=abs(((j+.5)/nr-.5)*2*pi)
++  dens=3 if .82<a<1.78 and not low else 1
++  angles.extend((j+q/dens)/nr for q in range(dens))
++ angles.append(1.)
++ idx=[min(range(len(angles)),key=lambda i:abs(angles[i]-u)) for u in coarse]
++ def knot(y,ts):
++  row=[]
++  for t in ts:
++   a=(t-.5)*2*pi
++   x,_,z=body_point(y,a)
++   row.append(vert((x,y,z),shoulder_weight(x,y,z,wb(y)),((y+.286)/.656,t)))
++  return row
++ ylo=[y for y in src if y<.295]
++ mid=sorted(set([y for y in src if .295<=y<=.343]+[.296+.00095*q for q in range(50)]))
++ yhi=[y for y in src if y>.343]
++ pre=[knot(y,coarse) for y in ylo]; hi=[knot(y,angles) for y in mid]; aft=[knot(y,coarse) for y in yhi]
++ for r in (pre,hi,aft):ringmesh(r,lambda i,j:0)
++ for j in range(nr):
++  u=idx[j];v=idx[j+1];a=pre[-1][j];b=pre[-1][j+1];c=hi[0][v]
++  face((a,b,c),0)
++  for q in reversed(range(u,v)):face((a,hi[0][q+1],hi[0][q]),0)
++  a=aft[0][j];b=aft[0][j+1];c=hi[-1][u];d=hi[-1][v]
++  face((d,b,a),0)
++  for q in range(u,v):face((a,hi[-1][q],hi[-1][q+1]),0)
++ cheek_ruff(vert,face,body_point,body_norm,shoulder_weight_for_point,norms,low)
++def shoulder_weight_for_point(x,y,z):return shoulder_weight(x,y,z,wb(y))
+ def ell(center,radii,m,w,low=False):
+  n=10 if low else 18;k=6 if low else 10;R=[]
+  for i in range(k+1):
+   b=-pi/2+pi*i/k;r=max(.0001,cos(b));R.append([vert((center[0]+radii[0]*r*cos(t*2*pi/n),center[1]+radii[1]*r*sin(t*2*pi/n),center[2]+radii[2]*sin(b)),w) for t in range(n+1)])
+  ringmesh(R,lambda i,j:m)
+ def bill(low):
+- sculpt(vert,face,mat,rgb,M,low,head_x)
++ sculpt(vert,face,mat,rgb,M,low,head_x,head_uv)
+ def feather(start,end,r,matid,w,tip=1,shaft=True,side=1,along=None):
+  # Cambered vane with a tapered tip and narrow pale distal fringe.
+  a,b=Vector(start),Vector(end);v=b-a;u=Vector((-v.y,v.x,0)).normalized();rows=[]
+@@ -293,7 +338,7 @@
+  bone.color.palette={'Body and feet':'THEME04','Wing structure':'THEME03','Primary quills + tips':'THEME02'}[key]
+ sets['Primary quills + tips'].is_visible=False
+ rig.asset_mark()
+-rig.asset_data.description='V6 study: orbital structure, bill and retained flight rig. Conforming coverts, independent primary shaft and tip actions. 3104 pose is illustrative.'
++rig.asset_data.description='V7 study: orbital structure, bill and retained flight rig. Conforming coverts, independent primary shaft and tip actions. 3104 pose is illustrative.'
+ bpy.context.preferences.filepaths.save_version=0
+ bpy.ops.wm.save_as_mainfile(filepath=str(P/'Anser-Cinematic.blend'),compress=True)
+ 
+--- V6/authoring/head_geometry.py
++++ V7/authoring/head_geometry.py
+@@ -6,8 +6,9 @@
+ from mathutils import Vector
+ import bpy
+ from pathlib import Path
++from orbit import add_eye
+ 
+-def sculpt(vert,face,mat,rgb,M,low,head_x):
++def sculpt(vert,face,mat,rgb,M,low,head_x,head_uv):
+  def material(name,color,rough):
+   M.append(mat(name,rgb(color),rough))
+   return len(M)-1
+@@ -15,11 +16,6 @@
+  tex=bpy.data.images.load(str(Path(__file__).resolve().with_name('bill_horn_v6.png')));tex.pack()
+  nt=M[pink].node_tree;node=nt.nodes.new('ShaderNodeTexImage');node.image=tex
+  nt.links.new(node.outputs['Color'],nt.nodes.get('Principled BSDF').inputs['Base Color'])
+- lid=material('Eye / feather-adjacent eyelid','58483d',.70)
+- margin=material('Eye / fine eyelid margin','4e3c32',.60)
+- iris=material('Eye / deep umber iris','34241b',.33)
+- iris_inner=material('Eye / inner brown iris','2b211a',.33)
+- pupil=material('Eye / pupil','140e0b',.33)
+  # Station: y, half-width, seam height, dorsal rise, ventral fall.
+  rows=[(.338,.0245,.1265,.024,.0080),(.348,.0275,.1250,.023,.0100),(.357,.0284,.1239,.021,.0105),
+        (.368,.0260,.1228,.017,.0100),(.380,.0223,.1210,.014,.0095),(.392,.0193,.1198,.0118,.0086),
+@@ -58,22 +54,4 @@
+   c=vert((0,y,params(y)[1]),'head',((y-.338)/.0847,0))
+   for j in range(n):
+    face((c,rr[i][j+1],rr[i][j]) if i else (c,rr[i][j],rr[i][j+1]),pink)
+- # Almond aperture. The margin has its own three-dimensional profile and meets the surrounding head.
+- n=32 if low else 68
+- for k in (-1,1):
+-  def eye(a,r,depth):
+-   c=cos(a);s=sin(a)
+-   y=.3187+.00725*r*c
+-   z=.1511+.00485*r*s*(.70+.30*abs(s))+.00050*r*c
+-   x=head_x(y,z)+depth
+-   return (k*x,y,z)
+-  rr=[]
+-  for r,depth in [(0.0001,.00225),(.40,.00215),(.50,.00208),(.73,.00185),(.88,.00140),(1,.00104),(1.035,.00114),(1.075,.00100),(1.13,.00049),(1.23,-.00012)]:
+-   rr.append([vert(eye(2*pi*j/n,r,depth),'head') for j in range(n)])
+-  for i,m in enumerate((pupil,pupil,iris_inner,iris,iris,margin,margin,lid,lid)):
+-   for j in range(n):
+-    b=(j+1)%n
+-    face((rr[i][j],rr[i+1][j],rr[i+1][b],rr[i][b]),m,flip=k<0)
+-  c=vert(eye(0,0,.00225),'head')
+-  for j in range(n):
+-   face((c,rr[0][j],rr[0][(j+1)%n]),pupil,flip=k<0)
++ add_eye(vert,face,mat,rgb,M,low,head_x,head_uv)
+--- V6/authoring/orbit.py
++++ V7/authoring/orbit.py
+@@ -0,0 +1,103 @@
++"""White-fronted goose orbital anatomy. +Y rostral, metres. No reference pixels."""
++from math import cos, sin, pi, exp, sqrt
++from mathutils import Vector
++from pathlib import Path
++import bpy
++CY=.3190
++CZ=.1516
++AY=.00675
++AZ=.00472
++
++def ease(a,b,v):
++ t=min(1,max(0,(v-a)/(b-a)))
++ return t*t*(3-2*t)
++
++def coords(y,z):
++ u=(y-CY)/AY
++ v=(z-CZ-.00058*u)/AZ
++ return u,v
++
++def orbit_offset(y,z):
++ u,v=coords(y,z)
++ r=sqrt(u*u+(v*.95)**2)
++ # Eye nest cut into skull and feather bed. Narrow brow reads as shadow,
++ # not a separate ring: converges at the rear canthus; fades into cheek.
++ hollow=-.0039*(1-ease(.61,1.86,r))
++ brow=.00043*exp(-((v-1.06)/.36)**2-(u/.94)**2)*ease(.75,1.32,r)
++ return hollow+brow
++
++def add_eye(vert,face,mat,rgb,M,low,head_x,head_uv):
++ def material(name,color,rough,spec=.5):
++  m=mat(name,rgb(color),rough);shader=m.node_tree.nodes.get('Principled BSDF')
++  shader.inputs['Specular IOR Level'].default_value=spec
++  M.append(m)
++  return len(M)-1,m,shader
++ lid,_m,_p=material('Eye / warm shadowed upper and lower lid','4b362d',.77,.33)
++ margin,_m,_p=material('Eye / medial canthus','39251d',.72,.28)
++ lens,m,p=material('Eye / transparent film over umber iris','3c2820',.425,.275)
++ # Effective optical response while keeping the entire iris readable in
++ # native glTF: one dielectric, no double glass, no emission or painted catchlights.
++ p.inputs['IOR'].default_value=1.357
++ tx=m.node_tree.nodes.new('ShaderNodeTexImage')
++ tx.image=bpy.data.images.load(str(Path(__file__).resolve().with_name('iris_v7.png')));tx.image.pack()
++ m.node_tree.links.new(tx.outputs['Color'],p.inputs['Base Color'])
++ n=48 if low else 80
++ for k in (-1,1):
++  def ring(a,r,depth,follow):
++   u,v=cos(a),sin(a)
++   y=CY+AY*r*u
++   # natural lidding: narrower upper nasal corner, flatter outer lower edge
++   z=CZ+AZ*r*v*(.76+.24*abs(v))+.00058*r*u-.00017*r*(1-abs(v))*u
++   x=head_x(y,z)+depth+follow*orbit_offset(y,z)
++   return (k*x,y,z)
++  rows=[]
++  # Subsurface bulb with limbal shade, pinched knitted tips of the
++  # aperture, then feather-tinted surround. Blend at the HEAD SURFACE, not a disc.
++  for r,d,f in [(.001,-.00066,.08),(.24,-.00073,.08),(.51,-.00084,.09),(.72,-.00098,.11),
++                (.89,-.00112,.18),(.985,-.00135,.24),(1.022,-.00045,.60),
++                (1.069,.00015,.87),(1.127,.00015,1.),(1.203,.00002,1.),(1.35,-.00062,1.)]:
++   ids=[]
++   for j in range(n):
++    a=2*pi*j/n; pt=ring(a,r,d,f)
++    coord=(.5+.486*r*cos(a),.5+.486*r*sin(a)) if r<=.985 else head_uv(pt[0],pt[1],pt[2])
++    ids.append(vert(pt,'head',coord))
++   rows.append(ids)
++  for i,q in enumerate((lens,lens,lens,lens,lens,margin,lid,0,0,0)):
++   for j in range(n):
++    b=(j+1)%n
++    face((rows[i][j],rows[i+1][j],rows[i+1][b],rows[i][b]),q,flip=k<0)
++  c=vert(ring(0,0,-.00066,.08),'head',(.5,.5))
++  for j in range(n):face((c,rows[0][j],rows[0][(j+1)%n]),lens,flip=k<0)
++
++def cheek_ruff(vert,face,body_point,body_norm,skin,normal_map,low):
++ """Skin-conforming tapered individual contours, intentionally sparse around orbit."""
++ rows=(-1.9,-1.69,-1.47,-1.24,-1.01,-.78,.77,.99,1.21,1.43,1.65,1.87)
++ def patch(y,a):
++  # smooth loft sample, not endpoint placement.
++  p=body_point(y,a);return p,body_norm(y,a)
++ for i,a in enumerate(rows):
++  for j in range(6 if low else 8):
++   # begin just behind white lore; feather direction points back/down.
++   Y=.339-.00685*j+.0017*sin(j*2.88+i*1.77)+.0019*(i%2)
++   a0=a+.027*sin(j*3.76+i*1.42)
++   L=.0102*(1+.17*sin(i*1.98+j*1.07))
++   W=.079*(1+.11*cos(i*2.23+j*4.18))
++   centers=[body_point(Y-L*v,a0+(1 if a>0 else -1)*.086*v) for v in (0,.5,1)]
++   if any((p.y-CY)**2/((AY*1.55)**2)+(p.z-CZ)**2/((AZ*1.78)**2)<1. for p in centers):continue
++   if min(Y-L,.33)<.278:continue
++   part=[]
++   for v in (0,.23,.5,.76,.93,1):
++    y=Y-L*v
++    w=W*(.13+.87*sin(v*pi)**.62)
++    segment=[]
++    for u in (-1,-.49,0,.49,1):
++     angle=a0+(1 if a>0 else -1)*.077*v*(1+.28*sin(j+i))+w*u
++     p,n=patch(y,angle)
++     # Quill root below the shell. Low lip is not a hard edge or a plate.
++     h=-.00020+.00029*ease(.38,1,v)-abs(u)**2*.00014+.00004*sin(pi*v)*(1-u*u)
++     pt=p+n*h
++     z=vert(pt,skin(p.x,p.y,p.z),((y+.286)/.656,angle/(2*pi)+.5));normal_map[z]=n;segment.append(z)
++    part.append(segment)
++   for s in range(len(part)-1):
++    for u in range(len(part[s])-1):
++     face((part[s][u],part[s][u+1],part[s+1][u+1],part[s+1][u]),0,flip=True)
+--- V6/authoring/paint_v7.py
++++ V7/authoring/paint_v7.py
+@@ -0,0 +1,57 @@
++"""Procedural halftone detail only; the entire V6 bill map is preserved verbatim."""
++from pathlib import Path
++import numpy as np
++from PIL import Image
++p=Path(__file__).resolve().parent
++r=np.random.default_rng(708)
++old=np.array(Image.open(p/'plumage_head_v6.png').convert('RGB'),dtype=np.float32)
++normal=np.array(Image.open(p/'plumage_head_normal_v6.png').convert('RGB'),dtype=np.float32)/127.5-1
++H,W=old.shape[:2]
++def ease(a,b,x):
++ t=np.clip((x-a)/(b-a),0,1);return t*t*(3-2*t)
++lift=np.zeros((H,W),np.float32);pigm=lift.copy();mass=lift.copy()
++for row,y in enumerate(np.arange(-.008,1.015,.011)):
++ for j,x in enumerate(np.arange(.827,1.015,.0081)):
++  sy=y+r.uniform(-.0034,.0034)
++  sx=x+r.uniform(-.0023,.0023)+.00405*(row%2)
++  L=r.uniform(.0063,.0096);R=r.uniform(.0051,.0077)
++  ii=np.arange(max(0,int((sx-1.6*L)*W)),min(W,int((sx+1.6*L)*W)+1))
++  jj=np.arange(max(0,int((sy-2.7*R)*H)),min(H,int((sy+2.7*R)*H)+1))
++  if not len(ii) or not len(jj):continue
++  along=-(ii[None,:]/(W-1)-sx)/L
++  cross=(jj[:,None]/(H-1)-sy)/R
++  cross=cross+np.sin((sy-.5)*2*np.pi)*(.42+.21*along)*along
++  taper=.45+.55*np.sqrt(np.maximum(0,1-(along*.83-.1)**2))
++  border=np.sqrt((cross/np.maximum(.45,taper))**2+(along*.83-.1)**2)
++  foot=(1-ease(.78,1.06,border))*ease(-1.19,-.33,along)
++  fringe=np.exp(-13*(border-.81)**2)*ease(.05,.62,along)
++  shaft=np.exp(-87*cross**2)*(1-ease(.65,.97,along))*ease(-.75,.2,along)
++  fine=np.sin((along-.44*np.abs(cross)+.14*cross**2)*31+r.uniform(0,6.28))*.48
++  jjii=np.ix_(jj,ii)
++  mass[jjii]+=foot
++  pigm[jjii]+=foot*(r.uniform(-2.3,2.6)+fine*.94+3.9*shaft)+3.5*fringe*foot
++  lift[jjii]+=foot*(.13+.17*shaft+.056*fine)+.16*fringe*foot
++dot=pigm/np.maximum(1,mass*.88)
++ly,lx=np.gradient(lift)
++Y,X=np.ogrid[:H,:W];met=X/(W-1)*.656-.286;phi=(.5-Y/(H-1))*2*np.pi
++fa=ease(.272,.298,met)*(1-ease(.349,.372,met))*(.72+.28*np.sin(phi)**2)
++# Respect V6 colour zones, focus actual directional feather signal near cheek.
++out=old+((dot-1.7+1.6*np.sin(35*met+phi*3))*fa)[...,None]
++Image.fromarray(np.uint8(np.clip(out,0,255))).save(p/'plumage_head_v7.png',optimize=True)
++normal[:,:,0]-=lx*(2.1*fa)
++normal[:,:,1]+=ly*(2.1*fa)
++normal/=np.maximum(.001,np.linalg.norm(normal,axis=2,keepdims=True))
++Image.fromarray(np.uint8(np.clip((normal+1)*127.5,0,255))).save(p/'plumage_head_normal_v7.png',optimize=True)
++N=512;Y,X=np.ogrid[:N,:N]
++x=(X+.5)/N*2-1;y=1-(Y+.5)/N*2
++ang=np.arctan2(y+.014,x-.052)
++rad=np.hypot(x-.052,y+.014)
++threads=np.zeros_like(rad)
++for i in range(9,85,7):
++ threads+=np.sin(i*ang-16*rad+r.uniform(0,6.28))*(.75 if i<51 else .43)
++iris=np.array([44.,31.,23.])[None,None,:]+((1.35+1.05*ease(.41,.64,rad))*threads+2.0*np.sin(ang*6+rad*16)-8*ease(.72,.97,rad))[...,None]
++pupil=np.array([14.5,10.8,8.2])[None,None,:]
++u=ease(.425,.493,rad)
++c=pupil*(1-u[...,None])+iris*u[...,None]
++c+=r.normal(0,.42,rad.shape)[...,None]
++Image.fromarray(np.uint8(np.clip(c,0,255))).save(p/'iris_v7.png',optimize=True)

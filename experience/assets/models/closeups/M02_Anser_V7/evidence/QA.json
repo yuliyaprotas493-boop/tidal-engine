@@ -1,0 +1,37 @@
+{
+  "baseline": {
+    "bytes": 2730592,
+    "sha256": "e4cd5294b81697509b242cee37b1ff342fe1026c766c2f29c07c9c362893af9f",
+    "triangles": 52196
+  },
+  "revision": {
+    "bytes": 3258672,
+    "sha256": "330b50790e0122ce72dac28b3ad6b382ab573a20743bbc819c2ea72bb58b137c",
+    "triangles": 66228
+  },
+  "joint_count": 62,
+  "unchanged_sampled_animation_tracks": 558,
+  "inverse_bind_equal": true,
+  "unchanged_triangle_and_weights_by_material": [
+    "Bill / keratin, tomia and nares",
+    "Bill nail",
+    "Covert field / matte continuous upper & underwing",
+    "Inner coverts",
+    "Plumage / feather vane atlas",
+    "Rachis",
+    "Tarsus and palm"
+  ],
+  "changed_previous_material_geometry": [
+    "Eye / deep umber iris",
+    "Eye / feather-adjacent eyelid",
+    "Eye / fine eyelid margin",
+    "Eye / inner brown iris",
+    "Eye / pupil",
+    "Plumage / hand-painted contours"
+  ],
+  "new_material_geometry": [
+    "Eye / medial canthus",
+    "Eye / transparent film over umber iris",
+    "Eye / warm shadowed upper and lower lid"
+  ]
+}
