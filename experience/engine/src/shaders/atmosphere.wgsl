@@ -25,6 +25,10 @@ struct SceneUniform {
 
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
+
+@group(2) @binding(0) var pbr_albedo: texture_2d<f32>;
+@group(2) @binding(1) var pbr_detail: texture_2d<f32>;
+@group(2) @binding(2) var pbr_sampler: sampler;
 // 2048 sun shadow map, PCF 3x3. Returns 1 = lit, 0 = shadowed.
 fn shadow_factor(wp: vec3<f32>) -> f32 {
     if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
@@ -102,6 +106,7 @@ struct VertexInput {
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
     @location(3) aux: f32,
+    @location(4) uv: vec2<f32>,
 };
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -109,6 +114,7 @@ struct VertexOutput {
     @location(1) color: vec3<f32>,
     @location(2) world_position: vec3<f32>,
     @location(3) aux: f32,
+    @location(4) uv: vec2<f32>,
 };
 
 // ---- 统一常量（视觉参数，非实测；与契约 §3 逐字一致）----
@@ -155,6 +161,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     output.color = input.color;
     output.world_position = input.position;
     output.aux = input.aux;
+    output.uv = input.uv;
     return output;
 }
 
@@ -193,31 +200,54 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let air = 1.0-exp(-0.0034*max(distance(wp,cam_pos)-9.0,0.0));
         return output_color(mix(wing,scene.fog_color_density.rgb,air));
     }
-    let ndotl = max(dot(n, sun_dir), 0.0);
-    let hemi = hemisphere_ambient(n);
-    let direct = sun_direct(ndotl) * shadow_factor(wp);
-
-    // 低幅低频程序化微噪声：世界坐标驱动，幅度 ≤8%，单 octave，避免远景闪烁。
-    let grain = 1.0 - GRAIN_AMPLITUDE + GRAIN_AMPLITUDE * value_noise(wp.xz * NOISE_FREQ_PER_M);
-    // albedo = 顶点色（已含烘焙 AO 与分区色）。
-    let albedo = input.color * grain;
-
-    // 极小轮廓光：乘 (0.3 + 0.7*ndotl)，背光面不形成发光边。
-    let rim_factor = fresnel_rim(n, view_dir, RIM_STRENGTH) * (0.3 + 0.7 * ndotl);
-    var lit = albedo * (hemi * contact_ao(input.aux) + direct);
-    if (input.aux < 0.0) {
-        let view_dir2 = normalize(camera.camera_position.xyz - wp);
-        let through = pow(max(dot(view_dir2, -sun_dir), 0.0), 3.0);
-        lit += albedo * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w
-            * through * 0.55 * shadow_factor(wp);
+    var n_eff = n;
+    var albedo = input.color;
+    var rough = 0.85;
+    var foliage_sss = 0.0;
+    let has_pbr = input.uv.x >= 0.0;
+    if (has_pbr) {
+        let tex_alb = textureSampleLevel(pbr_albedo, pbr_sampler, input.uv, 0.0);
+        if (tex_alb.a < 0.45) { discard; }
+        let tex_det = textureSampleLevel(pbr_detail, pbr_sampler, input.uv, 0.0);
+        albedo = input.color * tex_alb.rgb;
+        rough = clamp(tex_det.b, 0.25, 0.96);
+        foliage_sss = tex_det.a;
+        let up_ref = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.92);
+        let tang = normalize(cross(up_ref, n));
+        let bitang = cross(n, tang);
+        let bump = (tex_det.rg * 2.0 - vec2<f32>(1.0)) * 0.38;
+        n_eff = normalize(n + tang * bump.x + bitang * bump.y);
+    } else {
+        let grain = 1.0 - GRAIN_AMPLITUDE + GRAIN_AMPLITUDE * value_noise(wp.xz * NOISE_FREQ_PER_M);
+        albedo = input.color * grain;
     }
-    lit += scene.sun_color_intensity.rgb * rim_factor;
-    // Meadow canopy breakup + shed wood fibre, in linear space.
+
+    let ndotl = max(dot(n_eff, sun_dir), 0.0);
+    let hemi = hemisphere_ambient(n_eff);
+    let shad = shadow_factor(wp);
+    let direct = sun_direct(ndotl) * shad;
+
+    let half_v = normalize(sun_dir + view_dir);
+    let spec_pow = mix(36.0, 6.0, rough);
+    let spec_str = mix(0.18, 0.03, rough);
+    let spec = pow(max(dot(n_eff, half_v), 0.0), spec_pow) * spec_str * ndotl * shad;
+
+    let rim_factor = fresnel_rim(n_eff, view_dir, RIM_STRENGTH) * (0.3 + 0.7 * ndotl);
+    var lit = albedo * (hemi * contact_ao(input.aux) + direct)
+        + scene.sun_color_intensity.rgb * (spec * scene.sun_color_intensity.w + rim_factor);
+    if (input.aux < 0.0 || foliage_sss > 0.25) {
+        let through = pow(max(dot(view_dir, -sun_dir), 0.0), 2.5);
+        let sss_w = max(foliage_sss, 0.55);
+        lit += albedo * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w
+            * (through * 0.52 + 0.10 * (1.0 - ndotl)) * sss_w * shad;
+    }
     let dist = length(wp - cam_pos);
-    let leaves = value_noise(wp.xy * 2.7 + wp.z * 1.3);
-    let canopy = smoothstep(53.0, 85.0, dist) * smoothstep(0.006,0.035,input.color.g - input.color.r);
-    if (canopy > 0.5 && leaves < 0.32) { discard; }
-    lit *= (1.0 + canopy * (leaves - 0.4)) * vec3<f32>(0.80,0.83,0.88);
+    if (!has_pbr) {
+        let leaves = value_noise(wp.xy * 2.7 + wp.z * 1.3);
+        let canopy = smoothstep(53.0, 85.0, dist) * smoothstep(0.006,0.035,input.color.g - input.color.r);
+        if (canopy > 0.5 && leaves < 0.32) { discard; }
+        lit *= (1.0 + canopy * (leaves - 0.4)) * vec3<f32>(0.80,0.83,0.88);
+    }
     if (abs(wp.x) < 3.0 && wp.z > 0.45 && wp.z < 4.9) {
         let uv2 = select(wp.xy, wp.zx, abs(n.y) > 0.7);
         let fibre = value_noise(uv2 * vec2<f32>(97.0, 5.0));

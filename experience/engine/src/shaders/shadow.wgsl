@@ -1,4 +1,4 @@
-// shadow.wgsl — depth-only sun shadow pass (item 2).
+// shadow.wgsl — sun shadow pass with alpha-cutout foliage support.
 struct CameraUniform {
     view_proj: mat4x4<f32>,
     sun_exposure: vec4<f32>,
@@ -15,13 +15,35 @@ struct SceneUniform {
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
+
+@group(1) @binding(0) var pbr_albedo: texture_2d<f32>;
+@group(1) @binding(1) var pbr_detail: texture_2d<f32>;
+@group(1) @binding(2) var pbr_sampler: sampler;
+
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
     @location(3) aux: f32,
+    @location(4) uv: vec2<f32>,
 };
+struct VsOut {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
 @vertex
-fn vs_main(input: VertexInput) -> @builtin(position) vec4<f32> {
-    return scene.light_view_proj * vec4<f32>(input.position, 1.0);
+fn vs_main(input: VertexInput) -> VsOut {
+    var out: VsOut;
+    out.clip_position = scene.light_view_proj * vec4<f32>(input.position, 1.0);
+    out.uv = input.uv;
+    return out;
+}
+
+@fragment
+fn fs_main(input: VsOut) {
+    if (input.uv.x >= 0.0) {
+        let a = textureSampleLevel(pbr_albedo, pbr_sampler, input.uv, 0.0).a;
+        if (a < 0.45) { discard; }
+    }
 }
