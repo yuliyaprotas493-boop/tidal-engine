@@ -12,9 +12,9 @@ export class WindowGrid {
   this.peak=0;
  }
  async read(key) {
-  const response=await fetch('tiles/'+key+'.gz',{signal:AbortSignal.timeout(15000)});
+  const response=await fetch('tiles/'+key+'.gz.b64',{signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error('读取失败 '+key);
-  const raw=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const b64=await response.text();const bin=atob(b64.replace(/\s/g,''));const gz=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)gz[i]=bin.charCodeAt(i);const raw=await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   if(raw.byteLength!==460800)throw Error('瓦片长度异常 '+key);
   const sum=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));
   const hex=Array.from(sum,b=>b.toString(16).padStart(2,'0')).join('');

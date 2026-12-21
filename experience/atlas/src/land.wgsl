@@ -66,10 +66,62 @@ fn noise(x:vec2f)->f32{
  let i=floor(x);let t=fract(x);let u=t*t*(3.-2.*t);
  return mix(mix(hash(i),hash(i+vec2f(1,0)),u.x),mix(hash(i+vec2f(0,1)),hash(i+1.),u.x),u.y);
 }
-fn cloud(x:vec2f)->f32{
- let m=mat2x2f(1.63,1.21,-1.21,1.63);
- let y=m*x;let z=m*y;
- return noise(x)*.52+noise(y)*.27+noise(z)*.14+noise(m*z)*.07;
+@group(0) @binding(3) var field:texture_3d<f32>;
+@group(0) @binding(4) var tri:sampler;
+const FLOOR=1750.;
+const ROOF=2850.;
+fn density(p:vec3f)->f32{
+ let v=(p+vec3f(f.eye.w*11.,0.,f.eye.w*3.))*vec3f(.00039,.00085,.00039)/64.;
+ let a=textureSampleLevel(field,tri,v,0.).r;
+ let b=textureSampleLevel(field,tri,v*2.48+.41,0.).r;
+ let c=textureSampleLevel(field,tri,v*6.43+.18,0.).r;
+ let edge=smoothstep(FLOOR,FLOOR+230.,p.y)*(1.-smoothstep(ROOF-420.,ROOF,p.y));
+ return smoothstep(.51,.775,a*.59+b*.27+c*.14)*edge;
+}
+// 从地面沿光线反向寻找云层遮挡。低太阳高度时平滑减弱投影。
+fn shadow(p:vec3f,s:vec3f)->f32{
+ if(s.y<=.01){return 1.;}
+ let at=p+s*((2240.-p.y)/max(.05,s.y));
+ let d=density(at)+.53*density(at+s*(235./max(.05,s.y)));
+ return exp(-1.38*d*smoothstep(.01,.17,s.y));
+}
+// 只在视线与云层相交的区间累积透射率。
+fn atmosphere(base:vec3f,ray:vec3f,limit:f32,s:vec3f,day:f32,warm:f32,haze:vec3f)->vec3f{
+ let y=select(-1.,1.,ray.y>=0.)*max(.00001,abs(ray.y));
+ let t=vec2f(FLOOR-f.eye.y,ROOF-f.eye.y)/y;
+ let nearT=max(0.,min(t.x,t.y));
+ let farT=min(min(limit,23000.),max(t.x,t.y));
+ if(nearT>=farT){return base;}
+ let count=select(12,5,f.cfg.x<200.);
+ // 长视线优先解析近处云团，云内限制单步跨越距离。
+ let span=min(farT-nearT,mix(23000.,8500.,smoothstep(1650.,1950.,f.eye.y)*(1.-smoothstep(2650.,2950.,f.eye.y))));
+ let bias=smoothstep(1400.,8000.,span)*.87;
+ let step=1./f32(count);
+ let origin=vec3f(f.eye.xz+f.origin.xy*f.cfg.z,f.eye.y).xzy;
+ let forward=pow(max(dot(ray,s),0.),8.);
+ let shade=mix(vec3f(.034,.052,.097),vec3f(.42,.486,.56),day);
+ let edge=mix(vec3f(.082,.122,.205),mix(vec3f(1.,.997,.966),vec3f(1.14,.69,.402),warm),day);
+ var through=1.;
+ var radiance=vec3f(0.);
+ for(var j=0;j<count;j++){
+  let u=f32(j)*step;
+  let ds=span*step*(1.+bias*(2.*u+step-1.));
+  let d=nearT+span*mix(u,u*u,bias)+.5*ds;
+  let p=origin+ray*d;
+  let rho=density(p);
+  if(rho>.001){
+   let occ=density(p+s*325.);
+   let height=clamp((p.y-FLOOR)/1100.,0.,1.);
+   let illumination=clamp(.16+height*.61+(rho-occ)*.52-occ*.34+.23*forward,0.,1.);
+   let light=mix(shade,edge,illumination)+day*forward*(1.-rho)*vec3f(.19,.11,.045);
+   let tint=mix(light,haze,smoothstep(2000.,23800.,d)*.92);
+   let opacity=1.-exp(-rho*ds*.0046);
+   radiance+=through*opacity*tint;
+   through*=1.-opacity;
+   if(through<.02){break;}
+  }
+ }
+ return radiance+through*base;
 }
 fn biome(p:vec2i)->vec4f{
  let id=textureLoad(cover,(p+vec2i(5120))%vec2i(2560),0).x;
@@ -86,11 +138,15 @@ fn biome(p:vec2i)->vec4f{
 }
 @fragment fn fs(i:V)->@location(0) vec4f{
  let ray=normalize(i.rel);
- let warm=f.cfg.y;
- let sun=normalize(vec3f(-.44,mix(.62,.115,warm),-.91));
+ let sun=vec3f(f.cfg.w,f.origin.zw);
+ let day=smoothstep(-.205,.085,sun.y);
+ let direct=smoothstep(-.035,.047,sun.y);
+ let warm=(1.-smoothstep(.035,.4,sun.y))*smoothstep(-.21,-.025,sun.y);
  let mu=max(dot(ray,sun),0.);
  let glow=pow(mu,7.);
- let haze=mix(vec3f(.75,.816,.86),vec3f(.83,.73,.635),warm)+vec3f(.15,.116,.075)*glow;
+ let horizon=mix(vec3f(.69,.805,.91),vec3f(.917,.59,.37),warm);
+ let haze=mix(vec3f(.068,.105,.173),horizon,day)+vec3f(.24,.137,.057)*glow*warm;
+ let ambient=mix(vec3f(.16,.24,.435),vec3f(1.),day);
  let drift=vec2f(f.eye.w*6.,0.);
  let normal=normalize(cross(dpdy(i.rel),dpdx(i.rel)));
  let footprint=max(length(dpdx(i.rel)),length(dpdy(i.rel)));
@@ -102,19 +158,21 @@ fn biome(p:vec2i)->vec4f{
   let sunward=.5+.5*dot(normalize(ray.xz),normalize(sun.xz));
   let pine=mix(vec3f(.055,.105,.101),vec3f(.24,.31,.189),q.y*(.39+foliage*.57)+q.z*.15);
   let rimLight=vec3f(.18,.096,.029)*q.y*q.y*sunward*warm;
-  return vec4f(mix(pine+rimLight,haze,.08*length(i.rel.xz)/1200.),1.);
+  let treeLight=shadow(vec3f(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z,120.).xzy,sun);
+  let lit=pine*ambient*(.58+.42*treeLight)+rimLight*direct*treeLight;
+  return vec4f(mix(lit,haze,.08*length(i.rel.xz)/1200.),1.);
  }
  if(i.sky>.5){
   let elev=max(ray.y,0.);
-  let blue=mix(vec3f(.215,.405,.61),vec3f(.24,.35,.485),warm);
-  var col=mix(haze,blue,smoothstep(0.,.7,elev)*.92+.23*smoothstep(0.,.13,elev));
-  let p=((f.eye.xz+f.origin.xy*f.cfg.z+drift)+ray.xz*3000./max(elev,.04))*.00022;
-  let v=cloud(p);
-  let shade=cloud(p+sun.xz*.09);
-  let cloudColor=mix(vec3f(.94,.92,.865),vec3f(.42,.49,.56),smoothstep(.33,.8,shade))+vec3f(.18,.055,-.05)*warm*glow;
-  col=mix(col,cloudColor,smoothstep(.43,.72,v)*smoothstep(.015,.14,elev));
-  col+=vec3f(1.,.79,.43)*smoothstep(.99994,.999994,mu)+vec3f(.32,.24,.13)*pow(mu,90.);
-  return vec4f(col,1.);
+  let blue=mix(vec3f(.009,.019,.054),mix(vec3f(.135,.332,.606),vec3f(.19,.242,.415),warm),day);
+  var col=mix(haze,blue,1.-exp(-elev*4.8));
+  // 星点仅作示意，按观察方向固定。
+  let grid=ray.xz/(1.+elev)*176.;
+  let star=hash(floor(grid));
+  let point=1.-smoothstep(.03,.195,length(fract(grid)-.5));
+  col+=vec3f(.85,.89,1.)*point*smoothstep(.977,1.,star)*(1.-day)*smoothstep(.04,.32,elev);
+  col+=direct*(vec3f(1.,.76,.48)*smoothstep(.99996,.999997,mu)+vec3f(.39,.23,.095)*pow(mu,110.));
+  return vec4f(atmosphere(col,ray,23000.,sun,day,warm,haze),1.);
  }
  let local=i.rel.xz+f.eye.xz;
  let world=local+f.origin.xy*f.cfg.z;
@@ -125,13 +183,12 @@ fn biome(p:vec2i)->vec4f{
  let canopy=noise(world*.024);
  let detail=(noise(world*.172)-.5)*(1.-smoothstep(3.,23.,footprint));
  let n=normal*sign(normal.y);
- let shade=cloud((world+drift+sun.xz*3000./sun.y)*.00022);
- let light=1.-.55*smoothstep(.37,.72,shade);
+ let light=shadow(vec3f(world.x,i.rel.y+f.eye.y,world.y),sun)*direct;
  let diffuse=clamp(.66+dot(n,sun)*1.7,.32,1.45);
  let tint=mix(vec3f(1.04,1.03,.98),vec3f(1.43,1.09,.73),warm);
  let forest=(1.-smoothstep(.13,.29,land.r))*(1.-land.a);
  let mottling=(canopy-.5)*.47+detail*.56+(noise(world*.003)-.5)*.35;
- var col=land.rgb*(vec3f(.26,.33,.39)+tint*light*diffuse*.8)*(1.+mottling);
+ var col=land.rgb*(vec3f(.34,.39,.46)*ambient+tint*light*diffuse*.8)*(1.+mottling);
  col+=forest*vec3f(.12,.105,.047)*max(0.,detail+canopy-.43)*light;
  let treegrain=noise(world*.115)*.7+noise(world*.174)*.3;
  col+=forest*vec3f(.166,.113,.048)*smoothstep(.28,.84,treegrain)*light*warm*(1.-smoothstep(4.,35.,footprint));
@@ -139,11 +196,11 @@ fn biome(p:vec2i)->vec4f{
  let ripple=noise(world*vec2f(.043,.24)+drift*.02)-.5;
  let reflectivity=.1+.62*pow(1.-abs(ray.y),3.);
  let skyMirror=mix(vec3f(.34,.49,.58),haze,smoothstep(.18,.76,1.-abs(ray.y)));
- let water=mix(vec3f(.043,.151,.205),skyMirror,reflectivity)+ripple*.041+glitter*tint*(.47+.83*ripple);
+ let water=mix(vec3f(.043,.151,.205)*ambient,skyMirror*mix(.22,1.,day),reflectivity)*(.76+.24*light)+ripple*.042*day+glitter*tint*(.47+.83*ripple)*light;
  col=mix(col,water,land.a);
  let range=length(i.rel.xz);
  let air=1.-exp(-range*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
  let rim=smoothstep(11100.,15600.,range);
  col=mix(col,haze,mix(air,1.,rim));
- return vec4f(col,1.);
+ return vec4f(atmosphere(col,ray,length(i.rel),sun,day,warm,haze),1.);
 }

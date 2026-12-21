@@ -47,7 +47,7 @@ with sync_playwright() as p:
      await new Promise(r=>setTimeout(r,10));
     }
     const origin=grid.center;
-    const ok=engine.draw(x-origin.x*step,z-origin.z*step,1420,0,-.35,0,1,origin.x,origin.z);
+    const ok=engine.draw(x-origin.x*step,z-origin.z*step,1420,0,-.35,0,12,origin.x,origin.z);
     if(!ok)throw Error('未绘制');
     return [origin.x,origin.z,grid.uploads,grid.peak,grid.slots.size];
    };

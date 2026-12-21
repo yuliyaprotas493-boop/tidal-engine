@@ -100,6 +100,35 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
     };
     let dem = layer(640, TextureFormat::R16Uint);
     let land = layer(2560, TextureFormat::R8Uint);
+    // 可重复的三维随机场，仅启动时构造一次，硬件三线性插值。
+    let mut seed = 0x728f131bu32;
+    let field: Vec<u8> = (0..64 * 64 * 64)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 24) as u8
+        })
+        .collect();
+    let mut desc = texture(
+        64,
+        64,
+        TextureFormat::R8Unorm,
+        TextureUsages::TEXTURE_BINDING,
+    );
+    desc.dimension = TextureDimension::D3;
+    desc.size.depth_or_array_layers = 64;
+    let volume = device
+        .create_texture_with_data(&queue, &desc, Default::default(), &field)
+        .create_view(&Default::default());
+    let sample = device.create_sampler(&SamplerDescriptor {
+        address_mode_u: AddressMode::Repeat,
+        address_mode_v: AddressMode::Repeat,
+        address_mode_w: AddressMode::Repeat,
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        ..Default::default()
+    });
     let uniform = device.create_buffer(&BufferDescriptor {
         label: None,
         size: 176,
@@ -156,6 +185,14 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
             BindGroupEntry {
                 binding: 2,
                 resource: BindingResource::TextureView(&land),
+            },
+            BindGroupEntry {
+                binding: 3,
+                resource: BindingResource::TextureView(&volume),
+            },
+            BindGroupEntry {
+                binding: 4,
+                resource: BindingResource::Sampler(&sample),
             },
         ],
     });
@@ -310,6 +347,13 @@ impl Atlas {
         data[35..40].copy_from_slice(&[time, self.side as f32, sun, 71.29892, 0.]);
         data[40] = ox as f32 * 160.;
         data[41] = oz as f32 * 160.;
+        // 太阳时按小时输入；北纬 62.2 度，示意赤纬 +10 度，Z 轴朝南。
+        let (sl, cl) = 62.19979f32.to_radians().sin_cos();
+        let (sd, cd) = 10f32.to_radians().sin_cos();
+        let (sh, ch) = ((sun - 12.) * std::f32::consts::PI / 12.).sin_cos();
+        data[39] = -cd * sh;
+        data[42] = sl * sd + cl * cd * ch;
+        data[43] = sl * cd * ch - cl * sd;
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
         let target = frame.texture.create_view(&Default::default());
