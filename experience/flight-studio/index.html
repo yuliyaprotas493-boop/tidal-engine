@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><link rel=icon href="data:,"><title>潮汐重影 · 飞行研究室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e8f0ed;background:radial-gradient(ellipse at 50% 43%,#879b9e,#394f59 68%,#142a34);font:14px system-ui}canvas{display:block;touch-action:none}
+header,footer{position:fixed;left:4vw;right:4vw;display:flex;gap:9px;align-items:center;flex-wrap:wrap}header{top:4vh;justify-content:space-between}footer{bottom:4vh}small{letter-spacing:2px}h1{font:normal 26px serif;letter-spacing:3px;margin:7px 0}select,button{font:inherit;color:inherit;background:#162e38cf;border:1px solid #ffffff35;padding:9px 12px;border-radius:6px;cursor:pointer}input{accent-color:#e4cf96;flex:1;min-width:120px}p{width:100%;margin:0;font-size:12px}#tag{color:#f7daa6}
+</style>
+<header><div><small>潮汐重影　/　飞行研究室</small><h1 id="title"></h1><span id="tag"></span></div><select id="species" aria-label="物种"></select></header>
+<footer><select id="action" aria-label="动作"></select><button id="play">暂停</button><select id="rate" aria-label="速度"><option value=".25">慢放 ×¼</option><option value=".5">半速</option><option value="1">原速</option></select><button id="view">切换视角</button><button id="home">复位</button><input id="phase" type="range" min="0" max="1000" value="0" aria-label="逐帧"><p>拖动旋转 · 滚轮缩放 · 拖进度条逐帧观察　/　动作时序为动画设计值</p></footer>
+<script type=importmap>{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<script type=module src="./viewer.js"></script></html>

@@ -34,3 +34,7 @@ pwsh -File experience/engine/build.ps1
 ## 模型库 Model library
 
 `experience/assets/models/` 收录全部原创程序化低模几何（无第三方贴图）：`建模报告_M01-M10.md`、`manifest_M01-M10 / M11-M20 / M21-M30 / M31-M40.json`、`lanes7_12/README.md` 记录各变体的面数、包围盒与预览路径。
+
+## 九物种鸟模
+
+[飞行研究室 · 模型、实测截图与操作说明](experience/flight-studio/README.md) 为当前鸟模精修基准。运行 `python3 experience/flight-studio/start.py` 可独立检查动作和翼面。游戏内轻量群飞资产保持原状。
