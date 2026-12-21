@@ -5,7 +5,7 @@
 //!
 //! ## 坐标与展示语义（数据真实性铁律）
 //!
-//! - 横向（XZ）：以轨迹首点经纬度为原点做真实 ENU（东 / 北，米），再按最大水平
+//! - 横向（XZ）：以轨迹首点经纬度为原点做局部等距圆柱近似（东 / 北，米），再按最大水平
 //!   跨度做**均匀压缩投影**：真实航迹约 860 km 级被压缩到 `span_m` 米的展示尺度。
 //!   这是示意性展示投影，不是真实平面位置。
 //! - 竖向（Y）：`y = y_offset_m`，是**固定显示偏移**，不是真实飞行高度。真实椭球高
@@ -27,7 +27,7 @@ const MAX_TRACK_TIME_STEP_SECONDS: f64 = 10.0;
 /// 跨度下限，防止首点重合导致除零。
 const TINY_SPAN_M: f64 = 1.0e-6;
 
-/// 真实 ENU → 示意压缩场景坐标的布局。
+/// WGS84 经纬度 f64 → 局部近似 → 示意压缩场景坐标 f32。
 ///
 /// 见模块级文档：横向为示意压缩投影，Y 为固定显示偏移，真实椭球高不参与 3D 定位。
 #[derive(Clone, Copy, Debug)]
@@ -42,11 +42,11 @@ pub struct ReplayLayout {
 }
 
 impl ReplayLayout {
-    /// 以轨迹首点经纬为 ENU 原点，求全部定位点的最大水平跨度，按 `span_m` 均匀压缩。
+    /// 以轨迹首点经纬为局部投影原点，求全部定位点的最大水平跨度，按 `span_m` 均匀压缩。
     ///
     /// - `span_m`：横向展示尺度（米）。输入非有限或非正时退化为 1.0。
     /// - `y_offset_m`：固定显示偏移（米），**不是真实高度**。
-    /// - `anchor_xz`：场景 XZ 锚点（东, 北方向映射到 X, −Z）。
+    /// - `anchor_xz`：场景 XZ 锚点（+X 东、+Y 上、+Z 南）。
     pub fn new(track: &Track, span_m: f32, y_offset_m: f32, anchor_xz: [f32; 2]) -> Self {
         let first = &track.fixes()[0];
         let origin_lat_rad = first.lat_deg.to_radians();
@@ -55,7 +55,7 @@ impl ReplayLayout {
         let mut max_east = 0.0f64;
         let mut max_north = 0.0f64;
         for fix in track.fixes() {
-            let (east, north) = enu_meters(
+            let (east, north) = local_render_offset_m(
                 origin_lat_rad,
                 origin_lon_rad,
                 fix.lat_deg.to_radians(),
@@ -88,7 +88,7 @@ impl ReplayLayout {
     /// `scene_pos = anchor + (east * k, 0, −north * k)`，`y = y_offset_m`。
     /// 横向为示意压缩投影；返回的 Y 是固定显示偏移，**不携带真实椭球高**。
     pub fn scene_pos(&self, lat_deg: f64, lon_deg: f64) -> Vec3 {
-        let (east, north) = enu_meters(
+        let (east, north) = local_render_offset_m(
             self.origin_lat_rad,
             self.origin_lon_rad,
             lat_deg.to_radians(),
@@ -259,7 +259,21 @@ impl FollowCamera {
             self.heading = Vec3::NEG_Z;
         }
 
-        let right = Vec3::Y.cross(self.heading).normalize_or_zero();
+        Some(self.pose_for_heading(bird_scene, frame_dt))
+    }
+
+    /// Browser UI clock: heading comes from a contiguous route edge, not a
+    /// per-frame velocity threshold in the visually compressed world.
+    pub(crate) fn update_route_pose(&mut self, bird: Vec3, heading: Option<Vec3>, snap: bool, dt: f32) -> FollowPose {
+        if snap { self.reset(); }
+        if let Some(heading) = heading.and_then(|h| Vec3::new(h.x, 0.0, h.z).try_normalize()) {
+            self.heading = heading;
+        }
+        self.pose_for_heading(bird, dt.clamp(0.0, 0.25))
+    }
+
+    fn pose_for_heading(&mut self, bird_scene: Vec3, frame_dt: f32) -> FollowPose {
+        let right = self.heading.cross(Vec3::Y).normalize_or_zero();
         let desired_position = bird_scene
             - self.heading * self.config.trailing_distance_m.max(0.0)
             + right * self.config.side_offset_m
@@ -282,7 +296,7 @@ impl FollowCamera {
 
         self.position = Some(pose.position);
         self.target = Some(pose.target);
-        Some(pose)
+        pose
     }
 
     /// 清除位置、目标、速度与朝向历史。
@@ -400,8 +414,9 @@ impl Timeline {
     }
 }
 
-/// 原点经纬度 → 局部 ENU（东, 北）米坐标。
-fn enu_meters(
+/// 经纬度仅供视觉的等距圆柱近似（平均纬度修正），并非严格的椭球 ECEF→ENU。
+/// 该 f64 计算既不回写全球数据，也不作为 Fig1 航迹里程。
+fn local_render_offset_m(
     origin_lat_rad: f64,
     origin_lon_rad: f64,
     lat_rad: f64,
@@ -430,30 +445,15 @@ fn smoothing_alpha(delta_seconds: f32, time_constant_seconds: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{load_3104_full, ReplaySample, Track};
+    use super::super::{test_track, ReplaySample, Track};
 
     fn default_config() -> FollowCameraConfig {
         FollowCameraConfig::default()
     }
 
     #[test]
-    fn real_track_keeps_23_fixes_endpoints_distance_and_heights() {
-        let track = load_3104_full().unwrap();
-        assert_eq!(track.fixes().len(), 23);
-        assert_eq!(track.start_utc_ms(), 1_412_096_406_000);
-        assert_eq!(track.end_utc_ms(), 1_412_136_006_000);
-        assert!((track.distance_km() - 860.14).abs() < 0.01);
-        // 真实 3104 数据：23 点全部有椭球高，不得缺测编造。
-        assert!(track.fixes().iter().all(|fix| fix.height_m.is_some()));
-        let first = track.fixes()[0];
-        assert_eq!(first.lat_deg, 58.4596648);
-        let last = track.fixes()[track.fixes().len() - 1];
-        assert_eq!(last.lon_deg, 18.9780539);
-    }
-
-    #[test]
     fn layout_maps_origin_to_anchor_and_compresses_to_span() {
-        let track = load_3104_full().unwrap();
+        let track = test_track();
         let layout = ReplayLayout::new(&track, 1000.0, 50.0, [0.0, 0.0]);
 
         let first = track.fixes()[0];
@@ -461,6 +461,9 @@ mod tests {
         assert!(p0.x.abs() < 1.0e-4 && p0.z.abs() < 1.0e-4);
         // Y 是固定显示偏移，不是真实高度。
         assert_eq!(p0.y, 50.0);
+        assert!(layout.scene_pos(first.lat_deg, first.lon_deg + 0.01).x > 0.0);
+        assert!(layout.scene_pos(first.lat_deg + 0.01, first.lon_deg).z < 0.0);
+        assert!(layout.scene_pos(first.lat_deg - 0.01, first.lon_deg).z > 0.0);
 
         let mut max_x = 0.0f32;
         let mut max_z = 0.0f32;
@@ -473,8 +476,8 @@ mod tests {
         assert!(max_x <= 1000.0 + 1.0e-3);
         assert!(max_z <= 1000.0 + 1.0e-3);
 
-        // 真实椭球高原样读出（首点 515.9 m），但不参与 3D Y 定位。
-        assert!((layout.altitude_m(&first).unwrap() - 515.9).abs() < 1.0e-6);
+        // 真实椭球高原样读出（独立测试首点 10 m），但不参与 3D Y 定位。
+        assert!((layout.altitude_m(&first).unwrap() - 10.0).abs() < 1.0e-6);
     }
 
     #[test]
@@ -500,10 +503,10 @@ mod tests {
 
     #[test]
     fn sample_provenance_is_observed_estimated_or_nodata() {
-        let track = load_3104_full().unwrap();
+        let track = test_track();
         let observed = track.sample(track.start_utc_ms());
         assert!(matches!(observed, ReplaySample::Observed(_)));
-        let middle = track.sample((track.start_utc_ms() + track.end_utc_ms()) / 2);
+        let middle = track.sample(track.start_utc_ms() + 300);
         assert!(matches!(
             middle,
             ReplaySample::Estimated { height_m: None, .. }
@@ -511,6 +514,19 @@ mod tests {
         // 范围外按现有 Track 语义夹取到端点；NoData 仅出现在声明的 gap 内。
         let outside = track.sample(track.end_utc_ms() + 1_000_000);
         assert!(matches!(outside, ReplaySample::Observed(_)));
+    }
+
+    #[test]
+    fn route_camera_pauses_without_jitter_and_seek_snaps() {
+        let mut camera = FollowCamera::new(default_config());
+        let p = camera.update_route_pose(Vec3::ZERO, Some(Vec3::X), true, 0.0);
+        assert_eq!(p.position, Vec3::new(-24.0, 8.0, 7.0));
+        let resumed = camera.update_route_pose(Vec3::X, Some(Vec3::X), false, 0.016);
+        assert!(resumed.position.x > p.position.x && resumed.position.x < p.position.x + 1.0);
+        let seek = camera.update_route_pose(Vec3::X * 100.0, Some(-Vec3::X), true, 0.016);
+        assert_eq!(seek.position, Vec3::new(124.0, 8.0, -7.0));
+        let paused = camera.update_route_pose(Vec3::X * 100.0, Some(-Vec3::X), false, 0.016);
+        assert_eq!(paused, seek);
     }
 
     #[test]
@@ -526,7 +542,7 @@ mod tests {
                 .update_enu(bird, true, index as f64 / 60.0, 1.0 / 60.0)
                 .unwrap();
             let heading = Vec3::X;
-            let right = Vec3::Y.cross(heading).normalize_or_zero();
+            let right = heading.cross(Vec3::Y).normalize_or_zero();
             let desired = bird - heading * 24.0 + right * 7.0 + Vec3::Y * 8.0;
             let distance = pose.position.distance(desired);
             if first_distance.is_none() {
@@ -534,7 +550,9 @@ mod tests {
             }
             last_distance = distance;
         }
-        assert!(last_distance < 0.1);
+        // The target still advances at 2 m/s, so 0.45 s damping has a
+        // nonzero steady-state lag of approximately 0.9 m.
+        assert!((0.80..=1.00).contains(&last_distance), "lag = {last_distance}");
         assert!(last_distance < first_distance.unwrap());
     }
 
@@ -566,7 +584,7 @@ mod tests {
             .unwrap();
         assert_eq!(camera.smoothed_velocity, Vec3::ZERO);
         assert_eq!(camera.heading, Vec3::NEG_Z);
-        let right = Vec3::Y.cross(Vec3::NEG_Z).normalize_or_zero();
+        let right = Vec3::NEG_Z.cross(Vec3::Y).normalize_or_zero();
         let expected = bird - Vec3::NEG_Z * 24.0 + right * 7.0 + Vec3::Y * 8.0;
         assert!(pose.position.distance(expected) < 1.0e-5);
 
@@ -596,7 +614,7 @@ mod tests {
         let pose = camera
             .update_enu(bird, true, 2.0, 1.0 / 60.0)
             .unwrap();
-        let right = Vec3::Y.cross(Vec3::NEG_Z).normalize_or_zero();
+        let right = Vec3::NEG_Z.cross(Vec3::Y).normalize_or_zero();
         let expected = bird - Vec3::NEG_Z * 24.0 + right * 7.0 + Vec3::Y * 8.0;
         assert!(pose.position.distance(expected) < 1.0e-5);
     }

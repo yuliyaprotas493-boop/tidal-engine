@@ -181,7 +181,7 @@ impl Vertex {
     }
 }
 
-/// GPU-resident triangle-list geometry. Geometry is not modified after upload.
+/// GPU-resident triangle list. Only the dedicated replay actor is writable.
 pub struct SceneMesh {
     buffer: Buffer,
     vertex_count: u32,
@@ -189,15 +189,28 @@ pub struct SceneMesh {
 
 impl SceneMesh {
     pub fn new(device: &Device, vertices: &[Vertex]) -> Result<Self, &'static str> {
+        Self::upload(device, vertices, BufferUsages::VERTEX)
+    }
+
+    pub(crate) fn new_dynamic(device: &Device, vertices: &[Vertex]) -> Result<Self, &'static str> {
+        Self::upload(device, vertices, BufferUsages::VERTEX | BufferUsages::COPY_DST)
+    }
+
+    fn upload(device: &Device, vertices: &[Vertex], usage: BufferUsages) -> Result<Self, &'static str> {
         if vertices.len() < 3 || vertices.len() % 3 != 0 {
             return Err("triangle-list mesh must contain a non-zero multiple of three vertices");
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("tidal-scene-vertices"),
             contents: bytemuck::cast_slice(vertices),
-            usage: BufferUsages::VERTEX,
+            usage,
         });
         Ok(Self { buffer, vertex_count: vertices.len() as u32 })
+    }
+
+    pub(crate) fn update_dynamic(&self, queue: &wgpu::Queue, vertices: &[Vertex]) {
+        debug_assert_eq!(vertices.len(), self.vertex_count as usize);
+        queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(vertices));
     }
 
     pub fn vertex_count(&self) -> u32 { self.vertex_count }

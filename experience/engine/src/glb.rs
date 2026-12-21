@@ -120,8 +120,10 @@ fn accessor_view<'a>(json: &Value, bin: &'a [u8], acc_idx: usize) -> Result<View
     Ok(View { bytes: &bin[base + acc_off..base + len], stride, elem, ct, comps, count, normalized })
 }
 
-/// Parse a GLB into named parts (one per mesh-bearing node; local mesh space).
-pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
+mod bird_rig;
+pub(crate) use bird_rig::BirdRig;
+
+fn glb_chunks(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
     if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
         return Err("not a GLB file".into());
     }
@@ -141,7 +143,12 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
         else if ctype == b"BIN\0" { bin = &bytes[start..end]; }
         off = end + ((4 - (clen % 4)) % 4);
     }
-    let json_bytes = json_bytes.ok_or("GLB has no JSON chunk")?;
+    Ok((json_bytes.ok_or("GLB has no JSON chunk")?, bin))
+}
+
+/// Parse a GLB into named parts (one per mesh-bearing node; local mesh space).
+pub fn parse_glb(bytes: &[u8]) -> Result<Vec<GlbPart>, String> {
+    let (json_bytes, bin) = glb_chunks(bytes)?;
     let json: Value = serde_json::from_slice(json_bytes).map_err(|e| format!("bad glTF JSON: {e}"))?;
     let nodes = json["nodes"].as_array().cloned().unwrap_or_default();
     let meshes = json["meshes"].as_array().cloned().unwrap_or_default();

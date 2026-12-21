@@ -1,8 +1,7 @@
 //! Historical UTC replay for the independently located 3104 goose record.
 //!
-//! The primary source is the 23-fix, approximately 30-minute CSV. The bundled
-//! 12-fix JSON is retained as a separately named hourly downsample; the two
-//! distance totals are never combined.
+//! Private source fixes are explicitly imported from local user input. Public
+//! builds carry no raw track and never substitute synthetic historical fixes.
 
 pub mod replay_follow;
 
@@ -12,16 +11,10 @@ pub use replay_follow::{
 
 use serde_json::Value;
 
-// Public repository build: the tracked-bird trajectory dataset is private and
-// is NOT bundled here. The placeholders below are clearly synthetic (epoch+1 s,
-// null island, 2 fixes) so the field renderer still boots without any real
-// tracking data; replace them with your own CSV / JSON to enable replay.
-const FULL_3104_CSV: &str = "\
-timestamp_utc,lat,lon,height_above_ellipsoid_m,heading_deg,dist_from_prev_km,derived_speed_kmh
-1970-01-01 00:00:01.000,0.0000000,0.0000000,,0,,
-1970-01-01 00:00:02.000,0.0001000,0.0001000,,0,,
-";
-const HOURLY_3104_JSON: &str = "[]";
+const GAP_MS: i64 = 90 * 60 * 1000;
+const FIG1_FIX_COUNT: usize = 23;
+const FIG1_START_UTC_MS: i64 = 1_412_096_406_000;
+const FIG1_END_UTC_MS: i64 = 1_412_136_006_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GeoFix {
@@ -78,7 +71,7 @@ impl GeoFix {
             a[i].as_f64()
                 .ok_or_else(|| format!("invalid numeric column {i}"))
         };
-        let utc_ms = number(0)? as i64;
+        let utc_ms = a[0].as_i64().ok_or("timestamp must be integer UTC milliseconds")?;
         let lat_deg = number(1)?;
         let lon_deg = number(2)?;
         let height_m = if a[3].is_null() {
@@ -105,6 +98,9 @@ impl GeoFix {
         if !(-90.0..=90.0).contains(&lat_deg) || !(-180.0..=180.0).contains(&lon_deg) {
             return Err("coordinate outside geographic bounds".into());
         }
+        if height_m.is_some_and(|h| !h.is_finite()) {
+            return Err("ellipsoidal height must be finite or null".into());
+        }
         Ok(Self {
             utc_ms,
             lat_deg,
@@ -128,7 +124,47 @@ impl Track {
         Self::validated(fixes)
     }
 
-    /// Parse the supplied 23-fix UTC CSV. Its source has no event ID column.
+    /// Import the private Fig1 3104 track from a browser-local file. Shape,
+    /// chronology, report range and distance agree; this is not a signature or
+    /// authentication of the file's identity. Do not attach its contents to errors.
+    pub fn from_local_fig1_json(json: &str) -> Result<Self, &'static str> {
+        if json.len() > 16 * 1024 {
+            return Err("3104 JSON exceeds the local input limit");
+        }
+        let track = Self::from_local_rows(json)?;
+        if track.fixes.len() != FIG1_FIX_COUNT
+            || track.start_utc_ms() != FIG1_START_UTC_MS
+            || track.end_utc_ms() != FIG1_END_UTC_MS
+        {
+            return Err("expected Fig1 3104: 23 fixes and matching 11-hour UTC endpoints");
+        }
+        if (track.distance_km() - 860.14).abs() >= 0.01 {
+            return Err("track distance does not match Fig1 3104 (860.14 km)");
+        }
+        Ok(track)
+    }
+
+    fn from_local_rows(json: &str) -> Result<Self, &'static str> {
+        // Browser contract: exact four-element rows, UTC millis, lat/lon,
+        // WGS84 ellipsoidal height (finite or null). No invented event IDs.
+        let rows: Vec<(i64, f64, f64, Option<f64>)> =
+            serde_json::from_str(json).map_err(|_| "invalid 3104 row format")?;
+        let mut fixes = Vec::with_capacity(rows.len());
+        let mut previous_utc = None;
+        for (utc, lat, lon, height) in rows {
+            if !utc.is_positive() || previous_utc.is_some_and(|t| utc <= t) {
+                return Err("UTC timestamps must be positive and strictly increasing");
+            }
+            // Both timestamps are now proven positive and ordered.
+            let gap = previous_utc.is_some_and(|t| utc - t > GAP_MS);
+            fixes.push(GeoFix::checked(utc, lat, lon, height, None, gap)
+                .map_err(|_| "invalid 3104 coordinate or ellipsoidal height")?);
+            previous_utc = Some(utc);
+        }
+        Self::validated(fixes).map_err(|_| "3104 track needs at least two fixes")
+    }
+
+    /// Parse a UTC CSV. Its source has no event ID column.
     pub fn from_csv(csv: &str) -> Result<Self, String> {
         let mut lines = csv.lines();
         let header = lines.next().ok_or("CSV is empty")?;
@@ -158,8 +194,7 @@ impl Track {
             } else {
                 Some(parse_num(3, "height")?)
             };
-            let gap_before = previous_utc
-                .is_some_and(|before: i64| utc_ms - before > 90 * 60 * 1000);
+            let gap_before = previous_utc.is_some_and(|before: i64| utc_ms.saturating_sub(before) > GAP_MS);
             fixes.push(GeoFix::checked(
                 utc_ms, lat, lon, height, None, gap_before,
             )?);
@@ -186,6 +221,29 @@ impl Track {
     }
     pub fn end_utc_ms(&self) -> i64 {
         self.fixes[self.fixes.len() - 1].utc_ms
+    }
+
+    /// Test whether the interval enters, exits or skips across a declared gap.
+    pub(crate) fn crosses_gap(&self, old: i64, new: i64) -> bool {
+        let (lo, hi) = (old.min(new), old.max(new));
+        lo != hi && self.fixes.windows(2).any(|pair|
+            pair[1].gap_before && lo < pair[1].utc_ms && hi > pair[0].utc_ms)
+    }
+
+    /// Adjacent fixes in the same segment, for a camera heading at any speed.
+    pub(crate) fn heading_fix_pair(&self, utc_ms: i64, reverse: bool) -> Option<(GeoFix, GeoFix)> {
+        let points = &self.fixes;
+        let edge = |i: usize| {
+            let (a, b) = (*points.get(i)?, *points.get(i + 1)?);
+            (!b.gap_before).then_some((a, b))
+        };
+        let preceding = |i: usize| i.checked_sub(1).and_then(edge);
+        let pair = match points.binary_search_by_key(&utc_ms, |f| f.utc_ms) {
+            Ok(i) if reverse => preceding(i).or_else(|| edge(i)),
+            Ok(i) => edge(i).or_else(|| preceding(i)),
+            Err(i) => preceding(i),
+        }?;
+        if reverse { Some((pair.1, pair.0)) } else { Some(pair) }
     }
 
     /// Sum spherical segment lengths, excluding edges marked as gaps.
@@ -268,16 +326,6 @@ impl ReplayCursor {
     pub fn sample(self, track: &Track) -> ReplaySample {
         track.sample(self.utc_ms)
     }
-}
-
-/// Bundled real 3104 data: 23 fixes at approximately 30-minute sampling.
-pub fn load_3104_full() -> Result<Track, String> {
-    Track::from_csv(FULL_3104_CSV)
-}
-
-/// Separate 12-fix hourly sample; its distance is 858.24 km.
-pub fn load_3104_hourly() -> Result<Track, String> {
-    Track::from_json(HOURLY_3104_JSON)
 }
 
 pub const DISTANCE_NOTE: &str = "Main report: about 860 km (23 fixes, ~30-minute sampling, 860.14 km). The separate 12-fix hourly downsample is 858.24 km; the 1.90 km difference is chord cutting from downsampling.";
@@ -388,46 +436,58 @@ fn great_circle(lat1: f64, lon1: f64, lat2: f64, lon2: f64, fraction: f64) -> (f
 }
 
 #[cfg(test)]
+pub(super) fn test_track() -> Track {
+    // Synthetic replay-kernel input. Does not pass the private Fig1 import gate
+    // and is not linked into the public build.
+    Track::from_local_rows("[[1000,1,1,10],[1801000,1,2,null],[3601000,2,3,20]]").unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn full_3104_has_real_23_fix_utc_endpoints_and_distance() {
-        let track = load_3104_full().unwrap();
-        assert_eq!(track.fixes().len(), 23);
-        assert_eq!(track.start_utc_ms(), 1_412_096_406_000);
-        assert_eq!(track.end_utc_ms(), 1_412_136_006_000);
-        assert!((track.distance_km() - 860.14).abs() < 0.01);
-        assert!(track.fixes().iter().all(|fix| fix.event_id.is_none()));
-        assert!(matches!(
-            track.sample(track.start_utc_ms()),
-            ReplaySample::Observed(fix) if fix.lat_deg == 58.4596648
-        ));
-        assert!(matches!(
-            track.sample(track.end_utc_ms()),
-            ReplaySample::Observed(fix) if fix.lon_deg == 18.9780539
-        ));
+    fn private_gate_rejects_placeholder_invalid_shape_and_forged_count() {
+        assert!(Track::from_local_fig1_json("[]").is_err());
+        assert!(Track::from_local_fig1_json("[[1000,0,0,null],[2000,1,1,null]]").is_err());
+        let fixes = (0..FIG1_FIX_COUNT).map(|i|
+            (FIG1_START_UTC_MS + i as i64 * 1_800_000, 0.0, 0.0, None::<f64>))
+            .collect::<Vec<_>>();
+        let error = Track::from_local_fig1_json(&serde_json::to_string(&fixes).unwrap()).unwrap_err();
+        assert!(error.contains("distance"));
+        let cases = [
+            "[[1000.5,0,0,null],[2000,1,1,null]]",
+            "[[2000,0,0,null],[1000,1,1,null]]",
+            "[[1000,91,0,null],[2000,1,1,null]]",
+            "[[1000,0,181,null],[2000,1,1,null]]",
+            "[[1000,0,0,1e400],[2000,1,1,null]]",
+            "[[1000,0,0,0,7],[2000,1,1,null]]",
+        ];
+        for case in cases { assert!(Track::from_local_rows(case).is_err(), "{case}"); }
     }
 
     #[test]
-    fn hourly_downsample_is_separate_and_matches_every_second_full_fix() {
-        let full = load_3104_full().unwrap();
-        let hourly = load_3104_hourly().unwrap();
-        assert_eq!(hourly.fixes().len(), 12);
-        assert!((hourly.distance_km() - 858.24).abs() < 0.01);
-        for (i, downsampled) in hourly.fixes().iter().enumerate() {
-            let source = full.fixes()[i * 2];
-            assert_eq!(source.utc_ms, downsampled.utc_ms);
-            assert_eq!(source.lat_deg, downsampled.lat_deg);
-            assert_eq!(source.lon_deg, downsampled.lon_deg);
-            assert_eq!(source.height_m, downsampled.height_m);
-        }
-        assert!((full.distance_km() - hourly.distance_km() - 1.90).abs() < 0.02);
+    fn forward_reverse_pair_and_gap_skip_are_consistent() {
+        let track = Track::from_local_rows(
+            "[[1000,1,1,10],[1801000,1,2,null],[7381000,2,3,20],[9181000,2,4,21]]"
+        ).unwrap();
+        let at = track.fixes()[0].utc_ms;
+        let a = track.heading_fix_pair(at, false).unwrap();
+        let b = track.heading_fix_pair(at, true).unwrap();
+        assert_eq!((a.0, a.1), (b.1, b.0));
+        assert!(track.heading_fix_pair(3001000, false).is_none());
+        assert!(track.crosses_gap(1000, 9181000));
+        assert!(track.crosses_gap(9181000, 1000));
+        assert!(!track.crosses_gap(1000, 1801000));
+        assert!(!track.crosses_gap(7381000, 9181000));
+        assert!(matches!(track.sample(3001000), ReplaySample::NoData { .. }));
+        assert!(matches!(track.sample(900100), ReplaySample::Estimated { height_m: None, .. }));
+        assert!(matches!(track.sample(1000), ReplaySample::Observed(f) if f.height_m == Some(10.0)));
     }
 
     #[test]
     fn cursor_seeks_clamps_and_reverses_without_changing_track() {
-        let track = load_3104_full().unwrap();
+        let track = test_track();
         let mut cursor = ReplayCursor::new(&track);
         cursor.advance(&track, 1_800_000, 1.0);
         assert_eq!(cursor.utc_ms(), track.fixes()[1].utc_ms);
@@ -436,12 +496,12 @@ mod tests {
         cursor.advance(&track, 1_800_000, 1.0);
         assert_eq!(cursor.utc_ms(), track.end_utc_ms());
         cursor = ReplayCursor::at(&track, track.end_utc_ms(), Direction::Reverse);
-        cursor.advance(&track, 1_800_000, 2.0);
+        cursor.advance(&track, 900_000, 2.0);
         assert_eq!(cursor.utc_ms(), track.fixes()[track.fixes().len() - 2].utc_ms);
         cursor.seek(&track, track.start_utc_ms());
         cursor.advance(&track, 1, 2.0);
         assert_eq!(cursor.utc_ms(), track.start_utc_ms());
-        assert_eq!(track.fixes().len(), 23);
+        assert_eq!(track.fixes().len(), 3);
     }
 
     #[test]

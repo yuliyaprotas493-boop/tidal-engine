@@ -2,11 +2,11 @@ use std::cell::RefCell;
 use wasm_bindgen::{prelude::*, JsCast};
 use wasm_bindgen::closure::Closure;
 use web_sys::HtmlCanvasElement;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use crate::light::EnvironmentLighting;
 use crate::render::{FrameParams, RenderState, SceneMesh, SceneMeshes, SceneRenderer, Vertex};
 use crate::replay::replay_follow::{FollowCamera, FollowCameraConfig, FollowPose, ReplayLayout};
-use crate::replay::{load_3104_full, ReplaySample, Track};
+use crate::replay::{ReplaySample, Track};
 use crate::terrain::{HeightGrid, Terrain, TileBounds};
 use crate::models_m01_m10::{ModelFlags, ModelLodGpu};
 
@@ -70,7 +70,6 @@ struct Engine {
     water_mesh: Option<SceneMesh>,
     grass_mesh: Option<SceneMesh>,
     prop_meshes: Vec<SceneMesh>,
-    replay_meshes: Vec<SceneMesh>,
     // m24 lanes 7-12 (Doubao): GLB rough-model meshes fetched in start().
     lane_night_meshes: Vec<SceneMesh>,
     lane_dome_mesh: Option<SceneMesh>,
@@ -84,13 +83,17 @@ struct Engine {
     model_last_lod0: usize,
     model_last_lod1: usize,
     model_last_tris: usize,
-    replay_track: Track,
-    replay_layout: ReplayLayout,
+    replay: Option<LoadedReplay>,
+    replay_reverse: bool,
+    last_replay_frame_utc_ms: Option<i64>,
+    replay_bird: Option<ReplayBird>,
+    replay_bird_loading: bool,
+    replay_bird_visible: bool,
+    replay_motion_playing: bool,
+    replay_motion_enabled: bool,
     replay_follow: bool,
     replay_auto: bool,
     replay_utc_ms: i64,
-    replay_state: &'static str,
-    replay_altitude_m: Option<f64>,
     follow_cam: FollowCamera,
     follow_pose: Option<FollowPose>,
     terrain: Terrain,
@@ -113,8 +116,77 @@ struct Engine {
     water_triangles: usize,
     grass_triangles: usize,
     prop_triangles: usize,
-    replay_triangles: usize,
     total_vertices: u32,
+}
+
+/// Existing M02 LOD1 and six-joint glTF clips, independent of GPS sampling.
+struct ReplayBird {
+    mesh: SceneMesh,
+    local: Vec<Vertex>,
+    world: Vec<Vertex>,
+    rig: Option<crate::glb::BirdRig>,
+    last_transform: Option<(Vec3, f32, f32, Option<f32>)>,
+    yaw: Option<f32>,
+    bank: f32,
+    phase: f32,
+    max_deformation_m: f32,
+}
+
+impl ReplayBird {
+    fn new(device: &wgpu::Device, (local,rig): (Vec<Vertex>,Option<crate::glb::BirdRig>)) -> Result<Self, &'static str> {
+        let mesh = SceneMesh::new_dynamic(device, &local)?;
+        let world = local.clone();
+        Ok(Self { mesh, local, world, rig, last_transform: None, yaw: None, bank: 0.0,
+            phase: 0.0, max_deformation_m: 0.0 })
+    }
+
+    fn place(&mut self, queue: &wgpu::Queue, position: Vec3, heading: Option<Vec3>,
+        visual_dt: f32, snap: bool, enabled: bool)
+    {
+        let dt=visual_dt.clamp(0.0,0.05);
+        let target=heading.filter(|h|h.length_squared()>1e-9).map(|h|h.x.atan2(h.z))
+            .or(self.yaw).unwrap_or(std::f32::consts::PI);
+        let yaw=if snap {target} else {self.yaw.unwrap_or(target)};
+        let error=(target-yaw+std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)-std::f32::consts::PI;
+        let yaw=yaw+error*(1.0-(-dt/0.26).exp());
+        self.yaw=Some(yaw);
+        let target_bank=(-error*0.65).clamp(-0.15,0.15);
+        self.bank=if snap {0.0} else { self.bank+(target_bank-self.bank)*(1.0-(-dt/0.22).exp()) };
+        let active_clip=enabled && self.rig.is_some();
+        if active_clip {
+            // Aero-pose phase follows the visible wall clock, not the
+            // shorter damping step and never the historic replay rate.
+            self.phase = (self.phase + visual_dt.clamp(0.0, 0.25) * 1.15).rem_euclid(1.0);
+        }
+        let bank=if active_clip {self.bank} else {0.0};
+        let phase=active_clip.then_some(self.phase);
+        let key=(position,yaw,bank,phase);
+        if self.last_transform==Some(key) {return;}
+        self.last_transform=Some(key);
+        let skin=phase.and_then(|p|self.rig.as_ref().map(|rig|rig.matrices(p,(bank/0.15).clamp(-1.0,1.0))));
+        // Authoring forward Blender -Y -> glTF +Z. 2x model scale was already
+        // used in the compressed preview; this is not surveyed scale/height.
+        let rotation=Quat::from_rotation_y(yaw)*Quat::from_rotation_z(bank);
+        let mut max_delta=0.0_f32;
+        for (i,(world,local)) in self.world.iter_mut().zip(&self.local).enumerate() {
+            let base=Vec3::from_array(local.position);
+            let norm=Vec3::from_array(local.normal);
+            let (p,n)=if let (Some(rig),Some(skin))=(&self.rig,&skin) {rig.deform(skin,i,base,norm)} else {(base,norm)};
+            max_delta=max_delta.max(p.distance(base));
+            world.position=(position+rotation*(p*2.0)).to_array();
+            world.normal=(rotation*n).to_array();
+        }
+        self.max_deformation_m=max_delta;
+        self.mesh.update_dynamic(queue,&self.world);
+    }
+}
+
+struct LoadedReplay {
+    track: Track,
+    layout: ReplayLayout,
+    mesh: Option<SceneMesh>,
+    triangles: usize,
+    distance_km: f64,
 }
 
 #[wasm_bindgen]
@@ -232,23 +304,12 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
     let lane_dome_mesh = if lane_meshes.night_dome.is_empty() { None } else { Some(SceneMesh::new(&device, &lane_meshes.night_dome).map_err(|e| JsValue::from_str(&format!("lanes.night_dome ({} verts): {e}", lane_meshes.night_dome.len())))?) };
     let lane_mist_mesh = if lane_meshes.mist.is_empty() { None } else { Some(SceneMesh::new(&device, &lane_meshes.mist).map_err(|e| JsValue::from_str(&format!("lanes.mist ({} verts): {e}", lane_meshes.mist.len())))?) };
 
-    // ---- 3104 real track (23 fixes, real ellipsoid heights kept as data) -----
-    let replay_track = load_3104_full().map_err(|e| JsValue::from_str(&format!("load 3104: {e}")))?;
-    let replay_anchor_y = terrain.sample_height(REPLAY_ANCHOR_XZ[0], REPLAY_ANCHOR_XZ[1]) + REPLAY_Y_OFFSET_M;
-    let replay_layout = ReplayLayout::new(&replay_track, REPLAY_SPAN_M, replay_anchor_y, REPLAY_ANCHOR_XZ);
-    let (replay_vertices, replay_triangles) = build_replay_scene(&replay_track, &replay_layout);
-    let replay_meshes = if replay_vertices.is_empty() {
-        Vec::new()
-    } else {
-        vec![SceneMesh::new(&device, &replay_vertices).map_err(|e| JsValue::from_str(&format!("replay ({} verts): {e}", replay_vertices.len())))?]
-    };
-
+    // No historic playback until a local Fig1 file explicitly passes validation.
     let total_vertices = sky_mesh.vertex_count()
         + terrain_mesh.vertex_count()
         + water_mesh.as_ref().map_or(0, |m| m.vertex_count())
         + grass_mesh.as_ref().map_or(0, |m| m.vertex_count())
         + prop_meshes.iter().map(|m| m.vertex_count()).sum::<u32>()
-        + replay_meshes.iter().map(|m| m.vertex_count()).sum::<u32>()
         + lane_night_meshes.iter().map(|m| m.vertex_count()).sum::<u32>()
         + lane_dome_mesh.as_ref().map_or(0, |m| m.vertex_count())
         + lane_mist_mesh.as_ref().map_or(0, |m| m.vertex_count())
@@ -267,7 +328,6 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         water_mesh,
         grass_mesh,
         prop_meshes,
-        replay_meshes,
         lane_night_meshes,
         lane_dome_mesh,
         lane_mist_mesh,
@@ -279,14 +339,19 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         model_last_lod0: 0,
         model_last_lod1: 0,
         model_last_tris: 0,
-        replay_utc_ms: replay_track.start_utc_ms(),
-        replay_track,
-        replay_layout,
+        replay_utc_ms: 0,
+        replay: None,
+        replay_reverse: false,
+        last_replay_frame_utc_ms: None,
+        replay_bird: None,
+        replay_bird_loading: false,
+        replay_bird_visible: false,
+        replay_motion_playing: false,
+        replay_motion_enabled: true,
         replay_follow: false,
         replay_auto: false,
-        replay_state: "observed",
-        replay_altitude_m: None,
-        follow_cam: FollowCamera::new(FollowCameraConfig::default()),
+        follow_cam: FollowCamera::new(FollowCameraConfig { trailing_distance_m: 10.5, side_offset_m: 3.3, height_m: 3.0,
+            look_ahead_m: 1.8, damping_seconds: 0.32, ..FollowCameraConfig::default() }),
         follow_pose: None,
         terrain,
         position: Vec3::new(0.0, ground + EYE_HEIGHT_M, 3.0),
@@ -307,7 +372,6 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         water_triangles,
         grass_triangles,
         prop_triangles,
-        replay_triangles,
         total_vertices,
     };
     ENGINE.with(|slot| *slot.borrow_mut() = Some(engine));
@@ -349,6 +413,7 @@ pub fn reset_view() {
         e.follow_pose = None;
         e.replay_follow = false;
         e.replay_auto = false;
+        e.replay_motion_playing = false;
     });
 }
 
@@ -360,10 +425,13 @@ pub fn set_sun_phase(phase: f32) {
 #[wasm_bindgen]
 pub fn set_replay_follow(on: bool) {
     ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        let on = on && e.replay.is_some();
         if on != e.replay_follow {
             e.follow_cam.reset();
             e.follow_pose = None;
+            e.last_replay_frame_utc_ms = None;
             e.replay_follow = on;
+            if !on { e.replay_motion_playing = false; }
             if on {
                 e.forward = 0.0;
                 e.strafe = 0.0;
@@ -373,21 +441,156 @@ pub fn set_replay_follow(on: bool) {
     });
 }
 
-/// External time control (web timeline). Disables the engine's own 60x auto-advance.
+/// Load from a browser-local file only. No network, cache, log or disk export.
 #[wasm_bindgen]
-pub fn set_replay_time(utc_ms: f64) {
+pub fn set_replay_track_json(payload: &str) -> Result<(), JsValue> {
+    let track = Track::from_local_fig1_json(payload).map_err(JsValue::from_str)?;
+    let load_bird = ENGINE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let e = slot.as_mut().ok_or_else(|| JsValue::from_str("renderer is not ready"))?;
+        let anchor_y = e.terrain.sample_height(REPLAY_ANCHOR_XZ[0], REPLAY_ANCHOR_XZ[1]) + REPLAY_Y_OFFSET_M;
+        let layout = ReplayLayout::new(&track, REPLAY_SPAN_M, anchor_y, REPLAY_ANCHOR_XZ);
+        let (vertices, triangles) = build_replay_scene(&track, &layout);
+        let mesh = if vertices.is_empty() { None } else {
+            Some(SceneMesh::new(&e.device, &vertices)
+                .map_err(|_| JsValue::from_str("could not prepare replay geometry"))?)
+        };
+        let distance_km = track.distance_km();
+        e.replay_utc_ms = track.start_utc_ms();
+        e.replay = Some(LoadedReplay { track, layout, mesh, triangles, distance_km });
+        e.replay_reverse = false;
+        e.replay_auto = false;
+        e.last_replay_frame_utc_ms = None;
+        e.follow_cam.reset();
+        e.follow_pose = None;
+        e.replay_bird_visible = false;
+        e.replay_motion_playing = false;
+        let load_bird = e.replay_bird.is_none() && !e.replay_bird_loading;
+        if load_bird { e.replay_bird_loading = true; }
+        Ok::<_, JsValue>(load_bird)
+    })?;
+    if load_bird {
+        wasm_bindgen_futures::spawn_local(async {
+            let asset = crate::models_m01_m10::load_replay_bird_lod1().await;
+            ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+                e.replay_bird_loading = false;
+                if e.replay.is_some() {
+                    e.replay_bird = asset.ok().and_then(|v| ReplayBird::new(&e.device, v).ok());
+                }
+            });
+        });
+    }
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub fn clear_replay_track() {
+    reset_view();
     ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
-        if utc_ms.is_finite() {
-            e.replay_utc_ms = (utc_ms as i64).clamp(e.replay_track.start_utc_ms(), e.replay_track.end_utc_ms());
+        e.replay = None;
+        e.replay_bird = None;
+        e.replay_bird_visible = false;
+        e.replay_utc_ms = 0;
+        e.replay_reverse = false;
+        e.last_replay_frame_utc_ms = None;
+        e.follow_cam.reset();
+    });
+}
+
+fn set_replay_clock(utc_ms: f64, seek: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        if let Some(replay) = &e.replay {
+            if !utc_ms.is_finite() { return; }
+            e.replay_utc_ms = (utc_ms.round() as i64)
+                .clamp(replay.track.start_utc_ms(), replay.track.end_utc_ms());
             e.replay_auto = false;
+            if seek { e.last_replay_frame_utc_ms = None; }
         }
     });
 }
 
-/// Engine-side auto advance at 60x (1 real second = 1 track minute), looping.
+/// Wall-clock progression only; use seek_replay_time for user scrubs.
+#[wasm_bindgen]
+pub fn set_replay_time(utc_ms: f64) { set_replay_clock(utc_ms, false); }
+
+#[wasm_bindgen]
+pub fn seek_replay_time(utc_ms: f64) { set_replay_clock(utc_ms, true); }
+
+#[wasm_bindgen]
+pub fn set_replay_direction(reverse: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        // Rewinding is a clock operation; neither the bird nor camera should
+        // abruptly turn their forward axis around as the user toggles it.
+        e.replay_reverse = reverse;
+    });
+}
+
+/// Visual animation uses the active rendered wall clock, never the GPS rate.
+#[wasm_bindgen]
+pub fn set_replay_motion_playing(playing: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.replay_motion_playing = playing && e.replay.is_some() && e.replay_follow;
+    });
+}
+
+/// A/B gate: false keeps the previous rigid bind-pose bird on the same camera.
+#[wasm_bindgen]
+pub fn set_replay_motion_enabled(enabled: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.replay_motion_enabled = enabled;
+    });
+}
+
+/// Optional engine-only 60x playback; web timeline remains the sole clock
+/// when calling set_replay_time or seek_replay_time.
 #[wasm_bindgen]
 pub fn set_replay_auto(on: bool) {
-    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() { e.replay_auto = on; });
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.replay_auto = on && e.replay.is_some();
+    });
+}
+
+type ReplayReadout = (&'static str, Option<f64>, Option<f64>, Option<f64>);
+
+fn replay_readout(sample: Option<ReplaySample>) -> ReplayReadout {
+    match sample {
+        Some(ReplaySample::Observed(f)) => ("observed", Some(f.lat_deg), Some(f.lon_deg), f.height_m),
+        Some(ReplaySample::Estimated { lat_deg, lon_deg, .. }) => ("estimated", Some(lat_deg), Some(lon_deg), None),
+        Some(ReplaySample::NoData { .. }) => ("nodata", None, None, None),
+        None => ("unavailable", None, None, None),
+    }
+}
+
+#[wasm_bindgen]
+pub fn replay_snapshot_json() -> String {
+    ENGINE.with(|slot| {
+        let slot = slot.borrow();
+        let Some(e) = slot.as_ref() else {
+            return r#"{"loaded":false,"state":"unavailable"}"#.into();
+        };
+        let Some(r) = e.replay.as_ref() else {
+            return r#"{"loaded":false,"state":"unavailable"}"#.into();
+        };
+        let (state, lat, lon, height) = replay_readout(Some(r.track.sample(e.replay_utc_ms)));
+        serde_json::json!({
+            "loaded": true, "utc_ms": e.replay_utc_ms, "state": state,
+            "lat": lat, "lon": lon, "height_m": height,
+            "fixes": r.track.fixes().len(), "distance_km": r.distance_km,
+            "start_utc_ms": r.track.start_utc_ms(), "end_utc_ms": r.track.end_utc_ms(),
+            "following": e.replay_follow,
+            "bird_mesh_ready": e.replay_bird.is_some(),
+            "bird_mesh_loading": e.replay_bird_loading,
+            "bird_visible": e.replay_follow && e.replay_bird_visible && state != "nodata",
+            "bird_triangles": e.replay_bird.as_ref().map_or(0, |bird| bird.mesh.vertex_count() / 3),
+            "motion_enabled": e.replay_motion_enabled,
+            "motion_playing": (e.replay_motion_playing || e.replay_auto) && e.replay_follow && state != "nodata",
+            "motion_ready": e.replay_bird.as_ref().is_some_and(|bird|bird.rig.is_some()),
+            "motion_phase": e.replay_bird.as_ref().map(|bird|bird.phase),
+            "motion_max_vertex_delta_m": e.replay_bird.as_ref().map(|bird|bird.max_deformation_m),
+            "bird_heading_rad": e.replay_bird.as_ref().and_then(|bird|bird.yaw),
+            "bird_bank_rad": e.replay_bird.as_ref().and_then(|bird|bird.last_transform.map(|key|key.2)),
+        }).to_string()
+    })
 }
 
 /// Debug/evidence helper: set walk camera yaw & pitch in radians.
@@ -476,17 +679,18 @@ pub fn models_report() -> String {
 #[wasm_bindgen]
 pub fn metrics_json() -> String {
     ENGINE.with(|slot| slot.borrow().as_ref().map(|e| {
-        let alt = match e.replay_altitude_m {
+        let (state, _, _, height) = replay_readout(e.replay.as_ref().map(|r| r.track.sample(e.replay_utc_ms)));
+        let alt = match height {
             Some(v) => format!("{v:.1}"),
             None => "null".to_string(),
         };
         format!(
-            "{{\"backend\":\"{}\",\"status\":\"{}\",\"width\":{},\"height\":{},\"vertices\":{},\"frames\":{},\"x\":{:.3},\"y\":{:.3},\"z\":{:.3},\"yaw\":{:.4},\"pitch\":{:.4},\"sun_phase\":{:.3},\"exposure\":{:.2},\"water_level\":{:.2},\"flow_speed\":{:.2},\"wind_strength\":{:.2},\"terrain_triangles\":{},\"water_triangles\":{},\"grass_triangles\":{},\"prop_triangles\":{},\"replay_triangles\":{},\"replay_follow\":{},\"replay_auto\":{},\"replay_utc_ms\":{},\"replay_state\":\"{}\",\"replay_altitude_m\":{},\"replay_fixes\":{},\"replay_span_m\":{:.1},\"replay_y_offset_m\":{:.1},\"dem_samples\":{},\"dem_min_m\":78.78125,\"dem_max_m\":161.1953125,\"model_placements\":{},\"model_triangles\":{},\"model_lod0_active\":{},\"model_lod1_active\":{},\"prop_triangles_total\":{}}}",
+            "{{\"backend\":\"{}\",\"status\":\"{}\",\"width\":{},\"height\":{},\"vertices\":{},\"frames\":{},\"x\":{:.3},\"y\":{:.3},\"z\":{:.3},\"yaw\":{:.4},\"pitch\":{:.4},\"sun_phase\":{:.3},\"exposure\":{:.2},\"water_level\":{:.2},\"flow_speed\":{:.2},\"wind_strength\":{:.2},\"terrain_triangles\":{},\"water_triangles\":{},\"grass_triangles\":{},\"prop_triangles\":{},\"replay_triangles\":{},\"replay_loaded\":{},\"replay_follow\":{},\"replay_auto\":{},\"replay_utc_ms\":{},\"replay_state\":\"{}\",\"replay_altitude_m\":{},\"replay_fixes\":{},\"replay_span_m\":{:.1},\"replay_y_offset_m\":{:.1},\"dem_samples\":{},\"dem_min_m\":78.78125,\"dem_max_m\":161.1953125,\"model_placements\":{},\"model_triangles\":{},\"model_lod0_active\":{},\"model_lod1_active\":{},\"prop_triangles_total\":{}}}",
             e.info.replace('"', "\\\""), e.last_surface_status, e.state.config().width, e.state.config().height,
-            e.total_vertices, e.frame_count, e.position.x, e.position.y, e.position.z,
+            e.total_vertices + e.replay.as_ref().and_then(|r| r.mesh.as_ref()).map_or(0, |m| m.vertex_count()), e.frame_count, e.position.x, e.position.y, e.position.z,
             e.yaw, e.pitch, e.sun_phase, 1.0, WATER_LEVEL_M, e.flow_speed, e.wind_strength,
-            e.terrain_triangles, e.water_triangles, e.grass_triangles, e.prop_triangles, e.replay_triangles,
-            e.replay_follow, e.replay_auto, e.replay_utc_ms, e.replay_state, alt, e.replay_track.fixes().len(),
+            e.terrain_triangles, e.water_triangles, e.grass_triangles, e.prop_triangles, e.replay.as_ref().map_or(0, |r| r.triangles),
+            e.replay.is_some(), e.replay_follow, e.replay_auto, e.replay_utc_ms, state, alt, e.replay.as_ref().map_or(0, |r| r.track.fixes().len()),
             REPLAY_SPAN_M, REPLAY_Y_OFFSET_M, DEM_SIDE * DEM_SIDE,
             e.model_lods.len(), e.model_last_tris, e.model_last_lod0, e.model_last_lod1,
             e.prop_triangles + e.model_last_tris
@@ -520,45 +724,47 @@ impl Engine {
         let frame_dt = ((now - self.last_render_time) / 1000.0).clamp(0.0, 0.25) as f32;
         self.last_render_time = now;
 
-        if self.replay_follow {
+        self.replay_bird_visible = false;
+        if let (true, Some(r)) = (self.replay_follow, self.replay.as_ref()) {
             if self.replay_auto {
-                // 60x playback: 1 real second = 1 track minute, loop at the end.
-                self.replay_utc_ms += (frame_dt.max(dt) * 60_000.0) as i64;
-                if self.replay_utc_ms > self.replay_track.end_utc_ms() {
-                    self.replay_utc_ms = self.replay_track.start_utc_ms();
+                let step = (frame_dt.max(dt) * 60_000.0) as i64;
+                self.replay_utc_ms += if self.replay_reverse { -step } else { step };
+                if self.replay_utc_ms > r.track.end_utc_ms() {
+                    self.replay_utc_ms = r.track.start_utc_ms();
+                    self.last_replay_frame_utc_ms = None;
+                } else if self.replay_utc_ms < r.track.start_utc_ms() {
+                    self.replay_utc_ms = r.track.end_utc_ms();
+                    self.last_replay_frame_utc_ms = None;
                 }
             }
-            let sample = self.replay_track.sample(self.replay_utc_ms);
-            let (scene_pos, present, time_s, state, altitude) = match sample {
-                ReplaySample::Observed(f) => (
-                    Some(self.replay_layout.scene_pos(f.lat_deg, f.lon_deg)),
-                    true,
-                    f.utc_ms as f64 / 1000.0,
-                    "observed",
-                    self.replay_layout.altitude_m(&f),
-                ),
-                ReplaySample::Estimated { lat_deg, lon_deg, utc_ms, height_m, .. } => (
-                    Some(self.replay_layout.scene_pos(lat_deg, lon_deg)),
-                    true,
-                    utc_ms as f64 / 1000.0,
-                    "estimated",
-                    height_m,
-                ),
-                ReplaySample::NoData { utc_ms } => (None, false, utc_ms as f64 / 1000.0, "nodata", None),
-            };
-            self.replay_state = state;
-            self.replay_altitude_m = altitude;
-            // Missing data (NoData) resets tracking history and returns None: the
-            // camera holds its last pose and never bridges the gap.
-            let pose = self.follow_cam.update_enu(
-                scene_pos.unwrap_or(Vec3::ZERO), present, time_s, frame_dt.max(dt),
-            );
-            if let Some(pose) = pose {
+            let t = self.replay_utc_ms;
+            let (_, lat, lon, _) = replay_readout(Some(r.track.sample(t)));
+            if let (Some(lat), Some(lon)) = (lat, lon) {
+                let bird = r.layout.scene_pos(lat, lon);
+                let heading = r.track.heading_fix_pair(t, false).map(|(a, b)|
+                    r.layout.scene_pos(b.lat_deg, b.lon_deg) - r.layout.scene_pos(a.lat_deg, a.lon_deg));
+                let moving=self.replay_motion_playing || self.replay_auto;
+                let snap=self.last_replay_frame_utc_ms.is_none_or(|prev|r.track.crosses_gap(prev,t));
+                // Seeks and re-entry after a gap update transforms but do not
+                // consume a wingbeat step. Hidden tab deltas are bounded.
+                let active_dt=if moving && !snap {dt} else {0.0};
+                if let Some(actor) = self.replay_bird.as_mut() {
+                    actor.place(&self.queue,bird,heading,active_dt,snap,self.replay_motion_enabled);
+                    self.replay_bird_visible = true;
+                }
+                // Keep world +Y as the camera's up; bird roll never tilts view.
+                let pose = self.follow_cam.update_route_pose(bird, heading, snap, active_dt);
                 self.position = pose.position;
                 let d = (pose.target - pose.position).normalize_or_zero();
                 self.yaw = (-d.x).atan2(-d.z);
                 self.pitch = d.y.clamp(-1.0, 1.0).asin();
                 self.follow_pose = Some(pose);
+                self.last_replay_frame_utc_ms = Some(t);
+            } else {
+                // Missing interval: hold the last rendered pose, clear all
+                // damping history and never synthesize a bird position.
+                self.last_replay_frame_utc_ms = None;
+                self.follow_cam.reset();
             }
         } else {
             self.yaw += self.turn * dt * 1.55;
@@ -619,12 +825,15 @@ impl Engine {
         // Field mode: real DEM terrain + lake + grass + field props.
         // 3104 mode: lake + sky + compressed track only (field props belong to a
         // different geographic place and are hidden to avoid mixing scenes).
-        let mut props: Vec<&SceneMesh> = Vec::with_capacity(self.prop_meshes.len() + self.replay_meshes.len() + self.lane_night_meshes.len() + self.model_lods.len());
+        let mut props: Vec<&SceneMesh> = Vec::with_capacity(self.prop_meshes.len() + usize::from(self.replay.is_some()) + self.lane_night_meshes.len() + self.model_lods.len());
         let mut model_lod0 = 0usize;
         let mut model_lod1 = 0usize;
         let mut model_tris = 0usize;
         if self.replay_follow {
-            for m in &self.replay_meshes { props.push(m); }
+            if let Some(m) = self.replay.as_ref().and_then(|r| r.mesh.as_ref()) { props.push(m); }
+            if self.replay_bird_visible {
+                if let Some(bird) = &self.replay_bird { props.push(&bird.mesh); }
+            }
         } else {
             for m in &self.prop_meshes { props.push(m); }
             // m25: M01-M10 GLB models, per-placement near=LOD0 / far=LOD1.
@@ -1555,14 +1764,10 @@ fn build_replay_scene(track: &Track, layout: &ReplayLayout) -> (Vec<Vertex>, usi
             let b = &fixes[pair[1]];
             let pa = layout.scene_pos(a.lat_deg, a.lon_deg);
             let pb = layout.scene_pos(b.lat_deg, b.lon_deg);
-            // Ribbon between adjacent fixes inside one contiguous segment only.
-            cylinder_colored(&mut out, pa, pb, 0.28, 0.28, line, line, 6);
-        }
-        for &i in &segment {
-            let f = &fixes[i];
-            let p = layout.scene_pos(f.lat_deg, f.lon_deg);
-            // Marker at the fixed display offset (never a fabricated altitude).
-            ellipsoid_colored(&mut out, p, Vec3::new(1.25, 0.85, 0.85), [0.95, 0.55, 0.15], [1.0, 0.74, 0.34]);
+            // Fine guide below the actor. The recorded fixes stay on the
+            // timeline/map; large beads would obscure the real 3D model.
+            let offset = Vec3::Y * 0.55;
+            cylinder_colored(&mut out, pa-offset, pb-offset, 0.045, 0.045, line, line, 6);
         }
     }
     let triangles = out.len() / 3;

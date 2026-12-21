@@ -362,6 +362,26 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buf).to_vec())
 }
 
+/// Already-authored M02 bind-pose mesh. Stage 1 doesn't prefetch M02, so
+/// request only its LOD1 on the first successful local trail import. This URL
+/// contains no private input and loading is independent from track data.
+pub(crate) async fn load_replay_bird_lod1() -> Result<(Vec<Vertex>, Option<crate::glb::BirdRig>), String> {
+    let name = FILES.iter().find(|(item, _, _)| *item == "M02")
+        .map(|(_, _, lod1)| *lod1).ok_or("M02 table missing")?;
+    let bytes = fetch_bytes(&format!("../assets/models/{name}")).await?;
+    let mut parts = to_map(&bytes)?;
+    let vertices = parts.remove("WhiteFrontedGoose_LOD1").ok_or("M02 LOD1 node missing")?;
+    if vertices.len() > 6_000 || vertices.len() % 3 != 0 ||
+       vertices.iter().any(|v| !Vec3::from_array(v.position).is_finite() ||
+        !Vec3::from_array(v.normal).is_finite() || !Vec3::from_array(v.color).is_finite()) {
+        return Err("invalid M02 LOD1 geometry".into());
+    }
+    // If a deployment replaces M02 with an unsupported/invalid skin, the
+    // verified static asset still follows the track; never invent wingbeats.
+    let rig = crate::glb::BirdRig::read(&bytes,vertices.len()).ok();
+    Ok((vertices,rig))
+}
+
 /// Read per-node `translation` from the GLB JSON chunk (needed for M03, whose
 /// 40 nodes share 3 meshes and carry the V-formation offsets).
 fn node_translations(bytes: &[u8]) -> HashMap<String, [f32; 3]> {

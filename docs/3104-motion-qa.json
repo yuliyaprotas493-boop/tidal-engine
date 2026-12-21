@@ -1,0 +1,38 @@
+{
+  "browser": "151.0.7922.34",
+  "renderer": "Software WebGPU / SwiftShader, not target hardware QA",
+  "build_sha256": {
+    "page": "ffe203f1515345933e7d386a7b0913c97f5c49ef7b70afc2b16f6fc2b2581f0e",
+    "wasm": "e5924076a84c1aaf2d115c074c8186ada4fb75d593b942046dc71ac8ee2d554d"
+  },
+  "checks": [
+    "A/B SAME LENS, LIGHT AND UTC; ACTUAL GLB FRAME",
+    "MOTION, TWO SPEEDS, AND PAUSE FREEZE",
+    "REVERSE AT TRACK END AND SEEK OBSERVED/ESTIMATE",
+    "END TO END, ALL THREE RECORDED LOCATIONS VISIBLE",
+    "RECORDED A/B: REAL BROWSER CANVAS, NO GEO UI"
+  ],
+  "source_proof": {
+    "fixes": 23,
+    "elapsed_hours": 11,
+    "line_km": 860.135999
+  },
+  "results": {
+    "full_playthrough_speed": 1440,
+    "wall_seconds": 27.891,
+    "samples_with_bird_visible": 30,
+    "wingbeats_per_second_at_replay_180x": 2.231,
+    "wingbeats_per_second_at_replay_1440x": 2.241,
+    "paused_pose_phase_and_time_drift": 0,
+    "reverse_start_heading_change_rad": 0,
+    "M02_triangles": 336,
+    "same_view_ab_vertex_deformation_m": {
+      "static": 0,
+      "animated_sample": 0.239
+    }
+  },
+  "local_restore_reproduced_exact_browser_payload": true,
+  "private_coordinates_included": false,
+  "deployed": false,
+  "real_device_validated": false
+}
