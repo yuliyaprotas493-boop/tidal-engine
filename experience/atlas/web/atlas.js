@@ -16,23 +16,24 @@ let resize;
 
 let targetHeight=1340;
 const initial=[5900,3100,1200,-1.18,-.20];
-let x,z,h,yaw,pitch,day=18.75,cycle=false,auto=false,elapsed=0,dirty=true;
+let x,z,h,yaw,pitch,day=16.5,cycle=false,auto=false,elapsed=0,dirty=true;
 const keys=new Set(),touch=new Map(),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function play(on){
  auto=on;el('fly').textContent=on?'暂停巡航':'开始巡航';el('fly').ariaPressed=String(on);dirty=true;
 }
 function pose(values){play(false);[x,z,h,yaw,pitch]=values;targetHeight=h;}
 pose(initial);
-el('reset').onclick=()=>{pose(initial);elapsed=0;setHour(18.75)};
+el('reset').onclick=()=>{pose(initial);elapsed=0;setHour(16.5)};
 el('wide').onclick=()=>pose([-10600,-5100,6050,-.53,-.73]);
 el('cross').onclick=()=>{pose([-10800,-15300,2400,0,-.34]);play(true)};
-el('low').onclick=()=>pose([3020,3810,390,-.45,-.17]);
+el('low').onclick=()=>pose([3020,3810,320,-.45,-.23]);
 el('fly').onclick=()=>play(!auto);
 function lapse(on){cycle=on;el('cycle').ariaPressed=String(on);el('cycle').textContent=on?'暂停':'延时';dirty=true}
 function setHour(value){day=value;lapse(false)}
 el('hour').oninput=e=>setHour(+e.target.value);
 el('cycle').onclick=()=>lapse(!cycle);
 el('cloud').onclick=()=>pose([5900,3100,2300,-1.18,-.16]);
+el('dusk').onclick=()=>setHour(18.75);
 el('sun').onclick=()=>setHour(12);
 onkeydown=e=>{
  if(e.code==='Space' && e.target!==el('fly')){e.preventDefault();if(!e.repeat)play(!auto)}

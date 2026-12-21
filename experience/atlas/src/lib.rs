@@ -121,6 +121,19 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
     let volume = device
         .create_texture_with_data(&queue, &desc, Default::default(), &field)
         .create_view(&Default::default());
+    let horizon = device
+        .create_texture_with_data(
+            &queue,
+            &texture(
+                320,
+                320,
+                TextureFormat::Rgba8Unorm,
+                TextureUsages::TEXTURE_BINDING,
+            ),
+            Default::default(),
+            &horizon_bytes(),
+        )
+        .create_view(&Default::default());
     let sample = device.create_sampler(&SamplerDescriptor {
         address_mode_u: AddressMode::Repeat,
         address_mode_v: AddressMode::Repeat,
@@ -189,6 +202,10 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
             BindGroupEntry {
                 binding: 3,
                 resource: BindingResource::TextureView(&volume),
+            },
+            BindGroupEntry {
+                binding: 5,
+                resource: BindingResource::TextureView(&horizon),
             },
             BindGroupEntry {
                 binding: 4,
@@ -325,7 +342,7 @@ impl Atlas {
         );
         let view = Mat4::look_to_rh(Vec3::ZERO, ray, Vec3::Y);
         let vp = Mat4::perspective_rh(
-            0.91,
+            0.91 + 0.16 * ((950. - eye.y) / 650.).clamp(0., 1.),
             self.config.width as f32 / self.config.height as f32,
             5.,
             65000.,
@@ -407,4 +424,13 @@ fn mesh(device: &Device, low: bool) -> (Buffer, u32, u32) {
         usage: BufferUsages::INDEX,
     });
     (indices, count, side)
+}
+
+fn horizon_bytes() -> Vec<u8> {
+    // horizon.bin 入仓为 .b64 文本（连接器只推 UTF-8），运行时解码。
+    let s: Vec<u8> = include_str!("horizon.bin.b64").bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    let val = |b: u8| -> u32 { match b { b'A'..=b'Z' => (b-b'A') as u32, b'a'..=b'z' => (b-b'a'+26) as u32, b'0'..=b'9' => (b-b'0'+52) as u32, b'+' => 62, b'/' => 63, _ => 0 } };
+    let mut out = Vec::with_capacity(s.len()/4*3);
+    for c in s.chunks(4) { let n = (val(c[0])<<18)|(val(c[1])<<12)|(val(c[2])<<6)|val(c[3]); out.push((n>>16) as u8); if c[2]!=b'=' { out.push((n>>8) as u8); } if c[3]!=b'=' { out.push(n as u8); } }
+    out
 }
