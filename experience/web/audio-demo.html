@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tidal Engine · Spatial Audio Demo</title>
+<style>body{background:#071211;color:#dce8df;font:14px/1.6 system-ui,sans-serif;margin:40px}button{margin:4px;padding:8px 12px;background:#132522;color:#dce8df;border:1px solid #435851;cursor:pointer}</style>
+</head><body>
+<h1>空间音频演示</h1>
+<p>先点「开启声音」（移动端手势解锁），再逐个试听。每个声音都有对应字幕；雁群在右前方 30 米，脚步在脚下，遮挡演示在谷仓墙后。</p>
+<button onclick="TidalAudio.unlock().then(s=>document.getElementById('st').textContent=s)">开启声音</button>
+<span id="st">not-created</span><br>
+<button onclick="scene('field')">观测点草甸</button>
+<button onclick="scene('hide')">观测棚内</button>
+<button onclick="scene('rain')">降雨</button>
+<button onclick="scene('night')">夜飞</button><br>
+<button onclick="TidalAudio.emit('goose_call',{pos:[18,2,-24],vel:[-6,0,2]})">白额雁（右前·接近）</button>
+<button onclick="TidalAudio.emit('distant_flock',{pos:[-60,25,-80]})">远处雁群</button>
+<button onclick="TidalAudio.emit('wing_flap',{pos:[4,3,-8],vel:[-12,0,4]})">振翅飞过</button>
+<button onclick="TidalAudio.emit('glide_feather',{pos:[6,4,-10],vel:[-14,0,0]})">滑翔羽毛</button>
+<button onclick="TidalAudio.emit('crane_call',{pos:[-40,10,-60],occlusion:0.85})">灰鹤（墙后遮挡）</button><br>
+<button onclick="TidalAudio.emit('footstep_grass',{pos:[0,0,-1]})">草地脚步</button>
+<button onclick="TidalAudio.emit('footstep_board',{pos:[0,0,-1]})">木栈道</button>
+<button onclick="TidalAudio.emit('footstep_mud',{pos:[0,0,-1]})">泥地</button>
+<button onclick="TidalAudio.emit('footstep_shallow',{pos:[0,0,-1]})">浅水</button>
+<button onclick="TidalAudio.emit('scope_adjust',null)">望远镜</button>
+<button onclick="TidalAudio.emit('camera_shutter',null)">快门</button>
+<button onclick="TidalAudio.emit('recorder_beep',null)">记录仪</button>
+<script src="audio.js"></script>
+<script>
+TidalAudio.showPanel();
+TidalAudio.setListener([0,1.7,0],[0,0,-1],[0,1,0],[0,0,0]);
+function scene(name){
+  const base={wind_speed_ms:4,forest_cover:.6,grass_cover:.8,rain:0,stream_dist_m:8,lake_dist_m:120,sea_dist_m:4000,indoor:0,night:0};
+  if(name==='hide')Object.assign(base,{indoor:1});
+  if(name==='rain')Object.assign(base,{rain:.7,wind_speed_ms:8});
+  if(name==='night')Object.assign(base,{night:1,wind_speed_ms:2,stream_dist_m:40});
+  TidalAudio.setEnvironment(base);
+}
+scene('field');
+</script>
+</body></html>
