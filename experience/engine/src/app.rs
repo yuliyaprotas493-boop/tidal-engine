@@ -965,16 +965,28 @@ fn build_water_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
         if h >= WATER_LEVEL_M { 0.0 } else { ((WATER_LEVEL_M - h) / WATER_DEPTH_SCALE_M).clamp(0.0, 1.0) }
     };
     let n = Vec3::Y.to_array();
+    // Sample each grid point once, retaining only two adjacent rows.
+    let coord = |i: usize| -half + i as f32 * step;
+    let sample_row = |z: f32, row: &mut [f32]| {
+        for (c, h) in row.iter_mut().enumerate() {
+            *h = terrain.sample_height(coord(c), z);
+        }
+    };
+    let mut heights = [[0.0_f32; DEM_SIDE as usize]; 2];
+    sample_row(coord(0), &mut heights[0]);
     for r in 0..side - 1 {
+        let north = r & 1;
+        let south = north ^ 1;
+        sample_row(coord(r + 1), &mut heights[south]);
         for c in 0..side - 1 {
             let x0 = -half + c as f32 * step;
             let x1 = -half + (c + 1) as f32 * step;
             let z0 = -half + r as f32 * step;
             let z1 = -half + (r + 1) as f32 * step;
-            let h00 = terrain.sample_height(x0, z0);
-            let h10 = terrain.sample_height(x1, z0);
-            let h01 = terrain.sample_height(x0, z1);
-            let h11 = terrain.sample_height(x1, z1);
+            let h00 = heights[north][c];
+            let h10 = heights[north][c + 1];
+            let h01 = heights[south][c];
+            let h11 = heights[south][c + 1];
             if h00.min(h10).min(h01).min(h11) > WATER_LEVEL_M + 0.05 { continue; }
             let col = |h: f32| { let d = depth01(h); [d, d, d] };
             let p00 = Vec3::new(x0, WATER_LEVEL_M, z0);

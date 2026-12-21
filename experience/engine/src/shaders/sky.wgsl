@@ -134,16 +134,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let cover = fbm4(warped);
     let cover_n = clamp(cover / 0.9375, 0.0, 1.0);
 
-    // 太阳在云层平面上的投影方向（用于受光面 / 背光面伪高度采样）。
-    let sun_xz = vec2<f32>(sun_dir.x, sun_dir.z);
-    let sun_len = max(length(sun_xz), 0.001);
-    let sun_dir_xz = sun_xz / sun_len;
-    // 朝太阳方向偏移采样：lit 高于 cover 即受光云顶/云缘，反之云底。
-    // 明暗过渡用较陡的 smoothstep，形成块面感而非均匀渐变。
-    let lit = fbm4(warped + sun_dir_xz * 0.16);
-    let shade_raw = 0.5 + (lit - cover) * 3.0;
-    let shade = smoothstep(0.25, 0.65, shade_raw);
-
     // 云量分区：左上 / 右上（方位角两侧）留出蓝隙。
     // az=0 朝 −Z（相机初始朝向）；|az| 大 = 画面左右两侧。
     // 可见天区绝对仰角偏低（pitch −13.65°，顶边 ≈ +0.12 rad），仰角门槛放低。
@@ -152,18 +142,31 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var dens = smoothstep(0.42, 0.60, cover_n);
     dens = dens * (1.0 - 0.85 * side_open);
 
-    // ---- 云体明暗 ----
-    let sun_facing = pow(max(dot(view_dir, sun_dir), 0.0), 1.5);
-    // 暗云底 → 受光面；厚重核心再压暗一档（不低于 CLOUD_BELLY_DARK）。
-    var cloud_col = mix(CLOUD_BELLY, CLOUD_LIT, shade);
-    let core = smoothstep(0.55, 0.90, cover_n);
-    cloud_col = mix(cloud_col, CLOUD_BELLY_DARK, core * 0.50);
-    // 朝太阳侧与云顶上缘提亮成白亮云缘。
-    let top_lit = pow(shade, 2.0) * (0.45 + 0.55 * sun_facing);
-    cloud_col = mix(cloud_col, CLOUD_LIT_TOP, top_lit);
+    var col = sky_grad;
+    if (dens > 0.0) {
+        // 太阳在云层平面上的投影方向（用于受光面 / 背光面伪高度采样）。
+        let sun_xz = vec2<f32>(sun_dir.x, sun_dir.z);
+        let sun_len = max(length(sun_xz), 0.001);
+        let sun_dir_xz = sun_xz / sun_len;
+        // 朝太阳方向偏移采样：lit 高于 cover 即受光云顶/云缘，反之云底。
+        // 明暗过渡用较陡的 smoothstep，形成块面感而非均匀渐变。
+        let lit = fbm4(warped + sun_dir_xz * 0.16);
+        let shade_raw = 0.5 + (lit - cover) * 3.0;
+        let shade = smoothstep(0.25, 0.65, shade_raw);
 
-    // 合成：云体覆盖蓝天。
-    var col = mix(sky_grad, cloud_col, dens);
+        // ---- 云体明暗 ----
+        let sun_facing = pow(max(dot(view_dir, sun_dir), 0.0), 1.5);
+        // 暗云底 → 受光面；厚重核心再压暗一档（不低于 CLOUD_BELLY_DARK）。
+        var cloud_col = mix(CLOUD_BELLY, CLOUD_LIT, shade);
+        let core = smoothstep(0.55, 0.90, cover_n);
+        cloud_col = mix(cloud_col, CLOUD_BELLY_DARK, core * 0.50);
+        // 朝太阳侧与云顶上缘提亮成白亮云缘。
+        let top_lit = pow(shade, 2.0) * (0.45 + 0.55 * sun_facing);
+        cloud_col = mix(cloud_col, CLOUD_LIT_TOP, top_lit);
+
+        // 合成：云体覆盖蓝天。
+        col = mix(sky_grad, cloud_col, dens);
+    }
 
     // 地平线层带：仰角越低，云层在透视上压扁并汇入雾色，与地形 / 道具雾无缝；
     // 中上天区保留更多云体 / 蓝天本色，避免被雾色洗成均匀灰白。
