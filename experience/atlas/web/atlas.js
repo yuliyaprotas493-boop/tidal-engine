@@ -32,13 +32,15 @@ const ESCORT_SEG=[],ESCORT_CUM=[0];
 for(let i=0;i<ESCORT_W.length-1;i++){const d=Math.hypot(ESCORT_W[i+1][0]-ESCORT_W[i][0],ESCORT_W[i+1][1]-ESCORT_W[i][1]);ESCORT_SEG.push(d);ESCORT_CUM.push(ESCORT_CUM[i]+d)}
 const ESCORT_LEN=ESCORT_CUM[ESCORT_CUM.length-1];
 let escort=false,escortPaused=false,escortS=0,escortYawOff=0,escortPitchOff=0,escortHScale=1,escortYawPrev=null;
+let audioOn=false; // 空间音频(集成第三片):默认关,合成示意音非真实录音
 function escortLabel(){
  el('escort').textContent=escort?'退出伴飞':'3104 伴飞';
  el('escort').setAttribute('aria-pressed',String(escort));
  el('fly').textContent=escort?(escortPaused?'继续伴飞':'暂停伴飞'):(auto?'暂停巡航':'开始巡航');
  el('fly').setAttribute('aria-pressed',String(escort?!escortPaused:auto));
  el('subtitle').hidden=!escort;
- if(escort)el('subtitle').textContent=escortS>=ESCORT_LEN?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放）· 点「继续伴飞」重飞，或点其他机位退出':('S3 黄昏伴飞 · 示意段（非真实轨迹回放）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停'));
+ if(escort)el('subtitle').textContent=escortS>=ESCORT_LEN?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放）· 点「继续伴飞」重飞，或点其他机位退出':('S3 黄昏伴飞 · 示意段（非真实轨迹回放）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+(audioOn?' · 合成示意音（非真实录音）':''));
+ audioSync(); // 伴飞进/退/暂停即时同步音频,不等120ms tick
 }
 function exitEscort(){if(!escort)return;escort=false;escortPaused=false;escortLabel();dirty=true}
 function toggleEscortPause(){
@@ -47,9 +49,127 @@ function toggleEscortPause(){
 }
 function enterEscort(){
  auto=false;cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false');
- escort=true;escortPaused=false;escortS=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;
+ escort=true;escortPaused=false;escortS=0;audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;
  escortLabel();dirty=true;
 }
+// 空间音频（集成第三片）：WebAudio 合成风声/水声底噪+振翅脉冲，无录音素材，明标合成示意音。
+// 默认关；仅声音按钮手势创建/恢复 AudioContext。参数由伴飞/高度/转向状态派生，钳位克制。
+let audioCtx=null,audioNodes=null,audioTimer=0,audioGen=0,audioNextWing=0,audioResumeFailed=false,audioPending=null,audioVisTimer=0;
+const AUDIO_MASTER_MAX=.45; // 主增益上限，防刺耳/爆音
+function audioLabel(){
+ el('sound').textContent=audioOn?'声音：开':'声音：关';
+ el('sound').setAttribute('aria-pressed',String(audioOn));
+}
+function audioPan(ctx){return ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain()}
+function audioSetPan(node,v){if(node.pan)node.pan.setTargetAtTime(clamp(v,-.8,.8),audioCtx.currentTime,.12)}
+function audioSync(){
+ if(!audioOn||!audioCtx||!audioNodes||document.hidden||audioCtx.state!=='running')return;
+ const t=audioCtx.currentTime,n=audioNodes;
+ const alt=Number.isFinite(h)?h:targetHeight;
+ const hN=clamp((alt-300)/2100,0,1);
+ let speedN=0;
+ if(escort&&!escortPaused){const remain=ESCORT_LEN-escortS;speedN=remain<400?Math.max(.15,remain/400):1}
+ else if(auto)speedN=.4;
+ const pausedBed=escort&&escortPaused?.45:1; // 暂停:振翅停,底噪保留低音量
+ const duck=routesOpen?.35:1; // 路线面板打开时压低,不关声
+ n.master.gain.setTargetAtTime(AUDIO_MASTER_MAX*duck,t,.15);
+ n.windGain.gain.setTargetAtTime(clamp((.035+.075*hN+.05*speedN)*pausedBed,0,.16),t,.25);
+ n.waterGain.gain.setTargetAtTime(clamp((.05*(1-hN)+.012)*(escort&&escortPaused?.6:1),0,.07),t,.25);
+ n.windFilter.frequency.setTargetAtTime(clamp(320+480*hN+200*speedN,240,1100),t,.3);
+ n.wingGain.gain.setTargetAtTime(escort&&!escortPaused&&escortS<ESCORT_LEN?1:0,t,.03); // 暂停/退出/终点:已预排振翅拍快速淡出,不残响
+ const pan=escort&&Number.isFinite(escortYawOff)?clamp(Math.sin(escortYawOff)*.8,-.8,.8):0; // 正弦声像,大角度不钉单耳 // 拖动转向改变声像;退出伴飞回正
+ audioSetPan(n.wingPan,pan);audioSetPan(n.windPan,pan*.5);
+}
+function audioWingBeat(at){
+ const ctx=audioCtx,n=audioNodes;
+ const src=ctx.createBufferSource();src.buffer=n.buffer;
+ const bp=ctx.createBiquadFilter();bp.type='bandpass';bp.frequency.value=900;bp.Q.value=.8;
+ const g=ctx.createGain();g.gain.setValueAtTime(0,at);
+ g.gain.linearRampToValueAtTime(.14,at+.012);
+ g.gain.exponentialRampToValueAtTime(.001,at+.17);g.gain.linearRampToValueAtTime(0,at+.19);
+ src.connect(bp);bp.connect(g);g.connect(n.wingGain);
+ src.start(at,Math.random()*2,.2);src.stop(at+.2);
+ src.onended=()=>{src.disconnect();bp.disconnect();g.disconnect()};
+}
+function audioTick(){
+ if(!audioOn||!audioCtx||document.hidden||audioCtx.state!=='running')return;
+ audioSync();
+ if(!(escort&&!escortPaused&&escortS<ESCORT_LEN))return; // 振翅只在伴飞进行时;暂停/退出即停排新拍
+ const period=1/3.4; // 大雁振翅约3.4拍/秒(合成示意)
+ if(audioNextWing<audioCtx.currentTime)audioNextWing=audioCtx.currentTime+.03;
+ while(audioNextWing<audioCtx.currentTime+.28){audioWingBeat(audioNextWing);audioNextWing+=period}
+}
+function audioTeardown(nodes,ctx){
+ for(const s of nodes.sources){try{s.stop()}catch(e){}}
+ for(const s of [...nodes.sources,...nodes.all]){try{s.disconnect()}catch(e){}}
+ if(ctx&&ctx.state!=='closed')ctx.close().catch(()=>{});
+}
+function audioResume(ctx,gesture=false){ // 回调核代次/ctx,防关声后异步覆写文案
+ const g=audioGen;
+ ctx.resume().then(()=>{
+  if(!audioOn||audioCtx!==ctx||audioGen!==g)return;
+  if(ctx.state==='running'){audioResumeFailed=false;audioLabel();if(document.hidden)ctx.suspend().catch(()=>{});else audioSync()}
+  else{if(gesture)audioResumeFailed=true;(el('sound').textContent='声音：待恢复',el('sound').setAttribute('aria-pressed','true'))} // 被动失败不锁死,首点仍可重试
+ }).catch(()=>{
+  if(!audioOn||audioCtx!==ctx||audioGen!==g)return;
+  if(gesture)audioResumeFailed=true;(el('sound').textContent='声音：待恢复',el('sound').setAttribute('aria-pressed','true'));
+ });
+}
+function audioFlushPending(){if(!audioPending)return;const p=audioPending;audioPending=null;clearTimeout(p.timer);audioTeardown(p.nodes,p.ctx)}
+function audioOff(immediate=false){
+ audioOn=false;audioResumeFailed=false;audioGen++;audioLabel();escortLabel();
+ clearInterval(audioTimer);audioTimer=0;
+ const ctx=audioCtx,nodes=audioNodes;audioCtx=null;audioNodes=null;
+ if(!ctx||!nodes)return;
+ if(immediate){audioTeardown(nodes,ctx);return} // pagehide直关,不等淡出
+ const t=ctx.currentTime,g=nodes.master.gain;
+ if(g.cancelAndHoldAtTime){g.cancelAndHoldAtTime(t);g.linearRampToValueAtTime(0,t+.12)}
+ else g.setTargetAtTime(0,t,.03); // 无cancelAndHold时指数淡出,防.value跳变爆音
+ const pending={nodes,ctx,timer:0};audioPending=pending;
+ pending.timer=setTimeout(()=>{if(audioPending===pending){audioPending=null;audioTeardown(nodes,ctx)}},200);
+}
+function audioOnStart(){
+ audioFlushPending(); // 快关快开先释放旧ctx,不叠加
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(!AC)throw Error('no AudioContext');
+ const ctx=new AC(); // 必须在用户手势内创建
+ const master=ctx.createGain();master.gain.value=0;master.connect(ctx.destination);
+ const len=Math.floor(ctx.sampleRate*4),buffer=ctx.createBuffer(1,len,ctx.sampleRate),data=buffer.getChannelData(0);
+ let last=0,peak=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;last=(last+.02*w)/1.02;data[i]=last*3.2;peak=Math.max(peak,Math.abs(data[i]))}if(peak>.9)for(let i=0;i<len;i++)data[i]*=.9/peak;const fade=Math.floor(ctx.sampleRate*.05);for(let k=0;k<fade;k++){const w=k/fade;data[len-fade+k]=data[len-fade+k]*(1-w)+data[k]*w} // 循环接缝交叉淡化防咔哒 // 粉红化噪声并归一,柔和不刺耳
+ const mkNoise=()=>{const s=ctx.createBufferSource();s.buffer=buffer;s.loop=true;s.loopStart=.05;return s}; // loopStart跳过接缝淡化头,回卷连续
+ const windSrc=mkNoise(),windFilter=ctx.createBiquadFilter(),windGain=ctx.createGain(),windPan=audioPan(ctx);
+ windFilter.type='lowpass';windFilter.frequency.value=420;windGain.gain.value=0;
+ windSrc.connect(windFilter);windFilter.connect(windGain);windGain.connect(windPan);windPan.connect(master);
+ const lfo=ctx.createOscillator(),lfoGain=ctx.createGain();
+ lfo.frequency.value=.08;lfoGain.gain.value=140;lfo.connect(lfoGain);lfoGain.connect(windFilter.frequency);
+ const waterSrc=mkNoise(),waterFilter=ctx.createBiquadFilter(),waterGain=ctx.createGain();
+ waterFilter.type='bandpass';waterFilter.frequency.value=700;waterFilter.Q.value=.7;waterGain.gain.value=0;
+ waterSrc.connect(waterFilter);waterFilter.connect(waterGain);waterGain.connect(master);
+ const wingPan=audioPan(ctx),wingGain=ctx.createGain();wingGain.gain.value=0;wingGain.connect(wingPan);wingPan.connect(master);
+ windSrc.start();waterSrc.start(0,1.7);lfo.start(); // 水声错相,避免同源染色
+ audioCtx=ctx;audioNodes={master,buffer,windFilter,windGain,windPan,waterGain,wingPan,wingGain,
+  sources:[windSrc,waterSrc,lfo],
+  all:[master,windFilter,windGain,windPan,lfoGain,waterFilter,waterGain,wingPan,wingGain]};
+ audioOn=true;audioResumeFailed=false;audioNextWing=0;audioLabel();escortLabel();
+ audioResume(ctx);
+ master.gain.setTargetAtTime(AUDIO_MASTER_MAX*(routesOpen?.35:1),ctx.currentTime,.25); // 淡入
+ audioSync();audioTimer=setInterval(audioTick,120);
+}
+el('sound').onclick=()=>{
+ if(audioOn&&audioCtx&&audioCtx.state!=='running'&&!audioResumeFailed){audioResume(audioCtx,true);return} // 待恢复先重试;重试已失败再点则关声,不锁死
+ if(audioOn){audioOff();return}
+ try{audioOnStart()}catch(e){audioOn=false;el('sound').textContent='声音不可用';el('sound').setAttribute('aria-pressed','false')}
+};
+document.addEventListener('visibilitychange',()=>{
+ if(!audioOn||!audioCtx)return;
+ if(document.hidden){ // 先淡出再挂起,防截断微爆
+  const ctx=audioCtx;audioNodes.master.gain.setTargetAtTime(0,ctx.currentTime,.03);
+  clearTimeout(audioVisTimer);
+  audioVisTimer=setTimeout(()=>{if(document.hidden&&audioOn&&audioCtx===ctx)ctx.suspend().catch(()=>{})},180);
+ }
+ else{clearTimeout(audioVisTimer);audioResume(audioCtx)}
+});
+addEventListener('pagehide',()=>{if(audioOn)audioOff(true);audioFlushPending()});
 function escortPoint(s){
  let i=0;while(i<ESCORT_SEG.length-1&&s>ESCORT_CUM[i+1])i++;
  const u=clamp((s-ESCORT_CUM[i])/ESCORT_SEG[i],0,1);
@@ -88,6 +208,7 @@ function setRoutes(open,restoreFocus=true){
  el('routesBackdrop').hidden=!open;
  el('routes').setAttribute('aria-expanded',String(open));
  document.querySelectorAll('header,footer').forEach(n=>n.inert=open);
+ audioSync(); // 面板开合即时压低/恢复,不等tick
  if(open){keys.clear();touch.clear();el('routesClose').focus()}
  else if(restoreFocus)el('routes').focus();
 }
