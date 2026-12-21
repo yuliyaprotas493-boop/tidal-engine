@@ -34,6 +34,12 @@
   };
 
   let ctx = null, master, bedFilter, reverb, reverbGain, noiseBuf;
+  const bedTargets = new WeakMap();
+  function rampBed(param, target, time, tau) {
+    if (bedTargets.get(param) === target) return;
+    param.setTargetAtTime(target, time, tau);
+    bedTargets.set(param, target);
+  }
   const groupGain = {}, beds = {}, groupVol = { ...DEFAULT_GAIN };
   let muted = false, masterVol = 0.9, subtitlesOn = true, onSubtitle = null;
   let subtitleEl = null, subtitleTimer = 0, env = { indoor: 0 }, cachedListener = null, cachedBeds = null;
@@ -308,10 +314,10 @@
       if (!ctx) return;
       const t = ctx.currentTime;
       for (const name of Object.keys(beds)) {
-        if (levels[name] !== undefined) beds[name].gain.setTargetAtTime(Math.min(1, levels[name]) * 0.6, t, 0.8);
+        if (levels[name] !== undefined) rampBed(beds[name].gain, Math.min(1, levels[name]) * 0.6, t, 0.8);
       }
-      if (levels.reverb_send !== undefined) reverbGain.gain.setTargetAtTime(levels.reverb_send, t, 0.8);
-      if (levels.bed_lowpass_hz !== undefined) bedFilter.frequency.setTargetAtTime(levels.bed_lowpass_hz, t, 0.5);
+      if (levels.reverb_send !== undefined) rampBed(reverbGain.gain, levels.reverb_send, t, 0.8);
+      if (levels.bed_lowpass_hz !== undefined) rampBed(bedFilter.frequency, levels.bed_lowpass_hz, t, 0.5);
     },
     /** Convenience environment -> beds (mirrors Rust bed_levels). */
     setEnvironment(e) {
