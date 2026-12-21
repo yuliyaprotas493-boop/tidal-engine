@@ -31,7 +31,7 @@ pub const STAGE: u8 = 3;
 pub const LOD_DIST_DEFAULT_M: f32 = 95.0;
 
 const FILES: [(&str, &str, &str); 10] = [
-    ("M01", "Field_M01_BarnacleGoose_LOD0.glb", "Field_M01_BarnacleGoose_LOD1.glb"),
+    ("M01", "Field_M01_BarnacleGoose_LOD0.glb.b64", "Field_M01_BarnacleGoose_LOD1.glb.b64"),
     ("M02", "粗模_M02_WhiteFrontedGoose_LOD0.glb", "粗模_M02_WhiteFrontedGoose_LOD1.glb"),
     ("M03", "粗模_M03_GooseFlock_LOD0.glb", "粗模_M03_GooseFlock_LOD1.glb"),
     ("M04", "粗模_M04_RedBarn_LOD0.glb", "粗模_M04_RedBarn_LOD1.glb"),
@@ -355,6 +355,32 @@ fn build_specs() -> Vec<Spec> {
     v
 }
 
+
+fn decode_b64(data: &[u8]) -> Result<Vec<u8>, String> {
+    let mut table = [255u8; 256];
+    for (i, c) in b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".iter().enumerate() {
+        table[*c as usize] = i as u8;
+    }
+    let clean: Vec<u8> = data.iter().copied().filter(|b| !b.is_ascii_whitespace()).collect();
+    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
+    for chunk in clean.chunks(4) {
+        if chunk.len() < 2 { return Err("bad base64".into()); }
+        let mut vals = [0u8; 4]; let mut pad = 0;
+        for (i, b) in chunk.iter().enumerate() {
+            if *b == b'=' { pad += 1; } else {
+                let v = table[*b as usize];
+                if v == 255 { return Err("bad base64".into()); }
+                vals[i] = v;
+            }
+        }
+        let n = ((vals[0] as u32) << 18) | ((vals[1] as u32) << 12) | ((vals[2] as u32) << 6) | vals[3] as u32;
+        out.push((n >> 16) as u8);
+        if pad < 2 { out.push((n >> 8) as u8); }
+        if pad < 1 { out.push(n as u8); }
+    }
+    Ok(out)
+}
+
 async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
     let resp_val = JsFuture::from(window.fetch_with_str(url))
@@ -366,7 +392,8 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     }
     let ab = resp.array_buffer().map_err(|e| format!("array_buffer: {e:?}"))?;
     let buf = JsFuture::from(ab).await.map_err(|e| format!("array_buffer rejected: {e:?}"))?;
-    Ok(js_sys::Uint8Array::new(&buf).to_vec())
+    let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+    if url.ends_with(".b64") { decode_b64(&bytes) } else { Ok(bytes) }
 }
 
 /// Already-authored M02 bind-pose mesh. Stage 1 doesn't prefetch M02, so
