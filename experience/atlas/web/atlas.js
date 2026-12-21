@@ -15,7 +15,7 @@ size();
 let resize;
 
 let targetHeight=1340;
-const initial=[5900,3100,1200,-1.18,-.20];
+const initial=[3020,3810,320,-.45,-.23];
 let x,z,h,yaw,pitch,day=16.5,cycle=false,auto=false,elapsed=0,dirty=true;
 const keys=new Set(),touch=new Map(),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function play(on){
