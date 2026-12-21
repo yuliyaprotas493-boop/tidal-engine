@@ -7,3 +7,4 @@ pub mod light;
 pub mod glb;
 pub mod lanes;
 pub mod models_m01_m10;
+pub mod audio;
