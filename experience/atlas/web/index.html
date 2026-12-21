@@ -6,10 +6,39 @@ header{top:0;background:linear-gradient(#0e202c88,transparent)}footer{bottom:0;a
 h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small{font-size:11px;letter-spacing:.16em;color:#e2e6db}
 #coord{font:13px/1.8 monospace;text-align:right}button,a{pointer-events:auto;color:inherit;font:inherit}button{cursor:pointer;border:none;background:transparent;padding:10px 15px;border-radius:5px}button:hover,button[aria-pressed=true]{background:#ede8d6;color:#183231}nav{display:flex;flex-wrap:wrap;background:#102528b8;padding:4px;border-radius:8px;gap:3px}p{font-size:12px;color:#e2e6db;margin:12px 0 0;line-height:1.6}#status{position:fixed;top:45%;width:100%;text-align:center;font-size:16px;padding:12px}#meta{text-align:right;line-height:1.7;font-size:11px}a{text-underline-offset:4px}
 @media(max-width:740px){header{padding-top:24px}footer{display:block;padding-bottom:20px}button{padding:8px 9px;font-size:12px}#meta{text-align:left;margin-top:10px}#coord{font-size:10px}small{font-size:9px}p{font-size:10px}}
-#subtitle{pointer-events:none;background:#102528c9;border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:13px;line-height:1.6;max-width:min(92vw,560px)}#clock{pointer-events:auto;display:flex;align-items:center;gap:8px;background:#102528b8;width:fit-content;padding:0 10px;border-radius:8px;margin-bottom:6px;font:12px monospace}input{width:min(28vw,210px);accent-color:#efcb94}</style>
+#subtitle{pointer-events:none;background:#102528c9;border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:13px;line-height:1.6;max-width:min(92vw,560px)}#clock{pointer-events:auto;display:flex;align-items:center;gap:8px;background:#102528b8;width:fit-content;padding:0 10px;border-radius:8px;margin-bottom:6px;font:12px monospace}input{width:min(28vw,210px);accent-color:#efcb94}#routesBackdrop{position:fixed;inset:0;z-index:5;background:#091c2466;display:flex;align-items:center;justify-content:center}
+#routesBackdrop[hidden]{display:none}
+#routesPanel{box-sizing:border-box;width:min(92vw,430px);max-height:84vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#102528ec;border:1px solid #ede8d655;border-radius:14px;padding:18px;box-shadow:0 12px 40px #0009}
+#routesPanel h2{font:400 21px serif;letter-spacing:.08em;margin:0}
+.routesHead{display:flex;align-items:start;justify-content:space-between;gap:1em}
+#routesClose{min-width:44px;min-height:44px;border:1px solid #ede8d655}
+.routeOverview svg{flex:none}
+.routeOverview{display:flex;align-items:center;gap:14px;margin:14px 0 4px}
+.routeOverview p{margin:0}
+.routeCard{border:1px solid #ede8d644;border-radius:12px;padding:14px;margin-top:12px;background:#ffffff10}
+.routeCard h3{margin:0 0 6px;font-size:16px;font-weight:600}
+.routeCard p{margin:0 0 10px}
+.routeTag{display:inline-block;border:1px solid #efcb94;color:#efcb94;border-radius:999px;padding:1px 8px;font-size:11px;margin-left:6px;vertical-align:2px}
+.routeStart{background:#ede8d6;color:#183231;min-height:44px;font-weight:600}
+.routeWait{border:1px solid #ede8d644;min-height:44px;opacity:.55;cursor:not-allowed}
+.routeWait:hover{background:transparent;color:inherit}
+@media(max-width:740px){#routesPanel{padding:14px}.routeOverview{gap:10px}}
+</style>
 <canvas id="view"></canvas>
 <header><div><small>潮汐重影　 /　区域航览</small><h1>卡累利阿湖区</h1><small id="season">地表覆盖 · 2021　/　区域宽约 91 km</small></div><div id="coord"></div></header>
 <div id="status">正在载入湖区地形…</div>
-<footer><div><div id="clock"><label for="hour">示意太阳时 <output id="time"></output></label><input id="hour" type="range" min="0" max="24" step=".01"><button id="cycle">延时</button></div><div id="subtitle" hidden></div><nav><button id="escort" aria-pressed="false">3104 伴飞</button><button id="fly">开始巡航</button><button id="cross">跨区北飞</button><button id="low">掠湖</button><button id="wide">俯瞰</button><button id="sun">正午</button><button id="dusk">暮光</button><button id="cloud">云中</button><button id="bounce" aria-pressed="true" title="G 键切换">反弹光</button><button id="reset">复位</button></nav><p>拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航</p></div>
+<footer><div><div id="clock"><label for="hour">示意太阳时 <output id="time"></output></label><input id="hour" type="range" min="0" max="24" step=".01"><button id="cycle">延时</button></div><div id="subtitle" hidden></div><nav><button id="routes" aria-expanded="false" aria-controls="routesPanel">迁徙路线</button><button id="escort" aria-pressed="false">3104 伴飞</button><button id="fly">开始巡航</button><button id="cross">跨区北飞</button><button id="low">掠湖</button><button id="wide">俯瞰</button><button id="sun">正午</button><button id="dusk">暮光</button><button id="cloud">云中</button><button id="bounce" aria-pressed="true" title="G 键切换">反弹光</button><button id="reset">复位</button></nav><p>拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航</p></div>
 <div id="meta">自由航览 · 光照与植被为示意 · 非历史航迹<br><a href="source.json" target="_blank">地形来源</a>　Tilezen / ESA WorldCover 2021<br><a id="quality"></a></div></footer>
+<div id="routesBackdrop" hidden><section id="routesPanel" role="dialog" aria-modal="true" aria-label="迁徙路线选择">
+<div class="routesHead"><div><small>地球 / 路线总览</small><h2>迁徙路线</h2></div><button id="routesClose">关闭</button></div>
+<div class="routeOverview"><svg width="86" height="86" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="38" fill="none" stroke="#ede8d6" stroke-width="1.5"/><ellipse cx="43" cy="43" rx="17" ry="38" fill="none" stroke="#ede8d655"/><path d="M14 62 Q40 18 68 30" fill="none" stroke="#efcb94" stroke-width="2.5" stroke-dasharray="5 4"/><circle cx="14" cy="62" r="4" fill="#efcb94"/><circle cx="68" cy="30" r="4" fill="#faf9ed"/></svg>
+<p>从地球与迁徙路线总览选择一条路线，进入第三人称伴飞。图为示意，不代表真实轨迹。</p></div>
+<div class="routeCard"><h3>白额雁 3104<span class="routeTag">首例 · 示意段</span></h3>
+<p>卡累利阿湖区黄昏伴飞（S3）。示意段，非真实轨迹回放；私有轨迹不入公开仓。</p>
+<button id="route3104" class="routeStart">开始伴飞</button></div>
+<div class="routeCard"><h3>其他物种路线<span class="routeTag">待接入</span></h3>
+<p>更多物种与路线正在接入中，暂不可飞，不作示意冒充。</p>
+<button class="routeWait" disabled>待接入</button></div>
+<p>点「关闭」、面板外或按 Esc 回到当前画面。面板打开时空格与 W A S D 暂不作用于画面。</p>
+</section></div>
 <script type="module" src="atlas.js"></script></html>

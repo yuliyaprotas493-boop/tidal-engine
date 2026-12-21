@@ -80,6 +80,21 @@ el('cross').onclick=()=>{pose([-10800,-15300,2400,0,-.34]);play(true)};
 el('low').onclick=()=>pose([3020,3810,320,-.45,-.23]);
 el('fly').onclick=()=>escort?toggleEscortPause():play(!auto);
 el('escort').onclick=()=>escort?exitEscort():enterEscort();
+// 迁徙路线面板（集成第二片）：只开合面板与复用 enterEscort，不重写伴飞逻辑。
+let routesOpen=false;
+function setRoutes(open,restoreFocus=true){
+ if(routesOpen===open)return;
+ routesOpen=open;
+ el('routesBackdrop').hidden=!open;
+ el('routes').setAttribute('aria-expanded',String(open));
+ document.querySelectorAll('header,footer').forEach(n=>n.inert=open);
+ if(open){keys.clear();touch.clear();el('routesClose').focus()}
+ else if(restoreFocus)el('routes').focus();
+}
+el('routes').onclick=()=>setRoutes(!routesOpen);
+el('routesClose').onclick=()=>setRoutes(false);
+el('routesBackdrop').onclick=e=>{if(e.target===el('routesBackdrop'))setRoutes(false)};
+el('route3104').onclick=()=>{setRoutes(false,false);enterEscort();document.activeElement?.blur()};
 function lapse(on){if(on)exitEscort();cycle=on;el('cycle').ariaPressed=String(on);el('cycle').textContent=on?'暂停':'延时';dirty=true}
 function setHour(value){exitEscort();day=value;lapse(false)}
 el('hour').oninput=e=>setHour(+e.target.value);
@@ -88,6 +103,15 @@ el('cloud').onclick=()=>pose([5900,3100,2300,-1.18,-.16]);
 el('dusk').onclick=()=>setHour(18.75);
 el('sun').onclick=()=>setHour(12);
 onkeydown=e=>{
+ if(e.code==='Escape'&&routesOpen){e.preventDefault();setRoutes(false);return}
+ if(e.code==='Tab'&&routesOpen){
+  const btns=[...el('routesPanel').querySelectorAll('button:not([disabled])')];
+  const i=btns.indexOf(document.activeElement);
+  e.preventDefault();
+  btns[(i+(e.shiftKey?-1:1)+btns.length)%btns.length].focus();
+  return;
+ }
+ if(routesOpen)return;
  if(e.code==='Space' && !(e.target instanceof HTMLButtonElement)){e.preventDefault();if(!e.repeat)(escort?toggleEscortPause():play(!auto))}
  if(['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){exitEscort();play(false);keys.add(e.code)}
 };
@@ -160,7 +184,7 @@ async function run(){
   dirty=true;
  };
  addEventListener('keydown',e=>{
-  if(e.code==='KeyG'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
+  if(e.code==='KeyG'&&!routesOpen&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
  });
  el('quality').onclick=e=>{
   if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
