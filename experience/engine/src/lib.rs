@@ -8,3 +8,8 @@ pub mod light;
 pub mod glb;
 pub mod lanes;
 pub mod models_m01_m10;
+pub mod sky_lighting;
+pub mod world_state;
+pub mod journey_state;
+pub mod landcover_params;
+pub mod science_arrival;

@@ -1,4 +1,11 @@
 // 只保留当前纹理槽号和一批待上传块，所有数据就绪后才切换原点。
+function decodeB64(text) {
+ const raw = atob(text.replace(/\s/g, ''));
+ const bytes = new Uint8Array(raw.length);
+ for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+ return bytes;
+}
+
 export class WindowGrid {
  constructor(atlas,meta) {
   this.atlas=atlas;
@@ -12,9 +19,17 @@ export class WindowGrid {
   this.peak=0;
  }
  async read(key,signal) {
-  const response=await fetch('tiles/'+key+'.gz',{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
-  if(!response.ok)throw Error('读取失败 '+key);
-  const raw=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const sig=AbortSignal.any([signal,AbortSignal.timeout(15000)]);
+  let stream;
+  const b64Res=await fetch('tiles/'+key+'.gz.b64',{signal:sig});
+  if(b64Res.ok){
+   stream=new Response(decodeB64(await b64Res.text())).body;
+  }else{
+   const gzRes=await fetch('tiles/'+key+'.gz',{signal:sig});
+   if(!gzRes.ok)throw Error('读取失败 '+key);
+   stream=gzRes.body;
+  }
+  const raw=await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   if(raw.byteLength!==460800)throw Error('瓦片长度异常 '+key);
   const sum=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));
   const hex=Array.from(sum,b=>b.toString(16).padStart(2,'0')).join('');

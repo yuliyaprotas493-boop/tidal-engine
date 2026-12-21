@@ -200,6 +200,44 @@ fn shoulder(rgb:vec3f)->vec3f{
  let extra=max(0.,peak-.74);
  return rgb*((min(peak,.74)+extra/(1.+extra*3.85))/max(.0001,peak));
 }
+// 物理瑞利 + 米氏 + 臭氧大气散射近似（高度相关光学厚度 + 多重散射柔和底光）。
+fn physical_sky(ray:vec3f,s:vec3f,eye_y:f32,day:f32,direct:f32,warm:f32)->vec3f{
+ let h_km=clamp(eye_y*.001,0.,12.);
+ let elev=max(ray.y,.004);
+ // 随海拔升高，瑞利（8km）与米氏（1.2km）大气柱密度自然衰减，高空天顶更深邃、低空雾霾更柔和。
+ let r_scale=exp(-h_km/8.0);
+ let m_scale=exp(-h_km/1.2);
+ let o_scale=exp(-abs(h_km-25.0)/15.0);
+ // 视线与太阳方向的大气质量（Kasten-Young 近似）。
+ let air_v=1./(elev+.15*pow(max(elev*57.2958+3.885,.1),-1.253));
+ let sun_elev=max(s.y,.005);
+ let air_s=1./(sun_elev+.15*pow(max(sun_elev*57.2958+3.885,.1),-1.253));
+ let beta_r=vec3f(.0058,.0135,.0331)*r_scale;
+ let beta_m=vec3f(.0042,.0045,.0052)*m_scale;
+ let beta_o=vec3f(.00065,.00188,.000085)*o_scale;
+ let tau_v=(beta_r+beta_m*1.1+beta_o)*min(air_v,28.);
+ let tau_s=(beta_r+beta_m*1.1+beta_o)*min(air_s,24.);
+ let trans_v=exp(-tau_v);
+ let trans_s=exp(-tau_s);
+ let cos_t=clamp(dot(ray,s),-1.,1.);
+ let phase_r=.059683*(1.+cos_t*cos_t);
+ let g=.78;
+ let phase_m=.079577*(1.-g*g)/pow(max(.001,1.+g*g-2.*g*cos_t),1.5);
+ // 单次散射 + 柔和多重散射近似，避免过度饱和与硬色带。
+ let scatter=(beta_r*phase_r+beta_m*phase_m)*trans_s*(1.-trans_v)/max(beta_r+beta_m,vec3f(.0001));
+ let multi=mix(vec3f(.14,.21,.34),vec3f(.32,.26,.22),warm)*(.18+.22*(1.-exp(-air_v*.35)))*day*r_scale;
+ let night_sky=mix(vec3f(.016,.026,.052),vec3f(.007,.013,.032),1.-exp(-elev*4.2));
+ var col=mix(night_sky,scatter*2.65+multi,day);
+ // 太阳本盘与克制日晕（受太阳路径透射率调制，落日自然偏暖不刺眼）。
+ let sun_vis=direct*trans_s;
+ col+=sun_vis*(vec3f(1.35,1.12,.88)*smoothstep(.99995,.999996,cos_t)+vec3f(.28,.19,.11)*pow(max(cos_t,0.),96.));
+ // 深夜示意星点。
+ let grid=ray.xz/(1.+max(ray.y,0.))*176.;
+ let star=hash(floor(grid));
+ let point=1.-smoothstep(.03,.195,length(fract(grid)-.5));
+ col+=vec3f(.85,.89,1.)*point*smoothstep(.977,1.,star)*(1.-day)*smoothstep(.04,.32,max(ray.y,0.));
+ return col;
+}
 @fragment fn fs(i:V)->@location(0) vec4f{
  let ray=normalize(i.rel);
  let sun=vec3f(f.cfg.w,f.origin.zw);
@@ -228,7 +266,13 @@ fn shoulder(rgb:vec3f)->vec3f{
   let diffuse=tone*ambient*vec3f(.72,.81,.88)*(.88+.55*q.z);
   let edge=mix(vec3f(.19,.196,.094),vec3f(.31,.188,.063),warm)*lit*facing*(.44+.56*q.z);
   let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.46*(1.-q.z);
-  return vec4f((diffuse+edge)*(.68+.55*branch+.23*needles)+bounce,1.);
+  var c=(diffuse+edge)*(.68+.55*branch+.23*needles)+bounce;
+  let dist=length(i.rel);
+  let t_air=1.-exp(-dist*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
+  let t_mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(350.,4200.,dist);
+  let t_scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
+  c=mix(c,t_scatter,t_air+(1.-t_air)*t_mist*.105);
+  return vec4f(shoulder(c),1.);
  }
  if(i.sky>1.5){
   let q=i.tree;
@@ -245,18 +289,14 @@ fn shoulder(rgb:vec3f)->vec3f{
   let scatter=indirect(i.rel.xz+f.eye.xz+f.origin.xy*f.cfg.z);
   let under=scatter.rgb*f.cfg.y*day*(1.-q.y)*.52;
   let lit=under+pine*ambient*(vec3f(.55,.62,.73)+.45*direct*treeLight)*(.71+.54*grove+.16*foliage)+rimLight*direct*treeLight;
-  return vec4f(mix(lit,haze,.08*length(i.rel.xz)/1200.),1.);
+  let dist=length(i.rel);
+  let b_air=1.-exp(-dist*mix(.000079,.000048,smoothstep(2000.,7000.,f.eye.y)));
+  let b_mist=exp(-max(0.,i.rel.y+f.eye.y-80.)*.009)*smoothstep(350.,4200.,dist);
+  let b_scatter=mix(haze,vec3f(.52,.66,.78),.31*day*(1.-warm*glow));
+  return vec4f(shoulder(mix(lit,b_scatter,b_air+(1.-b_air)*b_mist*.105)),1.);
  }
  if(i.sky>.5){
-  let elev=max(ray.y,0.);
-  let blue=mix(vec3f(.009,.019,.054),mix(vec3f(.262,.397,.584),vec3f(.242,.323,.472),warm),day);
-  var col=mix(haze,blue,1.-exp(-elev*4.8));
-  // 星点仅作示意，按观察方向固定。
-  let grid=ray.xz/(1.+elev)*176.;
-  let star=hash(floor(grid));
-  let point=1.-smoothstep(.03,.195,length(fract(grid)-.5));
-  col+=vec3f(.85,.89,1.)*point*smoothstep(.977,1.,star)*(1.-day)*smoothstep(.04,.32,elev);
-  col+=direct*(vec3f(1.,.76,.48)*smoothstep(.99996,.999997,mu)+vec3f(.39,.23,.095)*pow(mu,110.));
+  let col=physical_sky(ray,sun,f.eye.y,day,direct,warm);
   return vec4f(shoulder(atmosphere(col,ray,23000.,sun,day,warm,haze)),1.);
  }
  let local=i.rel.xz+f.eye.xz;

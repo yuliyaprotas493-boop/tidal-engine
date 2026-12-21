@@ -22,7 +22,22 @@ pub struct Atlas {
 }
 
 #[wasm_bindgen]
-pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, JsValue> {
+pub async fn open_atlas(
+    canvas: HtmlCanvasElement,
+    low: bool,
+    horizon_bytes: &[u8],
+    light_bytes: &[u8],
+    bounce_bytes: &[u8],
+) -> Result<Atlas, JsValue> {
+    if horizon_bytes.len() != 320 * 320 * 4 {
+        return Err("远景高程图长度异常".into());
+    }
+    if light_bytes.len() != 640 * 320 * 4 {
+        return Err("地形遮光图长度异常".into());
+    }
+    if bounce_bytes.len() != 640 * 640 * 4 {
+        return Err("漫反射反弹光图长度异常".into());
+    }
     console_error_panic_hook::set_once();
     let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
     instance_desc.backends = wgpu::Backends::BROWSER_WEBGPU;
@@ -132,7 +147,7 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
                 TextureUsages::TEXTURE_BINDING,
             ),
             Default::default(),
-            &bin_bytes(include_str!("horizon.bin.b64")),
+            horizon_bytes,
         )
         .create_view(&Default::default());
     let lighting = device
@@ -145,7 +160,7 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
                 TextureUsages::TEXTURE_BINDING,
             ),
             Default::default(),
-            &bin_bytes(include_str!("light.bin.b64")),
+            light_bytes,
         )
         .create_view(&Default::default());
     let bounce = device
@@ -158,7 +173,7 @@ pub async fn open_atlas(canvas: HtmlCanvasElement, low: bool) -> Result<Atlas, J
                 TextureUsages::TEXTURE_BINDING,
             ),
             Default::default(),
-            &bin_bytes(include_str!("bounce.bin.b64")),
+            bounce_bytes,
         )
         .create_view(&Default::default());
     let sample = device.create_sampler(&SamplerDescriptor {
@@ -399,13 +414,11 @@ impl Atlas {
         ]);
         data[40] = ox as f32 * 160.;
         data[41] = oz as f32 * 160.;
-        // 太阳时按小时输入；北纬 62.2 度，示意赤纬 +10 度，Z 轴朝南。
-        let (sl, cl) = 62.19979f32.to_radians().sin_cos();
-        let (sd, cd) = 10f32.to_radians().sin_cos();
-        let (sh, ch) = ((sun - 12.) * std::f32::consts::PI / 12.).sin_cos();
-        data[39] = -cd * sh;
-        data[42] = sl * sd + cl * cd * ch;
-        data[43] = sl * cd * ch - cl * sd;
+        // 真实 NOAA/Spencer 太阳星历：北卡累利阿 62.19979°N, 30.32295°E，春季迁徙窗口（5月1日 DOY=121），Z 轴朝南。
+        let sdir = solar_direction_local(62.19979, 121.0, sun as f64);
+        data[39] = sdir[0];
+        data[42] = sdir[1];
+        data[43] = sdir[2];
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&data));
         let target = frame.texture.create_view(&Default::default());
@@ -476,11 +489,24 @@ fn mesh(device: &Device, low: bool) -> (Buffer, u32, u32) {
     (indices, count, side)
 }
 
-fn bin_bytes(text: &str) -> Vec<u8> {
-    // .bin 入仓为 .b64 文本（连接器只推 UTF-8），运行时解码。
-    let s: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    let val = |b: u8| -> u32 { match b { b'A'..=b'Z' => (b-b'A') as u32, b'a'..=b'z' => (b-b'a'+26) as u32, b'0'..=b'9' => (b-b'0'+52) as u32, b'+' => 62, b'/' => 63, _ => 0 } };
-    let mut out = Vec::with_capacity(s.len()/4*3);
-    for c in s.chunks(4) { let n = (val(c[0])<<18)|(val(c[1])<<12)|(val(c[2])<<6)|val(c[3]); out.push((n>>16) as u8); if c[2]!=b'=' { out.push((n>>8) as u8); } if c[3]!=b'=' { out.push(n as u8); } }
-    out
+/// NOAA/Spencer 太阳方向计算：返回局部坐标系 [东(+X), 上(+Y), 南(+Z)] 单位向量。
+fn solar_direction_local(lat_deg: f64, day_of_year: f64, local_solar_hour: f64) -> [f32; 3] {
+    let gamma = 2.0 * std::f64::consts::PI / 365.0
+        * (day_of_year - 1.0 + (local_solar_hour - 12.0) / 24.0);
+    let decl = 0.006918
+        - 0.399912 * gamma.cos()
+        + 0.070257 * gamma.sin()
+        - 0.006758 * (2.0 * gamma).cos()
+        + 0.000907 * (2.0 * gamma).sin()
+        - 0.002697 * (3.0 * gamma).cos()
+        + 0.001480 * (3.0 * gamma).sin();
+    let ha = (local_solar_hour - 12.0) * std::f64::consts::PI / 12.0;
+    let (sl, cl) = lat_deg.to_radians().sin_cos();
+    let (sd, cd) = decl.sin_cos();
+    let (sh, ch) = ha.sin_cos();
+    let east = -cd * sh;
+    let up = sl * sd + cl * cd * ch;
+    let south = sl * cd * ch - cl * sd;
+    let len = (east * east + up * up + south * south).sqrt().max(1e-9);
+    [(east / len) as f32, (up / len) as f32, (south / len) as f32]
 }

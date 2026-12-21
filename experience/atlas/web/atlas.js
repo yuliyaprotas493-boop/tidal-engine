@@ -57,14 +57,40 @@ canvas.onpointermove=e=>{
  }
  touch.set(e.pointerId,e);dirty=true;
 };
+function decodeB64(text){
+ const b=atob(text.replace(/\s/g,''));
+ const a=new Uint8Array(b.length);
+ for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);
+ return a;
+}
+async function loadMap(name){
+ const r=await fetch('maps/'+name+'.bin.gz.b64');
+ if(!r.ok)throw Error('静态光照图加载失败 '+name);
+ const bytes=decodeB64(await r.text());
+ const buf=await new Response(new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ return new Uint8Array(buf);
+}
+async function loadWasm(){
+ const r=await fetch('tidal_atlas_bg.wasm.b64');
+ if(r.ok)return init(decodeB64(await r.text()));
+ const bin=await fetch('tidal_atlas_bg.wasm');
+ if(!bin.ok)throw Error('WASM 加载失败');
+ return init(await bin.arrayBuffer());
+}
 async function run(){
  if(!navigator.gpu)throw Error('请使用支持 WebGPU 的浏览器，通过本机启动脚本打开。');
- const [meta]=await Promise.all([fetch('source.json').then(r=>r.json()),(async()=>{const t=await (await fetch('tidal_atlas_bg.wasm.b64')).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return init(a)})()]);
+ const [meta,,horizonMap,lightMap,bounceMap]=await Promise.all([
+  fetch('source.json').then(r=>r.json()),
+  loadWasm(),
+  loadMap('horizon'),
+  loadMap('light'),
+  loadMap('bounce'),
+ ]);
  const saved=location.hash.slice(1).split(',').map(Number);
  if([6,7].includes(saved.length)&&saved.every(Number.isFinite)&&Math.abs(saved[0])<=28500&&Math.abs(saved[1])<=28500&&Math.abs(saved[3])<1e5){
   pose(saved);altitude(1);h=targetHeight;pitch=clamp(pitch,-1.55,.24);day=clamp(saved[5],0,24);elapsed=clamp(saved[6]||0,0,1e6);
  }
- const atlas=await open_atlas(canvas,lite);
+ const atlas=await open_atlas(canvas,lite,horizonMap,lightMap,bounceMap);
  const grid=new WindowGrid(atlas,meta);
  const bounce=el('bounce');
  bounce.onclick=()=>{

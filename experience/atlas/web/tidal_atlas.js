@@ -89,10 +89,28 @@ if (Symbol.dispose) Atlas.prototype[Symbol.dispose] = Atlas.prototype.free;
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {boolean} low
+ * @param {Uint8Array | number[]} horizon_bytes
+ * @param {Uint8Array | number[]} light_bytes
+ * @param {Uint8Array | number[]} bounce_bytes
  * @returns {Promise<Atlas>}
  */
-export function open_atlas(canvas, low) {
-    const ret = wasm.open_atlas(canvas, low);
+export function open_atlas(canvas, low, horizon_bytes, light_bytes, bounce_bytes) {
+    const val4 = +low;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+        ptr0 = passArray8ToWasm0(horizon_bytes, wasm.__wbindgen_export);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray8ToWasm0(light_bytes, wasm.__wbindgen_export);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArray8ToWasm0(bounce_bytes, wasm.__wbindgen_export);
+        len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+        if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.open_atlas(canvas, val4, ptr0, len0, ptr1, len1, ptr2, len2);
     return ret;
 }
 function __wbg_get_imports() {
