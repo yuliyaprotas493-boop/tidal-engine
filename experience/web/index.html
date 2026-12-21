@@ -15,6 +15,7 @@
 <label for="playbackRate" class="note">倍速</label>
 <select id="playbackRate" disabled><option value="180">180×</option><option value="360" selected>360×</option><option value="720">720×</option><option value="1440">1440×</option></select>
 <label class="motion-choice" for="motionEnabled"><input id="motionEnabled" type="checkbox" checked disabled> <span id="motionBadge">拍翼动作 · 示意</span></label><div class="note" id="fixReadout" role="status">等待本地 23 点轨迹</div></div></div><input id="timeline" type="range" min="0" max="39600000" value="0" disabled class="slider" style="grid-column:1/-1" aria-label="3104 UTC 时间轴"><div class="foot" style="grid-column:1/-1"><span id="pointInfo">真实 GPS 点 · 高度为椭球高 · 中间点仅做球面估算。3D 为示意压缩投影（真实 860.14 km 跨度→场景 220 m；轨迹 y = 固定显示偏移 +18 m，非高度；真实椭球高 422.8–1603.0 m 仅作读数）</span><span>23 fixes · ~30 min sample = 860.14 km　/　12 hourly fixes = 858.24 km (separate downsample)</span></div></section>
+<div class="foot"><button id="audioToggle" type="button" class="btn" aria-pressed="false">合成环境声</button><span id="audioStatus" role="status">声音默认关闭</span></div>
 <div class="foot"><span>Procedure sample is not survey-grade ground truth · movement prototype only</span><span id="startupError"></span></div></main>
 <script src="audio.js" defer></script>
 <script type="module">
@@ -164,8 +165,26 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseReplay
 $('fieldMode').onclick=()=>setSceneMode(false);$('flightMode').onclick=()=>setSceneMode(true);$('reset').onclick=()=>{setSceneMode(false);engine?.reset_view()};$('low720').onclick=()=>{engine?.set_resolution(1280,720);$('qualityChip').textContent='LOW · 1280 × 720'};$('full1080').onclick=()=>{engine?.set_resolution(1920,1080);$('qualityChip').textContent='HIGH · 1920 × 1080'};$('sun').oninput=e=>{let v=+e.target.value/100;$('sunLabel').textContent=(flightMode?'示意光照 · ':'DAYLIGHT · ')+String(Math.round(5+v*14)).padStart(2,'0')+':00';engine?.set_sun_phase(v)};$('togglePerf').onclick=()=>{measure=true;perfStart=performance.now();frameTimes=[];lastFrame=0;$('togglePerf').textContent='MEASURING 60 S'};
 let lookYaw=0,lookPitch=0,dragId=null,dragX=0,dragY=0;const sceneCanvas=$('scene');sceneCanvas.addEventListener('pointerdown',e=>{if(!engine||flightMode||dragId!==null||(e.pointerType==='mouse'&&e.button!==0))return;try{let m=JSON.parse(engine.metrics_json());lookYaw=m.yaw;lookPitch=m.pitch}catch(_){}dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;sceneCanvas.setPointerCapture(e.pointerId);sceneCanvas.classList.add('dragging');e.preventDefault()});sceneCanvas.addEventListener('pointermove',e=>{if(e.pointerId!==dragId||!engine)return;let dx=e.clientX-dragX,dy=e.clientY-dragY;dragX=e.clientX;dragY=e.clientY;lookYaw-=dx*.005;lookPitch=Math.max(-1.4,Math.min(1.4,lookPitch-dy*.005));engine.set_look?.(lookYaw,lookPitch)});function endDrag(e){if(e.pointerId!==dragId)return;dragId=null;sceneCanvas.classList.remove('dragging')}sceneCanvas.addEventListener('pointerup',endDrag);sceneCanvas.addEventListener('pointercancel',endDrag);sceneCanvas.addEventListener('lostpointercapture',endDrag);window.addEventListener('blur',()=>{dragId=null;sceneCanvas.classList.remove('dragging')});
 let pressed=new Set();function setControls(){if(engine){if(flightMode){engine.set_input(0,0,0);return}engine.set_input((pressed.has('w')||pressed.has('arrowup')?1:0)-(pressed.has('s')||pressed.has('arrowdown')?1:0),(pressed.has('d')?1:0)-(pressed.has('a')?1:0),(pressed.has('arrowright')?1:0)-(pressed.has('arrowleft')?1:0))}}window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;let k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k);setControls()}});window.addEventListener('keyup',e=>{pressed.delete(e.key.toLowerCase());setControls()});window.addEventListener('blur',()=>{pressed.clear();setControls()});window.addEventListener('resize',renderRoute);
+let audioEnabled=false;
+const audioToggle=$('audioToggle'),audioStatus=$('audioStatus');
+audioToggle.addEventListener('click',async()=>{
+ const audio=window.TidalAudio;
+ if(!audio){audioStatus.textContent='合成音频不可用';return;}
+ if(audioEnabled){
+  audio.setMuted(true);audioEnabled=false;
+  audioToggle.setAttribute('aria-pressed','false');audioStatus.textContent='已静音';return;
+ }
+ audioToggle.disabled=true;
+ try{
+  // Unlock only from this deliberate user gesture.
+  if(await audio.unlock()!=='running')throw Error('audio suspended');
+  audio.setMuted(false);audioEnabled=true;
+  audioToggle.setAttribute('aria-pressed','true');audioStatus.textContent='合成环境声已开启，非历史录音';
+ }catch(_){audio.setMuted(true);audioStatus.textContent='声音未开启，可点按重试';}
+ finally{audioToggle.disabled=false;}
+});
 let lastAudio=0,lastPhase=null;
-function syncAudio(now){if(!engine||!window.TidalAudio||now-lastAudio<250)return;lastAudio=now;try{let m=JSON.parse(engine.metrics_json());let fwd=[Math.sin(m.yaw)*Math.cos(m.pitch),Math.sin(m.pitch),-Math.cos(m.yaw)*Math.cos(m.pitch)];TidalAudio.setListener([m.x,m.y,m.z],fwd,[0,1,0],[0,0,0]);TidalAudio.setEnvironment({wind_speed_ms:3+6*(m.wind_strength||0),night:m.sun_phase<.25||m.sun_phase>.8?1:0,forest_cover:.6,grass_cover:.8,stream_dist_m:8,lake_dist_m:120});let snap=JSON.parse(engine.replay_snapshot_json());if(snap.motion_playing&&snap.motion_phase!=null){if(lastPhase!=null&&snap.motion_phase<lastPhase)TidalAudio.emit('wing_flap',{pos:[m.x+fwd[0]*6,m.y+1,m.z+fwd[2]*6],vel:[0,0,0],occlusion:0},.8);lastPhase=snap.motion_phase}else lastPhase=null}catch(e){}}
+function syncAudio(now){if(!engine||!window.TidalAudio||now-lastAudio<250)return;lastAudio=now;try{let m=JSON.parse(engine.metrics_json());let fwd=[-Math.sin(m.yaw)*Math.cos(m.pitch),Math.sin(m.pitch),-Math.cos(m.yaw)*Math.cos(m.pitch)];TidalAudio.setListener([m.x,m.y,m.z],fwd,[0,1,0],[0,0,0]);TidalAudio.setEnvironment({wind_speed_ms:3+6*(m.wind_strength||0),night:m.sun_phase<.25||m.sun_phase>.8?1:0,forest_cover:.6,grass_cover:.8,stream_dist_m:8,lake_dist_m:120});let snap=JSON.parse(engine.replay_snapshot_json());if(snap.motion_playing&&snap.motion_phase!=null){if(lastPhase!=null&&snap.motion_phase<lastPhase)TidalAudio.emit('wing_flap',{pos:[m.x+fwd[0]*6,m.y+1,m.z+fwd[2]*6],vel:[0,0,0],occlusion:0},.8);lastPhase=snap.motion_phase}else lastPhase=null}catch(e){}}
 async function boot(){
  try{
   const m=await import('./pkg/tidal_engine.js');await m.default();await m.start($('scene'));engine=m;window.__tidal=m;
