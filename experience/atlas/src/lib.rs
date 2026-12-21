@@ -442,6 +442,11 @@ impl Atlas {
             if h < 2100.0 {
                 let n = if self.side < 200 { 128 } else { 256 };
                 pass.draw(0..6, 1..1 + n * n);
+                if h < 900.0 {
+                    let m = if self.side < 200 { 40 } else { 80 };
+                    let start = 1 + n * n;
+                    pass.draw(0..45, start..start + m * m);
+                }
             }
         }
         self.queue.submit(Some(enc.finish()));

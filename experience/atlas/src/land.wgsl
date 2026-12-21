@@ -19,16 +19,42 @@ fn ground(world:vec2f)->f32{
  var o:V;
  if(instance>0u){
   let count=select(256u,128u,f.cfg.x<200.);
-  let tile=vec2f(f32((instance-1u)%count),f32((instance-1u)/count))-f32(count)/2.;
+  let mesh=instance>count*count;
+  let span=select(80u,40u,count==128u);
+  let width=select(count,span,mesh);
+  let idx=instance-1u-select(0u,count*count,mesh);
+  let tile=vec2f(f32(idx%width),f32(idx/width))-f32(width)/2.;
   let step=select(10.,14.,count==128u);
   let origin=f.origin.xy*f.cfg.z;
   let cell=floor((f.eye.xz+origin)/step)+tile;
   let seed=hash(cell);
   let at=(cell+vec2f(seed,hash(cell+63.)))*step;
   let delta=(at-origin)-f.eye.xz;
-  let fade=(1.-smoothstep(.34,.48,length(tile)/f32(count)))*(1.-smoothstep(950.,2100.,f.eye.y));
+  // 每棵树独立决定切换距离，两批绘制共用同一个判定。
+  let reach=step*f32(span)*(.31+.15*hash(cell+18.));
+  let solid=length(delta)<reach*(1.-smoothstep(550.,900.,f.eye.y));
+  if(mesh!=solid){o.pos=vec4f(2,2,2,1);return o;}
+  let fade=(1.-smoothstep(.34,.48,length(delta)/(step*f32(count))))*(1.-smoothstep(950.,2100.,f.eye.y));
   let biome_id=textureLoad(cover,vec2i(at*(4./f.cfg.z)+5120.)%vec2i(2560),0).r;
   if(biome_id!=10u||fade<=.001){o.pos=vec4f(2,2,2,1);return o;}
+  if(mesh){
+   // 三层交叠五棱冠，角度和轮廓固定在地理网格。
+   let tier=f32(id/15u);
+   let apex=id%3u==2u;
+   let edge=f32(((id%15u)/3u+id%3u)%5u);
+   let angle=seed*6.283185+tier*.71+edge*1.256637;
+   let radial=vec2f(cos(angle),sin(angle));
+   let radius=step*(.59-.115*tier)*(.83+.29*hash(cell+edge));
+   let level=select(.095+.208*tier,.627+.1865*tier,apex);
+   let offset=select(radial*radius,vec2f(0.),apex);
+   let point=delta+offset;
+   let y=ground(at-origin)-f.eye.y-3.+level*(14.+seed*11.);
+   o.rel=vec3f(point.x,y,point.y);
+   o.pos=f.vp*vec4f(o.rel,1);
+   o.tree=vec3f(offset/step,level);
+   o.sky=3.;
+   return o;
+  }
   let corner=array<vec2f,6>(vec2f(-1,0),vec2f(1,0),vec2f(1,1),vec2f(-1,0),vec2f(1,1),vec2f(-1,1));
   let q=corner[id];
   let across=normalize(vec2f(-delta.y,delta.x)+.0001);
@@ -188,6 +214,22 @@ fn shoulder(rgb:vec3f)->vec3f{
  let drift=vec2f(f.eye.w*6.,0.);
  let normal=normalize(cross(dpdy(i.rel),dpdx(i.rel)));
  let footprint=max(length(dpdx(i.rel)),length(dpdy(i.rel)));
+ if(i.sky>2.5){
+  let q=i.tree;
+  let pos=i.rel+f.eye.xyz+vec3f(f.origin.x,0.,f.origin.y)*f.cfg.z;
+  let radial=normalize(vec3f(q.x,.255,q.y));
+  let branch=noise(pos.xz*.86+pos.y*.36);
+  let needles=noise(pos.xz*.49-pos.y*.67);
+  if(length(q.xy)>.245+.26*needles+.084*branch){discard;}
+  let patchColor=noise(pos.xz*.011);
+  let facing=clamp(.34+dot(radial,sun)*.66,0.,1.);
+  let lit=shadow(pos,sun)*terrainLight(pos.xz,sun).x*direct;
+  let tone=mix(vec3f(.052,.105,.095),vec3f(.231,.291,.135),patchColor*.44+q.z*.42+.14*needles);
+  let diffuse=tone*ambient*vec3f(.72,.81,.88)*(.88+.55*q.z);
+  let edge=mix(vec3f(.19,.196,.094),vec3f(.31,.188,.063),warm)*lit*facing*(.44+.56*q.z);
+  let bounce=indirect(pos.xz).rgb*f.cfg.y*day*.46*(1.-q.z);
+  return vec4f((diffuse+edge)*(.68+.55*branch+.23*needles)+bounce,1.);
+ }
  if(i.sky>1.5){
   let q=i.tree;
   let foliage=noise(vec2f(q.x*6.+q.z*132.,q.y*13.));
@@ -254,6 +296,27 @@ fn shoulder(rgb:vec3f)->vec3f{
   }
   shade*=(1.-smoothstep(3200.,6400.,range))*(1.-.68*forest)*smoothstep(.0,.09,sun.y);
  }
+ // 以树冠中心的投影估算局部软阴影，沿用树木位置种子。
+ if(range<700. && f.eye.y<900. && sun.y>.06){
+  let step=select(10.,14.,f.cfg.x<200.);
+  let shift=sun.xz/max(.19,sun.y);
+  let cell=floor((world+shift*10.)/step-.5);
+  var mask=0.;
+  for(var j=0;j<4;j++){
+   let c=cell+vec2f(f32(j%2),f32(j/2));
+   let seed=hash(c);
+   let at=(c+vec2f(seed,hash(c+63.)))*step;
+   let sep=world-at+shift*(6.8+seed*5.5);
+   let axis=normalize(sun.xz);
+   let dist=length(sep-axis*dot(sep,axis)*(.75-.55*sun.y));
+   if(dist<step*.72 && biome(vec2i(floor(at*(4./f.cfg.z)))).a<0.){
+    let limit=abs((world+shift*10.)/step-(c+.5));
+    let envelope=1.-smoothstep(.42,.98,max(limit.x,limit.y));
+    mask=max(mask,envelope*(1.-smoothstep(.19,.72,dist/step)));
+   }
+  }
+  shade+=mask*(1.-shade)*.68*(1.-smoothstep(390.,700.,range))*(1.-smoothstep(550.,900.,f.eye.y))*smoothstep(.06,.21,sun.y);
+ }
  let light=cloudLight*direct*(1.-shade);
  let diffuse=clamp(.66+dot(n,sun)*1.7,.32,1.45);
  let tint=mix(vec3f(1.125,1.037,.903),vec3f(1.32,1.106,.796),warm);
@@ -293,9 +356,11 @@ fn shoulder(rgb:vec3f)->vec3f{
  // 只在分类交界处模拟湿岸和浅水，远处恢复覆盖率。
  let near=1.-smoothstep(6.,34.,footprint);
  let wet=lake+detail*.16;
+ let grit=(noise(world*.57)-.5)*near;
+ col*=1.+grit*.39*(1.-forest)*day;
  let bank=smoothstep(.03,.4,wet)*(1.-smoothstep(.42,.58,wet))*near;
  let shallow=smoothstep(.4,.63,wet)*(1.-smoothstep(.64,.97,wet))*near;
- col=mix(col,vec3f(.205,.18,.114)*fill*(.54+.46*light),bank*.78);
+ col=mix(col,mix(vec3f(.122,.125,.103),vec3f(.328,.283,.185),clamp(.52+grit*.38+detail*.85+(canopy-.5)*.45,0.,1.))*fill*(.54+.46*light),bank*.78);
  col=mix(col,water+vec3f(.017,.064,.032)*shallow*day,mix(lake,smoothstep(.37,.59,wet),near));
  if(range>10500.){
   let coarse=overview(world);
