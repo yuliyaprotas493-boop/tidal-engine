@@ -1,0 +1,347 @@
+{
+  "adapter": {
+    "backend": "Vulkan",
+    "device_type": "Cpu",
+    "driver": "llvmpipe",
+    "driver_info": "Mesa 22.3.6 (LLVM 15.0.6)",
+    "name": "llvmpipe (LLVM 15.0.6, 256 bits)"
+  },
+  "camera": {
+    "lat_deg": 64.9,
+    "lon_deg": 25.4,
+    "pitch_deg": 3.5,
+    "vfov_deg": 54.0,
+    "yaw_deg": 212.0
+  },
+  "resolution": [
+    1280,
+    720
+  ],
+  "shots": [
+    {
+      "altitude_agl_m": 2.0,
+      "altitude_msl_m": 2.0,
+      "auto_ev100": 9.680000305175781,
+      "ellipsoidal_height_m": 22.0,
+      "file": "sky_0002m_dawn.ppm",
+      "render_ms": 1090.0,
+      "sun_azimuth_deg": 97.39,
+      "sun_elevation_deg": 0.84,
+      "time_id": "dawn",
+      "time_label_zh": "清晨",
+      "utc_timestamp_ms": 1412051760000
+    },
+    {
+      "altitude_agl_m": 2.0,
+      "altitude_msl_m": 2.0,
+      "auto_ev100": 12.819999694824219,
+      "ellipsoidal_height_m": 22.0,
+      "file": "sky_0002m_noon.ppm",
+      "render_ms": 588.8,
+      "sun_azimuth_deg": 180.42,
+      "sun_elevation_deg": 22.29,
+      "time_id": "noon",
+      "time_label_zh": "正午",
+      "utc_timestamp_ms": 1412071800000
+    },
+    {
+      "altitude_agl_m": 2.0,
+      "altitude_msl_m": 2.0,
+      "auto_ev100": 11.039999961853027,
+      "ellipsoidal_height_m": 22.0,
+      "file": "sky_0002m_sunset.ppm",
+      "render_ms": 587.1,
+      "sun_azimuth_deg": 256.89,
+      "sun_elevation_deg": 3.08,
+      "time_id": "sunset",
+      "time_label_zh": "日落",
+      "utc_timestamp_ms": 1412090160000
+    },
+    {
+      "altitude_agl_m": 2.0,
+      "altitude_msl_m": 2.0,
+      "auto_ev100": 2.0,
+      "ellipsoidal_height_m": 22.0,
+      "file": "sky_0002m_night.ppm",
+      "render_ms": 591.6,
+      "sun_azimuth_deg": 357.66,
+      "sun_elevation_deg": -28.12,
+      "time_id": "night",
+      "time_label_zh": "夜晚",
+      "utc_timestamp_ms": 1412114400000
+    },
+    {
+      "altitude_agl_m": 100.0,
+      "altitude_msl_m": 100.0,
+      "auto_ev100": 9.680000305175781,
+      "ellipsoidal_height_m": 120.0,
+      "file": "sky_0100m_dawn.ppm",
+      "render_ms": 590.7,
+      "sun_azimuth_deg": 97.39,
+      "sun_elevation_deg": 0.84,
+      "time_id": "dawn",
+      "time_label_zh": "清晨",
+      "utc_timestamp_ms": 1412051760000
+    },
+    {
+      "altitude_agl_m": 100.0,
+      "altitude_msl_m": 100.0,
+      "auto_ev100": 12.819999694824219,
+      "ellipsoidal_height_m": 120.0,
+      "file": "sky_0100m_noon.ppm",
+      "render_ms": 589.4,
+      "sun_azimuth_deg": 180.42,
+      "sun_elevation_deg": 22.29,
+      "time_id": "noon",
+      "time_label_zh": "正午",
+      "utc_timestamp_ms": 1412071800000
+    },
+    {
+      "altitude_agl_m": 100.0,
+      "altitude_msl_m": 100.0,
+      "auto_ev100": 11.039999961853027,
+      "ellipsoidal_height_m": 120.0,
+      "file": "sky_0100m_sunset.ppm",
+      "render_ms": 588.2,
+      "sun_azimuth_deg": 256.89,
+      "sun_elevation_deg": 3.08,
+      "time_id": "sunset",
+      "time_label_zh": "日落",
+      "utc_timestamp_ms": 1412090160000
+    },
+    {
+      "altitude_agl_m": 100.0,
+      "altitude_msl_m": 100.0,
+      "auto_ev100": 2.0,
+      "ellipsoidal_height_m": 120.0,
+      "file": "sky_0100m_night.ppm",
+      "render_ms": 571.3,
+      "sun_azimuth_deg": 357.66,
+      "sun_elevation_deg": -28.12,
+      "time_id": "night",
+      "time_label_zh": "夜晚",
+      "utc_timestamp_ms": 1412114400000
+    },
+    {
+      "altitude_agl_m": 1000.0,
+      "altitude_msl_m": 1000.0,
+      "auto_ev100": 9.680000305175781,
+      "ellipsoidal_height_m": 1020.0,
+      "file": "sky_1000m_dawn.ppm",
+      "render_ms": 563.7,
+      "sun_azimuth_deg": 97.39,
+      "sun_elevation_deg": 0.84,
+      "time_id": "dawn",
+      "time_label_zh": "清晨",
+      "utc_timestamp_ms": 1412051760000
+    },
+    {
+      "altitude_agl_m": 1000.0,
+      "altitude_msl_m": 1000.0,
+      "auto_ev100": 12.819999694824219,
+      "ellipsoidal_height_m": 1020.0,
+      "file": "sky_1000m_noon.ppm",
+      "render_ms": 564.5,
+      "sun_azimuth_deg": 180.42,
+      "sun_elevation_deg": 22.29,
+      "time_id": "noon",
+      "time_label_zh": "正午",
+      "utc_timestamp_ms": 1412071800000
+    },
+    {
+      "altitude_agl_m": 1000.0,
+      "altitude_msl_m": 1000.0,
+      "auto_ev100": 11.039999961853027,
+      "ellipsoidal_height_m": 1020.0,
+      "file": "sky_1000m_sunset.ppm",
+      "render_ms": 566.6,
+      "sun_azimuth_deg": 256.89,
+      "sun_elevation_deg": 3.08,
+      "time_id": "sunset",
+      "time_label_zh": "日落",
+      "utc_timestamp_ms": 1412090160000
+    },
+    {
+      "altitude_agl_m": 1000.0,
+      "altitude_msl_m": 1000.0,
+      "auto_ev100": 2.0,
+      "ellipsoidal_height_m": 1020.0,
+      "file": "sky_1000m_night.ppm",
+      "render_ms": 565.5,
+      "sun_azimuth_deg": 357.66,
+      "sun_elevation_deg": -28.12,
+      "time_id": "night",
+      "time_label_zh": "夜晚",
+      "utc_timestamp_ms": 1412114400000
+    },
+    {
+      "altitude_agl_m": 3000.0,
+      "altitude_msl_m": 3000.0,
+      "auto_ev100": 9.680000305175781,
+      "ellipsoidal_height_m": 3020.0,
+      "file": "sky_3000m_dawn.ppm",
+      "render_ms": 470.9,
+      "sun_azimuth_deg": 97.39,
+      "sun_elevation_deg": 0.84,
+      "time_id": "dawn",
+      "time_label_zh": "清晨",
+      "utc_timestamp_ms": 1412051760000
+    },
+    {
+      "altitude_agl_m": 3000.0,
+      "altitude_msl_m": 3000.0,
+      "auto_ev100": 12.819999694824219,
+      "ellipsoidal_height_m": 3020.0,
+      "file": "sky_3000m_noon.ppm",
+      "render_ms": 474.7,
+      "sun_azimuth_deg": 180.42,
+      "sun_elevation_deg": 22.29,
+      "time_id": "noon",
+      "time_label_zh": "正午",
+      "utc_timestamp_ms": 1412071800000
+    },
+    {
+      "altitude_agl_m": 3000.0,
+      "altitude_msl_m": 3000.0,
+      "auto_ev100": 11.039999961853027,
+      "ellipsoidal_height_m": 3020.0,
+      "file": "sky_3000m_sunset.ppm",
+      "render_ms": 473.5,
+      "sun_azimuth_deg": 256.89,
+      "sun_elevation_deg": 3.08,
+      "time_id": "sunset",
+      "time_label_zh": "日落",
+      "utc_timestamp_ms": 1412090160000
+    },
+    {
+      "altitude_agl_m": 3000.0,
+      "altitude_msl_m": 3000.0,
+      "auto_ev100": 2.0,
+      "ellipsoidal_height_m": 3020.0,
+      "file": "sky_3000m_night.ppm",
+      "render_ms": 470.9,
+      "sun_azimuth_deg": 357.66,
+      "sun_elevation_deg": -28.12,
+      "time_id": "night",
+      "time_label_zh": "夜晚",
+      "utc_timestamp_ms": 1412114400000
+    }
+  ],
+  "synthetic_test_disclaimer": "All coordinates (64.9N, 25.4E), timestamps (2014-09-30), and coastal horizon are synthetic test harness inputs, not scientific research data.",
+  "tiers": [
+    {
+      "aerial_perspective_bytes": 16384,
+      "aerial_perspective_size": [
+        16,
+        16,
+        8
+      ],
+      "cloud_light_steps": 1,
+      "cloud_steps": 0,
+      "comparison_file": "tier_low_1000m_sunset.ppm",
+      "dynamic_lut_p50_ms": 2.52,
+      "full_frame_p50_ms": 131.15,
+      "full_frame_p95_ms": 132.75,
+      "label_zh": "低档 (Low)",
+      "multiscatter_bytes": 2048,
+      "multiscatter_dirs": 16,
+      "multiscatter_size": [
+        16,
+        16
+      ],
+      "shader_source_bytes": 39214,
+      "sky_pass_p50_ms": 128.78,
+      "sky_view_bytes": 41472,
+      "sky_view_size": [
+        96,
+        54
+      ],
+      "sky_view_steps": 16,
+      "static_lut_ms": 5.81,
+      "tier": "low",
+      "total_vram_bytes": 92912,
+      "transmittance_bytes": 32768,
+      "transmittance_size": [
+        128,
+        32
+      ],
+      "uniform_buffer_bytes": 240
+    },
+    {
+      "aerial_perspective_bytes": 73728,
+      "aerial_perspective_size": [
+        24,
+        24,
+        16
+      ],
+      "cloud_light_steps": 3,
+      "cloud_steps": 16,
+      "comparison_file": "tier_medium_1000m_sunset.ppm",
+      "dynamic_lut_p50_ms": 6.35,
+      "full_frame_p50_ms": 337.54,
+      "full_frame_p95_ms": 341.98,
+      "label_zh": "中档 (Medium)",
+      "multiscatter_bytes": 8192,
+      "multiscatter_dirs": 32,
+      "multiscatter_size": [
+        32,
+        32
+      ],
+      "shader_source_bytes": 39214,
+      "sky_pass_p50_ms": 332.41,
+      "sky_view_bytes": 73728,
+      "sky_view_size": [
+        128,
+        72
+      ],
+      "sky_view_steps": 28,
+      "static_lut_ms": 15.76,
+      "tier": "medium",
+      "total_vram_bytes": 286960,
+      "transmittance_bytes": 131072,
+      "transmittance_size": [
+        256,
+        64
+      ],
+      "uniform_buffer_bytes": 240
+    },
+    {
+      "aerial_perspective_bytes": 262144,
+      "aerial_perspective_size": [
+        32,
+        32,
+        32
+      ],
+      "cloud_light_steps": 5,
+      "cloud_steps": 32,
+      "comparison_file": "tier_high_1000m_sunset.ppm",
+      "dynamic_lut_p50_ms": 20.47,
+      "full_frame_p50_ms": 562.28,
+      "full_frame_p95_ms": 563.2,
+      "label_zh": "高档 (High)",
+      "multiscatter_bytes": 8192,
+      "multiscatter_dirs": 64,
+      "multiscatter_size": [
+        32,
+        32
+      ],
+      "shader_source_bytes": 39214,
+      "sky_pass_p50_ms": 544.53,
+      "sky_view_bytes": 165888,
+      "sky_view_size": [
+        192,
+        108
+      ],
+      "sky_view_steps": 40,
+      "static_lut_ms": 24.99,
+      "tier": "high",
+      "total_vram_bytes": 567536,
+      "transmittance_bytes": 131072,
+      "transmittance_size": [
+        256,
+        64
+      ],
+      "uniform_buffer_bytes": 240
+    }
+  ]
+}
