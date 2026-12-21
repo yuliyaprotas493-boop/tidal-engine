@@ -207,14 +207,26 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let band_high = BAND_HIGH_M + jitter;
     let band_rock = BAND_ROCK_M + jitter;
 
-    // 高频微噪声（波长 12.5 m）：轻扰反照率与法线，幅度小。
-    let n_high = value_noise(world.xz * NOISE_HIGH_FREQ);
-    let high_tap = 1.5; // 法线差分步长（米，视觉参数）
+    // V15 多尺度微地形法线（草甸苔藓起伏 + 近景泥土/岩纹微凹凸，按距离平滑抗锯齿）
+    let dist_cam = length(world - camera.camera_position.xyz);
+    let micro_aa = 1.0 - smoothstep(18.0, 110.0, dist_cam);
+    let n_high = value_noise(world.xz * NOISE_HIGH_FREQ) * 0.65
+               + value_noise(world.xz * 0.32 + vec2<f32>(17.3, 9.1)) * 0.35;
+    let high_tap = 1.2;
     let nx = value_noise((world.xz + vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ)
            - value_noise((world.xz - vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ);
     let nz = value_noise((world.xz + vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ)
            - value_noise((world.xz - vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ);
-    let normal = normalize(normal0 + vec3<f32>(nx * NORMAL_JITTER, 0.0, nz * NORMAL_JITTER));
+    // Near-field tussock & soil micro-bump (0.6 m wavelength)
+    let mtap = 0.22;
+    let mnx = value_noise((world.xz + vec2<f32>(mtap, 0.0)) * 1.45)
+            - value_noise((world.xz - vec2<f32>(mtap, 0.0)) * 1.45);
+    let mnz = value_noise((world.xz + vec2<f32>(0.0, mtap)) * 1.45)
+            - value_noise((world.xz - vec2<f32>(0.0, mtap)) * 1.45);
+    let normal = normalize(normal0
+        + vec3<f32>(nx * (NORMAL_JITTER * 1.65) + mnx * 0.085 * micro_aa,
+                    0.0,
+                    nz * (NORMAL_JITTER * 1.65) + mnz * 0.085 * micro_aa));
 
     // ---- 材质调色（近似线性 albedo；视觉参数，非实测土地覆盖） ---------------
     // 草甸（草地 albedo 0.16–0.30）
@@ -268,7 +280,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let rim = fresnel_rim(normal, view_dir, RIM_STRENGTH);
 
     albedo = srgb_to_linear(albedo);
-    let lit = albedo * (hemi + sun_direct(ndotl) * shadow_factor(world)) + scene.sun_color_intensity.rgb * rim;
+    // Wet peat/shoreline darkening + subtle glancing sky sheen (damp ground optics)
+    let wet_sheen = visual_wetness * smoothstep(0.45, 0.80, value_noise(world.xz * 0.42));
+    albedo *= (1.0 - wet_sheen * 0.22);
+    let shad = shadow_factor(world);
+    let to_cam_dir = normalize(camera.camera_position.xyz - world);
+    let wet_fresnel = pow(1.0 - max(dot(normal, to_cam_dir), 0.0), 4.0) * wet_sheen * 0.28;
+    let half_t = normalize(sun_dir + to_cam_dir);
+    let wet_spec = pow(max(dot(normal, half_t), 0.0), 42.0) * wet_sheen * 0.16 * shad;
+    let lit = albedo * (hemi + sun_direct(ndotl) * shad)
+        + scene.ambient_occlusion.rgb * wet_fresnel
+        + scene.sun_color_intensity.rgb * (rim + wet_spec * scene.sun_color_intensity.w);
     let dist = length(world - camera.camera_position.xyz);
         // 斑块与草丝锚定世界坐标，远处淡出细节。
     let uv = world.xz;

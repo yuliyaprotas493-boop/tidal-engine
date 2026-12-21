@@ -122,30 +122,25 @@ struct VertexOutput {
 // ---- 统一常量（视觉参数，非实测）----
 // FOG_COLOR 为契约 §3 红线值，不得改动；SUN_COLOR 与契约 §3 一致。
 
-// ---- 天空 / 云层配色（视觉参数，非实测；阴天层积云观感调参）----
-// 蓝天底色：地平线浅灰蓝 → 天顶蓝灰。
-const HORIZON_SKY: vec3<f32> = vec3<f32>(0.62, 0.70, 0.76);
-const ZENITH_SKY: vec3<f32> = vec3<f32>(0.30, 0.44, 0.62);
-// 云体：云底暗蓝灰（最低亮度 ≥ 0.18，不压成纯黑）→ 受光云顶/云缘白亮。
-const CLOUD_BELLY: vec3<f32> = vec3<f32>(0.32, 0.36, 0.45);
-const CLOUD_BELLY_DARK: vec3<f32> = vec3<f32>(0.24, 0.28, 0.36);
-const CLOUD_LIT: vec3<f32> = vec3<f32>(0.90, 0.92, 0.94);
-const CLOUD_LIT_TOP: vec3<f32> = vec3<f32>(0.98, 0.98, 0.97);
+// ---- 天空 / 云层配色（V15 北欧实景纪录片级大气与多层云）----
+const HORIZON_SKY: vec3<f32> = vec3<f32>(0.68, 0.77, 0.86);
+const MID_SKY: vec3<f32>     = vec3<f32>(0.34, 0.54, 0.78);
+const ZENITH_SKY: vec3<f32>  = vec3<f32>(0.15, 0.31, 0.58);
+const CLOUD_BELLY_DARK: vec3<f32> = vec3<f32>(0.24, 0.30, 0.40);
+const CLOUD_BELLY: vec3<f32>      = vec3<f32>(0.42, 0.48, 0.58);
+const CLOUD_LIT: vec3<f32>        = vec3<f32>(0.93, 0.94, 0.96);
+const CLOUD_LIT_TOP: vec3<f32>    = vec3<f32>(1.00, 0.99, 0.96);
 
-// ---- 噪声参数（视觉参数，非实测）----
-const CLOUD_NOISE_FREQ: f32 = 0.22;     // 云块方向投影坐标频率（云块尺度旋钮，调低=团块更大）
-const CLOUD_WARP: f32 = 0.90;           // 域扭曲幅度（调低=减少拉丝/破碎）
-const CLOUD_DRIFT_SPEED: f32 = 0.004;   // 慢漂移速度（坐标单位 / 秒；time=0 静止）
-const FBM_OCTAVES: i32 = 4;             // fbm 八度（常数上界）
+const CLOUD_NOISE_FREQ: f32 = 0.34;
+const CLOUD_WARP: f32 = 0.78;
+const CLOUD_DRIFT_SPEED: f32 = 0.0045;
 
-// 自写 2D 哈希（value noise 栅格角点）。
 fn hash21(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2<f32>(123.34, 345.45));
     let r = q + dot(q, q + vec2<f32>(34.56, 34.56));
     return fract(r.x * r.y);
 }
 
-// 单 octave 低频 value noise，输出 [0,1]。
 fn value_noise(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = fract(p);
@@ -157,17 +152,25 @@ fn value_noise(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-// 4 八度 fbm，输出约 [0, 0.9375]。
-fn fbm4(p: vec2<f32>) -> f32 {
+fn fbm5(p: vec2<f32>) -> f32 {
     var acc: f32 = 0.0;
     var amp: f32 = 0.5;
     var q: vec2<f32> = p;
-    for (var i: i32 = 0; i < FBM_OCTAVES; i++) {
+    let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+    for (var i: i32 = 0; i < 5; i++) {
         acc += amp * value_noise(q);
-        q = q * 2.03 + vec2<f32>(11.3, 7.7);
+        q = rot * q * 2.05 + vec2<f32>(11.3, 7.7);
         amp *= 0.5;
     }
     return acc;
+}
+
+fn cloud_density(p: vec2<f32>) -> f32 {
+    let warp = fbm5(p * 0.68 + vec2<f32>(3.1, 8.4));
+    let warped = p + vec2<f32>(warp - 0.5) * CLOUD_WARP;
+    let base = fbm5(warped);
+    let billow = 1.0 - abs(value_noise(warped * 3.2) * 2.0 - 1.0);
+    return clamp((base * 0.78 + billow * 0.28 - 0.48) / 0.26, 0.0, 1.0);
 }
 
 @vertex
@@ -184,85 +187,69 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let cam_pos = camera.camera_position.xyz;
-    // 视线方向：view_dir = normalize(world_position − camera.camera_position.xyz)（契约 §4）。
     let view_dir = normalize(input.world_position - cam_pos);
     let sun_dir = normalize(camera.sun_exposure.xyz);
-    let exposure = max(camera.sun_exposure.w, 0.0);
-
-    // 仰角：地平线 0 → 天顶 1；视线低于地平线（若可见）直接用雾色。
     let elev = clamp(view_dir.y, 0.0, 1.0);
+    let sun_cos = max(dot(view_dir, sun_dir), 0.0);
 
-    // 蓝天底色渐变：地平线 HORIZON_SKY → 天顶 ZENITH_SKY。
-    let sky_grad = mix(HORIZON_SKY, ZENITH_SKY, pow(elev, 0.55));
-
-    // ---- 云层投影坐标 ----
-    // 把视线投到虚拟云层平面（高度约 2000 m 量级，视觉参数），用方向比形式避免
-    // 近地平线坐标爆炸；近地平线处坐标随透视压扁，云自然汇成地平雾带。
-    let inv = 1.0 / max(view_dir.y, 0.10);
-    let base_p = vec2<f32>(view_dir.x, view_dir.z) * inv * CLOUD_NOISE_FREQ;
-    // 极慢漂移：time=0 时静态可复现；偏移沿主漂移方向。
-    let drift = scene.time_params.x * CLOUD_DRIFT_SPEED;
-    let p = base_p + vec2<f32>(drift, drift * 0.35);
-
-    // 域扭曲：warp 场把基础坐标搅成不规则团块。
-    let warp = fbm4(p * 0.70 + vec2<f32>(3.1, 8.4));
-    let warped = p + vec2<f32>(warp - 0.5) * CLOUD_WARP;
-
-    // 云量场：cover 高 = 厚云体，低 = 透光云隙。整体覆盖约 55–62%。
-    let cover = fbm4(warped) + 0.1 * (value_noise(warped * 18.0) - 0.5);
-    let cover_n = clamp(cover / 0.9375, 0.0, 1.0);
-
-    // 云量分区：左上 / 右上（方位角两侧）留出蓝隙。
-    // az=0 朝 −Z（相机初始朝向）；|az| 大 = 画面左右两侧。
-    // 可见天区绝对仰角偏低（pitch −13.65°，顶边 ≈ +0.12 rad），仰角门槛放低。
-    let az = atan2(view_dir.x, -view_dir.z);
-    let side_open = smoothstep(0.25, 0.70, abs(az)) * smoothstep(0.03, 0.18, elev);
-    var dens = smoothstep(0.42, 0.60, cover_n);
-    dens = dens * (1.0 - 0.85 * side_open);
-
+    // 1. Nordic Rayleigh + Mie sky dome
+    let sky_lo = mix(HORIZON_SKY, MID_SKY, smoothstep(0.0, 0.28, elev));
+    let sky_grad = mix(sky_lo, ZENITH_SKY, pow(elev, 0.68));
     var col = srgb_to_linear(sky_grad);
-    if (dens > 0.0) {
-        // 太阳在云层平面上的投影方向（用于受光面 / 背光面伪高度采样）。
+    // Warm horizon Mie forward scattering toward the sun
+    let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
+    col += scene.sun_color_intensity.rgb * mie_band * 0.16;
+
+    // 2. High-altitude wispy cirrus veil
+    let inv_hi = 1.0 / max(view_dir.y + 0.04, 0.10);
+    let p_cirrus = vec2<f32>(view_dir.x, view_dir.z) * inv_hi * 0.14
+        + vec2<f32>(scene.time_params.x * 0.0018, scene.time_params.x * 0.0006);
+    let cirrus_n = fbm5(vec2<f32>(p_cirrus.x * 2.4, p_cirrus.y * 0.65));
+    let cirrus = smoothstep(0.56, 0.84, cirrus_n) * smoothstep(0.06, 0.24, elev) * 0.34;
+    col = mix(col, srgb_to_linear(vec3<f32>(0.94, 0.96, 0.99)), cirrus);
+
+    // 3. Low-mid Nordic cumulus with 4-step Beer-Lambert directional light march
+    let inv = 1.0 / max(view_dir.y, 0.085);
+    let drift = scene.time_params.x * CLOUD_DRIFT_SPEED;
+    let p = vec2<f32>(view_dir.x, view_dir.z) * inv * CLOUD_NOISE_FREQ + vec2<f32>(drift, drift * 0.35);
+
+    let raw_d = cloud_density(p);
+    let az = atan2(view_dir.x, -view_dir.z);
+    let side_open = smoothstep(0.30, 0.85, abs(az)) * smoothstep(0.04, 0.22, elev);
+    let horizon_fade = smoothstep(0.015, 0.16, elev);
+    let dens = smoothstep(0.14, 0.64, raw_d) * (1.0 - 0.52 * side_open) * horizon_fade;
+
+    if (dens > 0.005) {
         let sun_xz = vec2<f32>(sun_dir.x, sun_dir.z);
-        let sun_len = max(length(sun_xz), 0.001);
-        let sun_dir_xz = sun_xz / sun_len;
-        // 朝太阳方向偏移采样：lit 高于 cover 即受光云顶/云缘，反之云底。
-        // 明暗过渡用较陡的 smoothstep，形成块面感而非均匀渐变。
-        let lit = fbm4(warped + sun_dir_xz * 0.16);
-        let shade_raw = 0.5 + (lit - cover) * 3.0;
-        let shade = smoothstep(0.25, 0.65, shade_raw);
+        let sun_dir_xz = sun_xz / max(length(sun_xz), 0.001);
+        // 4-step directional optical depth toward sun (silver lining + dark belly)
+        var optical = 0.0;
+        for (var s_i: i32 = 1; s_i <= 4; s_i++) {
+            let step_d = f32(s_i) * 0.065;
+            optical += cloud_density(p + sun_dir_xz * step_d) * (0.42 / f32(s_i));
+        }
+        let beer = exp(-optical * 2.4);
+        let powder = 1.0 - exp(-raw_d * 2.8);
+        let hg_forward = pow(sun_cos, 6.0) * 0.45 + pow(sun_cos, 2.0) * 0.18;
+        let lit_w = clamp(beer * (0.55 + 0.45 * powder) + hg_forward * beer, 0.0, 1.0);
 
-        // ---- 云体明暗 ----
-        let sun_facing = pow(max(dot(view_dir, sun_dir), 0.0), 1.5);
-        // 暗云底 → 受光面；厚重核心再压暗一档（不低于 CLOUD_BELLY_DARK）。
-        var cloud_col = mix(CLOUD_BELLY, CLOUD_LIT, shade);
-        let core = smoothstep(0.55, 0.90, cover_n);
-        cloud_col = mix(cloud_col, CLOUD_BELLY_DARK, core * 0.50);
-        // 朝太阳侧与云顶上缘提亮成白亮云缘。
-        let top_lit = pow(shade, 2.0) * (0.45 + 0.55 * sun_facing);
-        cloud_col = mix(cloud_col, CLOUD_LIT_TOP, top_lit);
-
-        // 合成：云体覆盖蓝天。
-        col = mix(col, srgb_to_linear(cloud_col), dens);
+        var cloud_col = mix(CLOUD_BELLY_DARK, CLOUD_BELLY, smoothstep(0.0, 0.35, lit_w));
+        cloud_col = mix(cloud_col, CLOUD_LIT, smoothstep(0.28, 0.78, lit_w));
+        cloud_col = mix(cloud_col, CLOUD_LIT_TOP, smoothstep(0.72, 1.0, lit_w));
+        // Subtle warm solar rim on cloud edges facing the sun
+        let c_lin = srgb_to_linear(cloud_col) + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.22);
+        col = mix(col, c_lin, dens * 0.94);
     }
 
-    // 地平线层带：仰角越低，云层在透视上压扁并汇入雾色，与地形 / 道具雾无缝；
-    // 中上天区保留更多云体 / 蓝天本色，避免被雾色洗成均匀灰白。
-    let haze = pow(1.0 - elev, 3.5);
-    col = mix(col, scene.fog_color_density.rgb, haze * 0.55);
-
-    // 低于地平线的视线（几何上一般被地形遮挡）兜底用雾色。
+    // 4. Seamless Nordic horizon aerial perspective
+    let haze = pow(1.0 - elev, 4.0);
+    col = mix(col, scene.fog_color_density.rgb, haze * 0.72);
     if (view_dir.y < 0.0) {
         col = scene.fog_color_density.rgb;
     }
 
-    // 太阳光晕：阴天柔光、无日盘；紧核 + 宽晕，总强度 ≤ 0.09，宁弱勿强。
-    let s = max(dot(view_dir, sun_dir), 0.0);
-    let glow = pow(s, 24.0) * 0.05 + pow(s, 6.0) * 0.04;
-    col = col + scene.sun_color_intensity.rgb * glow * scene.sun_color_intensity.w * 0.35;
-
-    // Warm the sky toward the sun colour and keep it below terrain exposure.
-    let warm = pow(max(dot(view_dir, sun_dir), 0.0), 3.0) * 0.30;
-    col = mix(col, scene.sun_color_intensity.rgb * 0.42, warm) * 0.82;
+    // Subtle crisp solar aureole
+    let sun_core = pow(sun_cos, 180.0) * 0.18 + pow(sun_cos, 16.0) * 0.05;
+    col += scene.sun_color_intensity.rgb * sun_core * (1.0 - dens * 0.75);
     return output_color(col);
 }

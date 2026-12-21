@@ -122,19 +122,13 @@ struct VertexOutput {
 
 // ---- 统一光照 / 雾语义常量（契约 §3，逐字一致；视觉参数） ----
 
-// 水色（视觉调参）：浅水 → 深水
-const SHALLOW_COLOR: vec3<f32> = vec3<f32>(0.16, 0.28, 0.27); // sRGB authored, converted below
-const DEEP_COLOR: vec3<f32> = vec3<f32>(0.04, 0.11, 0.14);
-// 程序化天空近似：地平线接近 FOG_COLOR，天顶色取契约 §4 sky.wgsl 取值
-const SKY_ZENITH: vec3<f32> = vec3<f32>(0.22, 0.38, 0.56);
+// V15 北欧湖泊光学：Beer-Lambert 泥炭浅水→深蓝绿、多频风浪/毛细波、天空云层与岸线林带倒影、GGX 阳光闪烁
+const SHALLOW_COLOR: vec3<f32> = vec3<f32>(0.22, 0.25, 0.16); // Nordic peat-amber gravel shallow
+const MID_COLOR: vec3<f32>     = vec3<f32>(0.08, 0.18, 0.18);
+const DEEP_COLOR: vec3<f32>    = vec3<f32>(0.025, 0.075, 0.115);
+const SKY_HORIZON: vec3<f32>   = vec3<f32>(0.68, 0.77, 0.86);
+const SKY_ZENITH: vec3<f32>    = vec3<f32>(0.15, 0.31, 0.58);
 
-
-
-
-
-
-
-// ---- 格点噪声（低频，仅用于波纹相位的空间扰动；避免远景高频闪烁） ----
 fn hash21(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2<f32>(123.34, 345.45));
     let r = q + dot(q, q + vec2<f32>(34.56, 78.62));
@@ -152,10 +146,19 @@ fn noise2(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+fn fbm3(p: vec2<f32>) -> f32 {
+    let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+    var acc = 0.5 * noise2(p);
+    var q = rot * p * 2.07 + vec2<f32>(7.1, 13.4);
+    acc += 0.3 * noise2(q);
+    q = rot * q * 2.11 + vec2<f32>(19.3, 4.7);
+    acc += 0.2 * noise2(q);
+    return acc;
+}
+
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
-    // 湖面为水平网格：顶点不做位移，直接透传世界坐标。
     output.clip_position = camera.view_proj * vec4<f32>(input.position, 1.0);
     output.normal = input.normal;
     output.color = input.color;
@@ -168,55 +171,76 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let wp = input.world_position;
     let sun_dir = normalize(camera.sun_exposure.xyz);
-    let view_dir = normalize(camera.camera_position.xyz - wp);
+    let to_cam = camera.camera_position.xyz - wp;
+    let dist = length(to_cam);
+    let view_dir = to_cam / max(dist, 0.001);
 
-    // depth01：0 岸边 → 1 最深（集成者按真 DEM 双线性高程计算）
     let depth = clamp(input.color.r, 0.0, 1.0);
-
-    // 流向 / 波速（视觉参数）：沿 flow_dir.xy 以 time_params.x * time_params.z 移动
     let t = scene.time_params.x;
-    let speed = scene.time_params.z;
+    let speed = max(scene.time_params.z, 0.35);
+    let wind = clamp(scene.time_params.w, 0.2, 1.5);
     var flow = vec2<f32>(scene.flow_dir.x, scene.flow_dir.y);
-    let flow_len = max(length(flow), 0.0001);
-    flow = flow / flow_len;
+    flow = flow / max(length(flow), 0.0001);
     let flow_p = vec2<f32>(-flow.y, flow.x);
 
-    // 低频格点噪声，仅扰动相位，幅度低，避免满屏高频闪烁
-    let nz = noise2(wp.xz * 0.22 + vec2<f32>(t * 0.15, -t * 0.10));
+    // Distance-damped multi-octave wave height gradient (crisp near, silky far)
+    let aa = 1.0 / (1.0 + dist * 0.012);
+    let p_swell = wp.xz * 0.28 + flow * (-t * speed * 0.45);
+    let p_cap   = wp.xz * 1.15 + flow * (-t * speed * 1.05) + flow_p * (t * 0.32);
 
-    // 层 A：长波长涌浪（主频低，波幅为法线切向斜率，视觉参数）
-    let freq_a = 0.050; // 周 / 米（视觉参数，波长约 20 m）
-    let phase_a = dot(wp.xz, flow) * freq_a * 6.28318 - t * speed * freq_a * 6.28318 + nz * 1.5;
-    let sw_a = cos(phase_a);
-    let sw_a_cross = sin(phase_a * 1.7 + 0.6);
-    let amp_a = 0.085;
+    let h0 = fbm3(p_swell) * 0.65 + noise2(p_cap) * 0.35 * aa;
+    let eps = 0.22;
+    let hx = fbm3(p_swell + vec2<f32>(eps * 0.28, 0.0)) * 0.65 + noise2(p_cap + vec2<f32>(eps * 1.15, 0.0)) * 0.35 * aa;
+    let hz = fbm3(p_swell + vec2<f32>(0.0, eps * 0.28)) * 0.65 + noise2(p_cap + vec2<f32>(0.0, eps * 1.15)) * 0.35 * aa;
 
-    // 层 B：细碎波纹（低配降级档可整体去掉这一层；仅正弦，成本低）
-    let freq_b = 0.160; // 周 / 米（视觉参数）
-    let phase_b = dot(wp.xz, flow) * freq_b * 6.28318 - t * speed * freq_b * 6.28318 * 1.3;
-    let sw_b = sin(phase_b) * (nz - 0.5);
-    let amp_b = 0.030;
+    // Gentle calm-lake wave slope modulated by depth (quieter right along the reed shore)
+    let shore_calm = mix(0.35, 1.0, smoothstep(0.0, 0.22, depth));
+    let wave_str = 0.26 * wind * shore_calm * mix(0.45, 1.0, aa);
+    let n = normalize(vec3<f32>((h0 - hx) * wave_str / eps, 1.0, (h0 - hz) * wave_str / eps));
 
-    // 法线扰动：只改法线，不位移顶点
-    let slope = flow * (sw_a * amp_a + sw_b * amp_b)
-        + flow_p * (sw_a_cross * amp_a * 0.5 + sw_b * amp_b * 0.6);
-    let n = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
-
-    // 水色：浅水 → 深水，岸线过渡柔和
-    let base_color = mix(SHALLOW_COLOR, DEEP_COLOR, smoothstep(0.0, 1.0, depth));
+    // 1. Beer-Lambert Nordic lake water body color
+    let shallow_lin = srgb_to_linear(SHALLOW_COLOR);
+    let mid_lin     = srgb_to_linear(MID_COLOR);
+    let deep_lin    = srgb_to_linear(DEEP_COLOR);
+    var body_col = mix(shallow_lin, mid_lin, smoothstep(0.0, 0.35, depth));
+    body_col = mix(body_col, deep_lin, smoothstep(0.28, 1.0, depth));
 
     let hemi = hemisphere_ambient(n);
     let ndotl = max(dot(n, sun_dir), 0.0);
-    let base_lit = srgb_to_linear(base_color) * (hemi + sun_direct(ndotl) * shadow_factor(wp));
+    let shad = shadow_factor(wp);
+    let base_lit = body_col * (hemi + sun_direct(ndotl) * shad);
+
+    // 2. Sky + animated cumulus reflection + shoreline boreal forest mirror reflection
     let refl_dir = reflect(-view_dir, n);
-    let elev = clamp(refl_dir.y, 0.0, 1.0);
-    let sky_refl = mix(scene.fog_color_density.rgb, srgb_to_linear(SKY_ZENITH), pow(elev, 0.55));
+    let r_elev = clamp(refl_dir.y, 0.0, 1.0);
+    var sky_refl = mix(srgb_to_linear(SKY_HORIZON), srgb_to_linear(SKY_ZENITH), pow(r_elev, 0.65));
+    // Soft reflected Nordic clouds
+    let r_inv = 1.0 / max(refl_dir.y, 0.14);
+    let rp = vec2<f32>(refl_dir.x, refl_dir.z) * r_inv * 0.22 + vec2<f32>(t * 0.0045, t * 0.0016);
+    let r_cloud = smoothstep(0.46, 0.78, fbm3(rp));
+    sky_refl = mix(sky_refl, srgb_to_linear(vec3<f32>(0.88, 0.91, 0.94)), r_cloud * 0.55 * smoothstep(0.04, 0.28, r_elev));
+    // Shoreline dark-green boreal forest mirror reflection near shallow banks
+    let shore_band = (1.0 - smoothstep(0.02, 0.30, depth)) * (1.0 - smoothstep(0.04, 0.32, r_elev));
+    let forest_mirror = srgb_to_linear(vec3<f32>(0.08, 0.14, 0.08)) * (0.75 + 0.35 * noise2(wp.xz * 0.18));
+    sky_refl = mix(sky_refl, forest_mirror, shore_band * 0.65);
+
+    // Physical water Schlick Fresnel (F0 = 0.02)
     let cos_theta = max(dot(n, view_dir), 0.0);
-    let fresnel = clamp(0.02 + (1.0 - 0.02) * pow(1.0 - cos_theta, 5.0), 0.0, 1.0);
+    let fresnel = clamp(0.02 + 0.98 * pow(1.0 - cos_theta, 5.0), 0.0, 0.96);
     var water_color = mix(base_lit, sky_refl, fresnel);
-    let refl_sun = reflect(-sun_dir, n);
-    let glint = pow(max(dot(refl_sun, view_dir), 0.0), 90.0);
-    water_color += scene.sun_color_intensity.rgb * glint * 0.35 * scene.sun_color_intensity.w;
+
+    // 3. Dual-lobe sun sparkle (tight diamond glint + broad warm sheen)
+    let half_v = normalize(sun_dir + view_dir);
+    let ndoth = max(dot(n, half_v), 0.0);
+    let glint_tight = pow(ndoth, 280.0) * 1.15;
+    let glint_broad = pow(ndoth, 28.0) * 0.12;
+    water_color += scene.sun_color_intensity.rgb * (glint_tight + glint_broad) * scene.sun_color_intensity.w * shad;
+
+    // 4. Subtle near-shore water-lap micro-foam
+    let foam_n = noise2(wp.xz * 3.8 + vec2<f32>(t * 0.35, -t * 0.22));
+    let foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.58, 0.85, foam_n) * 0.28;
+    water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.78, 0.82, 0.80)) * (hemi + sun_direct(ndotl)), foam);
+
     water_color = apply_fog(water_color, wp);
     return output_color(water_color);
 }

@@ -217,8 +217,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let facing = dot(n, view_dir);
     let back_shade = mix(0.86, 1.0, smoothstep(-0.25, 0.15, facing));
     // Root-to-tip gradient: roots sit in their own shade.
-    let root_shade = mix(0.55, 1.0, clamp(input.aux, 0.0, 1.0));
-    var lit = albedo * vec3<f32>(0.89,0.84,0.73) * (hemi + sun_direct(ndotl) * shadow_factor(wp)) * back_shade * root_shade;
+    let tip = clamp(input.aux, 0.0, 1.0);
+    let root_shade = mix(0.48, 1.05, tip);
+    let shad = shadow_factor(wp);
+    // Backlit sunlit translucency on grass tips when looking toward the sun
+    let through = pow(max(dot(view_dir, sun_dir), 0.0), 3.0) * tip * tip;
+    let gust_shimmer = 1.0 + 0.07 * sin(dot(wp.xz, vec2<f32>(0.18, 0.14)) + scene.time_params.x * 1.6) * tip;
+    var lit = albedo * vec3<f32>(0.90, 0.86, 0.74) * (hemi + sun_direct(ndotl) * shad) * back_shade * root_shade * gust_shimmer;
+    lit += albedo * vec3<f32>(1.05, 0.98, 0.55) * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w * through * 0.42 * shad;
     lit = apply_fog(lit, wp);
     return output_color(lit);
 }
