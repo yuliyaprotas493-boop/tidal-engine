@@ -729,3 +729,104 @@ test('R13: minimap renders collective_takeoff alert ripple + raptor dive halo, a
   assert.ok(html.includes('const skyBirds ='));
   assert.ok(html.includes('thermal_circling'));
 });
+
+test('R14: computeWildlifeProximity detects airborne flock drafting, raptor proximity & micro-fauna, silent in 3104 replay', () => {
+  const radar = {
+    player: [0, 0],
+    birds: [[40, -20, 0], [120, -40, 1]],
+    raptor: [-50, -30, 1]
+  };
+  const prox = hud.computeWildlifeProximity(radar, 0, true, 24, false);
+  assert.equal(prox.draftingFlock, true);
+  assert.ok(prox.flockDistM <= 68);
+  assert.ok(prox.flockPan > 0, 'flock to the East (+X) when facing North should pan right');
+  assert.equal(prox.raptorNear, true);
+  assert.equal(prox.raptorDiving, true);
+  assert.ok(prox.raptorPan < 0, 'raptor to the West (-X) when facing North should pan left');
+  assert.equal(prox.microFaunaActive, true);
+
+  const highProx = hud.computeWildlifeProximity(radar, 0, true, 120, false);
+  assert.equal(highProx.microFaunaActive, false);
+
+  const repProx = hud.computeWildlifeProximity(radar, 0, true, 20, true);
+  assert.equal(repProx.draftingFlock, false);
+  assert.equal(repProx.microFaunaActive, false);
+  assert.equal(repProx.raptorNear, false);
+});
+
+test('R14: compass projects raptor pip, wildlifeChorus triggers flock_slipstream & index.html wires murmuration + microBugs', () => {
+  const radar = {
+    player: [0, 0],
+    birds: [[10, -120, 0]],
+    raptor: [25, -140, 1]
+  };
+  const pips = hud.computeCompassLandmarks(0, 0, 0, radar, 75);
+  const rapPip = pips.find((p) => p.id === 'raptor');
+  assert.ok(rapPip, 'raptor should be projected on top hairline compass');
+  assert.equal(rapPip.kind, 'raptor_dive');
+
+  const chorus = hud.createWildlifeChorus({ minGapMs: 60000 });
+  const evs = chorus.update({
+    biomeSlug: 'finland',
+    season: 'summer',
+    replayActive: false,
+    draftingFlock: true,
+    flockPan: 0.4,
+    microFaunaActive: true,
+    aglM: 22
+  }, 5000);
+  assert.ok(evs.some((e) => e.kind === 'flock_slipstream' && e.whisper));
+  assert.ok(evs.some((e) => e.kind === 'insect_buzz'));
+
+  const sc = soundscapeMod.createSoundscape({ startMuted: true });
+  sc.emit('flock_slipstream', { pan: 0.3 });
+  sc.emit('insect_buzz', { pan: -0.2 });
+
+  const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
+  assert.ok(html.includes('computeWildlifeProximity'));
+  assert.ok(html.includes('const murmuration ='));
+  assert.ok(html.includes('const microBugs ='));
+  assert.ok(html.includes('raptor-dive'));
+});
+
+test('R15: computeCascadeProximity aligns with V45 cascades/tarns, gates desert biomes, hushes winter icefalls & silences 3104 replay', () => {
+  const near = hud.computeCascadeProximity(-115, -1900, 210, 'alpine', 'summer', false);
+  assert.equal(near.cascadeActive, true);
+  assert.equal(near.nearCascadeId, 'west-cascade');
+  assert.ok(near.cascadeIntensity > 0.85);
+  assert.ok(near.sprayIntensity > 0.75);
+  assert.equal(near.icefall, false);
+
+  const winter = hud.computeCascadeProximity(-115, -1900, 210, 'alpine', 'winter', false);
+  assert.equal(winter.icefall, true);
+  assert.ok(winter.cascadeIntensity < near.cascadeIntensity * 0.5);
+  assert.equal(winter.sprayIntensity, 0);
+
+  const desert = hud.computeCascadeProximity(-115, -1900, 210, 'egypt', 'summer', false);
+  assert.equal(desert.cascadeActive, false);
+  assert.equal(desert.cascadeIntensity, 0);
+
+  const rep = hud.computeCascadeProximity(-115, -1900, 210, 'alpine', 'summer', true);
+  assert.equal(rep.cascadeActive, false);
+  assert.equal(rep.cascadeIntensity, 0);
+});
+
+test('R15: expeditionTracker unlocks meltwater_cascade & cirque_tarn, compass projects them, and soundscape handles cascade_rush', () => {
+  const pips = hud.computeCompassLandmarks(-115, -1500, 0, null, 75);
+  assert.ok(pips.some((p) => p.id === 'west-cascade' && p.kind === 'cascade'));
+  assert.ok(pips.some((p) => p.id === 'nw-tarn' && p.kind === 'tarn'));
+
+  const exp = hud.createExpeditionTracker();
+  const cHit = exp.check({ biomeSlug: 'alpine', replayActive: false, cascadeDistM: 180, cascadeActive: true });
+  assert.equal(cHit?.id, 'meltwater_cascade');
+  const tHit = exp.check({ biomeSlug: 'alpine', replayActive: false, tarnDistM: 220, cascadeActive: true });
+  assert.equal(tHit?.id, 'cirque_tarn');
+
+  const sc = soundscapeMod.createSoundscape({ startMuted: true });
+  sc.emit('cascade_rush', { intensity: 0.7, icefall: false, pan: 0.1 });
+
+  const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
+  assert.ok(html.includes('computeCascadeProximity'));
+  assert.ok(html.includes('cascade_rush'));
+  assert.ok(html.includes('.imm-compass-pip.cascade'));
+});
