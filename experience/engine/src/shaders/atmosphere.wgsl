@@ -282,12 +282,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         albedo = input.color * grain;
     }
 
-    // Subtle world-space macro variation so reused props & trees weather organically
-    let macro_var = 0.94 + 0.12 * value_noise(wp.xz * 0.085);
+    // V24: Real-world prop-to-terrain cohesion (world weathering + upward snow/dust coat + biome ground bounce)
+    let macro_var = 0.92 + 0.16 * value_noise(wp.xz * 0.085);
     albedo *= macro_var;
+    let up_coat = smoothstep(0.58, 0.94, n_eff.y) * (1.0 - step(0.25, foliage_sss));
+    let snow_coat = smoothstep(0.66, 0.78, biome.ground_high.b) * up_coat * 0.42;
+    let dust_coat = clamp(biome.bounce_and_tint.w * 2.8, 0.0, 1.0) * up_coat * 0.24;
+    albedo = mix(albedo, biome.ground_high.rgb * 1.05, clamp(snow_coat + dust_coat, 0.0, 0.48));
 
     let ndotl = max(dot(n_eff, sun_dir), 0.0);
-    let hemi = hemisphere_ambient(n_eff);
+    let base_hemi = hemisphere_ambient(n_eff);
+    // Warm/cool biome ground bounce onto prop undersides so models sit inside the same world lighting
+    let down_w = clamp(0.5 - 0.5 * n_eff.y, 0.0, 1.0);
+    let hemi = mix(base_hemi, base_hemi * 0.65 + biome.bounce_and_tint.rgb * 0.42, down_w * 0.65);
     let shad = shadow_factor(wp, ndotl);
     let direct = sun_direct(ndotl) * shad;
 
@@ -318,7 +325,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let plank = value_noise(uv2 * vec2<f32>(17.0, 1.4));
         lit *= 0.36 + 0.32 * fibre + 0.34 * plank;
     }
+    // V24: Biome-tinted aerial perspective so outer horizon landforms melt naturally into sky haze
     let air = 1.0 - exp(-0.0034 * max(dist - 9.0, 0.0));
-    let fogged = mix(apply_fog(lit, wp), scene.fog_color_density.rgb, air * 0.35);
+    let aerial_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.42);
+    let fogged = mix(apply_fog(lit, wp), aerial_col, air * 0.38);
     return output_color(fogged);
 }

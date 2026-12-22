@@ -202,18 +202,6 @@ fn vs_main(input: VertexInput) -> VertexOutput {
         pos.z += disp.y;
     }
 
-    // Interactive grass bending: footsteps / low-altitude wing downwash push blades aside.
-    let to_blade = pos.xz - camera.camera_position.xz;
-    let dist_xz = length(to_blade);
-    let height_gap = abs(camera.camera_position.y - pos.y);
-    if (dist_xz < 3.4 && height_gap < 4.5 && tip > 0.01) {
-        let push = (1.0 - smoothstep(0.35, 3.4, dist_xz)) * (1.0 - smoothstep(1.2, 4.5, height_gap));
-        let dir_xz = to_blade / max(dist_xz, 0.05);
-        pos.x += dir_xz.x * push * 0.42 * tip;
-        pos.z += dir_xz.y * push * 0.42 * tip;
-        pos.y -= push * 0.24 * tip;
-    }
-
     output.clip_position = camera.view_proj * vec4<f32>(pos, 1.0);
     output.normal = input.normal;
     output.color = input.color;
@@ -234,10 +222,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         n = normalize(n0);
     }
 
-    // 基色 / 低频微噪声：幅度小（0.92–1.08），频率按米标定，避免远景高频闪烁。
+    // V24: Fix double-gamma on linear biome.ground_main & blend root-to-tip with biome dry-tip palette
     let nz = noise2(wp.xz * 0.35 + vec2<f32>(0.0, scene.time_params.x * 0.05));
-    let bio_tint = mix(srgb_to_linear(biome.ground_main.rgb) * 1.45, input.color, clamp(biome.ground_high.w, 0.22, 1.0));
-    let albedo = bio_tint * (0.92 + 0.16 * nz);
+    let macro_g = noise2(wp.xz * 0.045 + vec2<f32>(11.2, -7.4));
+    let tip_blend = clamp(input.aux, 0.0, 1.0);
+    let bio_base = mix(biome.ground_main.rgb * 1.18, biome.ground_high.rgb * 1.10, tip_blend * 0.55 + macro_g * 0.25);
+    let bio_tint = mix(bio_base, input.color, clamp(biome.ground_high.w * 0.85, 0.18, 0.88));
+    let albedo = bio_tint * (0.90 + 0.20 * nz);
 
     let hemi = hemisphere_ambient(n);
     let ndotl = max(dot(n, sun_dir), 0.0);
