@@ -121,6 +121,7 @@ jobs:
             experience/web/wingmate-pose.mjs
             experience/web/wingmate-pose.wasm
             experience/web/wingmates.js
+            experience/web/bird-render-input.js
             experience/web/wingmate.idx
             experience/web/flight-dynamics.mjs
             experience/web/pilot-input.mjs
