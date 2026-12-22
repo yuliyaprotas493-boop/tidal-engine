@@ -239,6 +239,37 @@ fn cloud_density(p: vec2<f32>) -> f32 {
     return clamp((base * 0.78 + billow * 0.28 - 0.48) / 0.26, 0.0, 1.0);
 }
 
+
+// V38: 3D Volumetric Cumulus Cauliflower Density (slab y = 520..1280 m)
+// Sculptural separated cloud islands + flat dark base + crisp billowing cauliflower towers
+fn vol_cloud_density(pos: vec3<f32>) -> f32 {
+    let h = (pos.y - 520.0) / 760.0;
+    if (h <= 0.001 || h >= 0.999) { return 0.0; }
+    // Sharp flat condensation base, rounded tapering cumulus anvil/dome top
+    let h_prof = smoothstep(0.0, 0.10, h) * (1.0 - smoothstep(0.45, 1.0, h));
+    let drift = vec2<f32>(scene.time_params.x * 8.5, scene.time_params.x * 3.2);
+    let p_macro = (pos.xz + drift) * 0.00048;
+    // Distinct separated cumulus islands (leaves 50%+ clear deep cobalt sky between banks)
+    let w_x = value_noise(p_macro * 0.9 + vec2<f32>(3.1, -5.4)) - 0.5;
+    let w_z = value_noise(p_macro * 0.9 + vec2<f32>(-7.2, 4.6)) - 0.5;
+    let m1 = value_noise(p_macro + vec2<f32>(w_x, w_z) * 0.65);
+    let m2 = value_noise(p_macro * 2.15 + vec2<f32>(11.2, 4.8));
+    let cov_raw = m1 * 0.68 + m2 * 0.32;
+    let c_shift = clamp(biome.sky_horizon.w * 0.12, -0.08, 0.10);
+    // Higher altitude requires stronger core -> towers rise like true 3D cumulus castles
+    let base_th = 0.50 + c_shift + h * 0.20;
+    let island = smoothstep(base_th, base_th + 0.16, cov_raw);
+    if (island <= 0.001) { return 0.0; }
+    // 3D stacked cauliflower billow erosion along height h
+    let p_3d = (pos.xz + drift * 1.15) * 0.00155 + vec2<f32>(h * 1.85, -h * 1.40);
+    let b1 = 1.0 - abs(value_noise(p_3d) * 2.0 - 1.0);
+    let b2 = 1.0 - abs(value_noise(p_3d * 2.45 + vec2<f32>(h * 2.7 + 5.1, -3.7)) * 2.0 - 1.0);
+    let detail = b1 * b1 * 0.62 + b2 * b2 * 0.38;
+    // Crisp sculpted cauliflower edges: dense solid interior, carved puffy lobes on perimeter
+    let sculpted = island * h_prof - (1.0 - detail) * 0.34 * (1.0 - island * 0.55);
+    return clamp(sculpted * 2.6, 0.0, 1.0);
+}
+
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
@@ -258,72 +289,84 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let elev = clamp(view_dir.y, 0.0, 1.0);
     let sun_cos = max(dot(view_dir, sun_dir), 0.0);
 
-    // 1. V18: Multi-biome Rayleigh + Mie sky dome
+    // 1. V38: Photographic deep cobalt Rayleigh + Mie sky dome (rich contrast behind sunlit clouds)
+    let precip_sky0 = camera.camera_position.w;
+    let clear_boost = 1.0 - clamp(abs(precip_sky0) * 0.85, 0.0, 0.85);
     let hor_lin = biome.sky_horizon.rgb;
-    let zen_lin = biome.sky_zenith.rgb;
-    let mid_lin = mix(hor_lin, zen_lin, 0.52);
-    let sky_lo = mix(hor_lin, mid_lin, smoothstep(0.0, 0.28, elev));
-    var col = mix(sky_lo, zen_lin, pow(elev, 0.68));
+    let cobalt_ref = srgb_to_linear(vec3<f32>(0.09, 0.26, 0.62));
+    let zen_deep = mix(biome.sky_zenith.rgb, mix(biome.sky_zenith.rgb * vec3<f32>(0.58, 0.78, 1.28), cobalt_ref, 0.45), 0.72 * clear_boost);
+    let mid_lin = mix(hor_lin, zen_deep, 0.64);
+    let sky_lo = mix(hor_lin, mid_lin, smoothstep(0.0, 0.20, elev));
+    var col = mix(sky_lo, zen_deep, pow(elev, 0.52));
     // Warm horizon Mie forward scattering toward the sun
     let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
-    col += scene.sun_color_intensity.rgb * mie_band * 0.16;
+    col += scene.sun_color_intensity.rgb * mie_band * 0.18;
 
     // 2. High-altitude wispy cirrus veil
     let inv_hi = 1.0 / max(view_dir.y + 0.04, 0.10);
     let p_cirrus = vec2<f32>(view_dir.x, view_dir.z) * inv_hi * 0.14
         + vec2<f32>(scene.time_params.x * 0.0018, scene.time_params.x * 0.0006);
     let cirrus_n = fbm5(vec2<f32>(p_cirrus.x * 2.4, p_cirrus.y * 0.65));
-    let cirrus = smoothstep(0.56, 0.84, cirrus_n) * smoothstep(0.06, 0.24, elev) * 0.34;
-    col = mix(col, srgb_to_linear(vec3<f32>(0.94, 0.96, 0.99)), cirrus);
+    let cirrus = smoothstep(0.58, 0.86, cirrus_n) * smoothstep(0.08, 0.28, elev) * 0.28;
+    col = mix(col, srgb_to_linear(vec3<f32>(0.95, 0.97, 1.0)), cirrus);
 
-    // 3. V30: Camera-altitude-aware 3D volumetric cumulus deck (y = 460..720 m)
-    // Below 620 m: true horizontal 3D parallax against cloud base; above 620 m: overhead deck fades out cleanly.
-    let cloud_base_y = 620.0;
-    let alt_below = max(cloud_base_y - cam_pos.y, 35.0);
-    let t_sky_cloud = min(alt_below / max(view_dir.y, 0.065), 9500.0);
-    let world_cloud_xz = cam_pos.xz + vec2<f32>(view_dir.x, view_dir.z) * t_sky_cloud;
-    let drift = scene.time_params.x * CLOUD_DRIFT_SPEED;
-    let p = world_cloud_xz * 0.00058 + vec2<f32>(drift, drift * 0.35);
+    // 3. V38: True 12-Step 3D Volumetric Raymarched Cumulus Clouds (y = 520..1280 m)
+    // Sculptural cauliflower domes, dark slate bellies, blazing sunlit crowns, works below/inside/above!
+    var dens = 0.0;
+    let slab_lo = 520.0;
+    let slab_hi = 1280.0;
+    if (abs(view_dir.y) > 0.025) {
+        let t_a = (slab_lo - cam_pos.y) / view_dir.y;
+        let t_b = (slab_hi - cam_pos.y) / view_dir.y;
+        var t_enter = max(min(t_a, t_b), 20.0);
+        var t_exit  = min(max(t_a, t_b), 9800.0);
+        if (t_exit > t_enter + 10.0) {
+            let steps = 24;
+            let dt = (t_exit - t_enter) / f32(steps);
+            // Interleaved Gradient Noise (IGN) eliminates white-noise stipple without TAA
+            let ign = fract(52.9829189 * fract(dot(input.clip_position.xy, vec2<f32>(0.06711056, 0.00583715))));
+            let jitter = 0.25 + 0.50 * ign;
+            var trans = 1.0;
+            var accum = vec3<f32>(0.0);
+            let rain_w = clamp(precip_sky0, 0.0, 1.0);
+            let snow_w = clamp(-precip_sky0, 0.0, 1.0);
+            let hg_phase = 0.42 + pow(sun_cos, 4.0) * 0.52 + pow(sun_cos, 16.0) * 0.65;
+            let low_sun = (1.0 - smoothstep(0.02, 0.34, sun_dir.y)) * smoothstep(-0.08, 0.05, sun_dir.y);
+            let sun_rgb = mix(scene.sun_color_intensity.rgb * 1.32, vec3<f32>(1.28, 0.64, 0.36), low_sun * 0.65);
+            let belly_col = mix(srgb_to_linear(vec3<f32>(0.17, 0.23, 0.35)), srgb_to_linear(vec3<f32>(0.22, 0.26, 0.33)), rain_w);
+            let crown_col = srgb_to_linear(vec3<f32>(1.00, 0.99, 0.96));
 
-    let raw_d = cloud_density(p);
-    let az = atan2(view_dir.x, -view_dir.z);
-    let side_open = smoothstep(0.30, 0.85, abs(az)) * smoothstep(0.04, 0.22, elev);
-    let horizon_fade = smoothstep(0.015, 0.16, elev);
-    let above_deck_fade = 1.0 - smoothstep(580.0, 740.0, cam_pos.y);
-    let c_shift = biome.sky_horizon.w;
-    let dens = smoothstep(0.14 + c_shift, 0.64 + c_shift, raw_d) * (1.0 - 0.52 * side_open) * horizon_fade * above_deck_fade;
-
-    if (dens > 0.005) {
-        let sun_xz = vec2<f32>(sun_dir.x, sun_dir.z);
-        let sun_dir_xz = sun_xz / max(length(sun_xz), 0.001);
-        // 4-step directional optical depth toward sun (silver lining + dark belly)
-        var optical = 0.0;
-        for (var s_i: i32 = 1; s_i <= 4; s_i++) {
-            let step_d = f32(s_i) * 0.065;
-            optical += cloud_density(p + sun_dir_xz * step_d) * (0.42 / f32(s_i));
+            for (var i: i32 = 0; i < steps; i++) {
+                if (trans < 0.03) { break; }
+                let t_s = t_enter + (f32(i) + jitter) * dt;
+                let pos_s = cam_pos + view_dir * t_s;
+                let d_s = vol_cloud_density(pos_s);
+                if (d_s > 0.01) {
+                    // 2-step directional light march toward sun for crisp dark-belly vs blazing-crown contrast
+                    let d_l1 = vol_cloud_density(pos_s + sun_dir * 120.0);
+                    let d_l2 = vol_cloud_density(pos_s + sun_dir * 290.0);
+                    let od_sun = (d_l1 * 0.85 + d_l2 * 1.45) * 3.6;
+                    let beer = exp(-od_sun);
+                    let powder = 0.58 + 0.42 * (1.0 - exp(-d_s * 5.0));
+                    let h_norm = clamp((pos_s.y - slab_lo) / (slab_hi - slab_lo), 0.0, 1.0);
+                    let direct_lit = beer * powder * hg_phase * (0.38 + 1.02 * h_norm);
+                    let amb_lit = mix(belly_col, srgb_to_linear(vec3<f32>(0.48, 0.58, 0.74)), h_norm * 0.62);
+                    let sample_col = amb_lit * (0.58 + 0.42 * clamp(scene.sun_color_intensity.w, 0.2, 1.25))
+                        + crown_col * sun_rgb * direct_lit * 1.38 * (1.0 - rain_w * 0.68) * clamp(scene.sun_color_intensity.w, 0.2, 1.35);
+                    let alpha = 1.0 - exp(-d_s * dt * 0.0118);
+                    accum += trans * sample_col * alpha;
+                    trans *= (1.0 - alpha);
+                }
+            }
+            let dist_att = 1.0 - smoothstep(5200.0, 9600.0, t_enter);
+            dens = clamp((1.0 - trans) * dist_att, 0.0, 0.98);
+            if (dens > 0.005) {
+                let cloud_final = accum / max(1.0 - trans, 0.001);
+                let far_haze = smoothstep(3600.0, 9400.0, t_enter) * 0.34;
+                let cloud_hazed = mix(cloud_final, hor_lin, far_haze);
+                col = mix(col, cloud_hazed, dens);
+            }
         }
-        let beer = exp(-optical * 2.4);
-        let powder = 1.0 - exp(-raw_d * 2.8);
-        let hg_forward = pow(sun_cos, 6.0) * 0.45 + pow(sun_cos, 2.0) * 0.18;
-        let lit_w = clamp(beer * (0.55 + 0.45 * powder) + hg_forward * beer, 0.0, 1.0);
-
-        let precip = camera.camera_position.w;
-        let rain_w = clamp(precip, 0.0, 1.0);
-        let snow_w = clamp(-precip, 0.0, 1.0);
-        // V21/V24: Biome & weather-reactive cloud belly (storm darkens rain clouds, soft silver-white in snow)
-        let biome_belly_tint = mix(vec3<f32>(0.85, 0.90, 0.98), clamp(biome.bounce_and_tint.rgb * 1.35 + vec3<f32>(0.18), vec3<f32>(0.45), vec3<f32>(1.25)), 0.55);
-        var cloud_col = mix(CLOUD_BELLY_DARK * biome_belly_tint, CLOUD_BELLY * biome_belly_tint, smoothstep(0.0, 0.35, lit_w));
-        cloud_col = mix(cloud_col, CLOUD_LIT, smoothstep(0.28, 0.78, lit_w));
-        cloud_col = mix(cloud_col, CLOUD_LIT_TOP, smoothstep(0.72, 1.0, lit_w));
-        cloud_col = mix(cloud_col, vec3<f32>(0.22, 0.25, 0.30), rain_w * 0.52);
-        cloud_col = mix(cloud_col, vec3<f32>(0.76, 0.81, 0.88), snow_w * 0.48);
-        // V25: Warm golden-hour under-cloud glow + stronger Mie silver-lining halo
-        let low_sun = (1.0 - smoothstep(0.02, 0.36, sun_dir.y)) * smoothstep(-0.10, 0.04, sun_dir.y);
-        let sunset_glow = vec3<f32>(1.05, 0.44, 0.22) * low_sun * (0.28 + 0.52 * pow(sun_cos, 2.0)) * (1.0 - lit_w * 0.45);
-        let c_lin = srgb_to_linear(cloud_col)
-            + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.38 * (1.0 - rain_w * 0.75))
-            + sunset_glow * 0.32 * (1.0 - rain_w * 0.75) * (1.0 - snow_w * 0.5);
-        col = mix(col, c_lin, dens * 0.95);
     }
 
 

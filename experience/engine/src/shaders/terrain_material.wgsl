@@ -715,10 +715,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let occ1 = smoothstep(0.0, 140.0, s1 - (height + 260.0 * sun_h));
             let occ2 = smoothstep(0.0, 220.0, s2 - (height + 640.0 * sun_h));
             let m_shad = shad * (1.0 - clamp(max(occ1, occ2) * 0.78, 0.0, 0.80));
-            let m_hemi = mix(hemi * vec3<f32>(0.58, 0.70, 0.94), hemi * 1.15, clamp(n_m.y, 0.0, 1.0));
+            // V38: Cinema-grade sunlight-vs-shadow cleavage (rich cool indigo shadow vs punchy sunlit ridges)
+            let m_hemi = mix(hemi * vec3<f32>(0.46, 0.60, 0.92), hemi * 1.08, clamp(n_m.y, 0.0, 1.0));
             let alpen_w = (1.0 - smoothstep(0.04, 0.36, sun_dir.y)) * smoothstep(-0.06, 0.06, sun_dir.y) * smoothstep(420.0, 820.0, height) * snow_mask;
-            let alpen_tint = vec3<f32>(1.15, 0.62, 0.42) * alpen_w * max(dot(n_m, sun_dir), 0.0) * m_shad * 0.45;
-            let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * m_shad + alpen_tint);
+            let alpen_tint = vec3<f32>(1.18, 0.62, 0.40) * alpen_w * max(dot(n_m, sun_dir), 0.0) * m_shad * 0.52;
+            let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * 1.24 * m_shad + alpen_tint);
             base = mix(base, m_lit, m_env * (1.0 - forest_env * 0.65));
         }
     }
