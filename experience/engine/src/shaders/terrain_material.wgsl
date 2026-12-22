@@ -356,6 +356,32 @@ fn geo_relief(xz: vec2<f32>, ridge_scale: f32, arid_w: f32) -> f32 {
     return mountain_h + dune_h;
 }
 
+// V47: Seamless 3x3 Voronoi cellular edge distance (x = edge distance d2-d1, y = cell hash ID)
+fn voronoi_edge(p: vec2<f32>) -> vec2<f32> {
+    let ip = floor(p);
+    let fp = fract(p);
+    var d1 = 8.0;
+    var d2 = 8.0;
+    var cid = 0.0;
+    for (var oy: i32 = -1; oy <= 1; oy++) {
+        for (var ox: i32 = -1; ox <= 1; ox++) {
+            let cell = ip + vec2<f32>(f32(ox), f32(oy));
+            let rx = fract(sin(dot(cell, vec2<f32>(127.1, 311.7))) * 43758.5453);
+            let ry = fract(sin(dot(cell + vec2<f32>(37.2, 17.9), vec2<f32>(269.5, 183.3))) * 43758.5453);
+            let diff = vec2<f32>(f32(ox) + rx * 0.78 + 0.11, f32(oy) + ry * 0.78 + 0.11) - fp;
+            let d = length(diff);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+                cid = rx;
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+    }
+    return vec2<f32>(d2 - d1, cid);
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let world = input.world_position;
@@ -487,13 +513,96 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let terra_rossa = karst_w * smoothstep(0.58, 0.84, macro_b) * (1.0 - rock_factor * 0.55);
     albedo = mix(albedo, vec3<f32>(0.46, 0.22, 0.13), terra_rossa * 0.46);
 
+    // V47 + V48: Masterpiece 8-Biome Ground Micro-Architecture + High-Altitude Aerial Earth Mosaic & Floodplain Oxbow Scars
     let poly_aa = nyq(0.065, fp);
-    let poly_a = abs(gnoise(uv_org * 0.065) * 2.0 - 1.0);
-    let poly_b = abs(gnoise(uv_org * 0.065 + vec2<f32>(19.4, -13.7)) * 2.0 - 1.0);
-    let poly_crack = (1.0 - smoothstep(0.0, 0.15, min(poly_a, poly_b))) * (1.0 - arid_strength) * (1.0 - rock_factor) * poly_aa;
+    let tundra_w = smoothstep(0.50, 0.85, biome.biome_fx.y) * (1.0 - smoothstep(0.55, 0.80, biome.biome_fx.z)) * (1.0 - rock_factor);
+    let boreal_w = (1.0 - smoothstep(0.15, 0.40, biome.biome_fx.x)) * (1.0 - smoothstep(0.45, 0.72, biome.biome_fx.y)) * (1.0 - rock_factor);
+    let wadden_w = smoothstep(-0.45, -0.82, biome.biome_fx.w) * (1.0 - smoothstep(0.28, 0.52, biome.biome_fx.x));
+    var v47_trough_wet = 0.0;
+    var v47_ao = 1.0;
+    var v47_nx = 0.0;
+    var v47_nz = 0.0;
+
+    // V48: High-Altitude Aerial Earth Mosaic (soft-feathered forest clearings, dark spruce stands, sedge fens & meandering oxbow scars)
+    let r_v48 = length(world.xz);
+    if (r_v48 > 180.0 && height > 79.5 && height < 145.0 && normal0.y > 0.86 && biome.biome_fx.x < 0.45) {
+        let aerial_env = smoothstep(180.0, 420.0, r_v48) * (1.0 - smoothstep(115.0, 145.0, height)) * (1.0 - biome.biome_fx.x * 2.0);
+        let pv_uv = world.xz * 0.0028 + vec2<f32>((macro_a - 0.5) * 0.88, (macro_b - 0.5) * 0.88);
+        let pv = voronoi_edge(pv_uv);
+        let edge_soft = smoothstep(0.0, 0.16, pv.x + (mid_clump - 0.5) * 0.08);
+        let hedgerow = (1.0 - smoothstep(0.015, 0.085, pv.x)) * smoothstep(0.35, 0.75, macro_a);
+        let spruce_st = vec3<f32>(0.085, 0.155, 0.072);
+        let golden_cl = vec3<f32>(0.33, 0.28, 0.13);
+        let fen_ol    = vec3<f32>(0.14, 0.20, 0.095);
+        let patch_col = mix(mix(spruce_st, fen_ol, smoothstep(0.22, 0.52, pv.y)), golden_cl, smoothstep(0.62, 0.86, pv.y));
+        albedo = mix(albedo, patch_col * (0.82 + 0.34 * mid_clump), aerial_env * edge_soft * 0.44 * (1.0 - tundra_w * 0.65));
+        albedo = mix(albedo, spruce_st * 0.75, hedgerow * aerial_env * 0.38 * (1.0 - tundra_w * 0.75));
+
+        if (height < 96.0) {
+            let flat_fp = (1.0 - smoothstep(86.0, 96.0, height)) * aerial_env;
+            let ox_x = sin(world.z * 0.0032 + 0.6) * 340.0 + cos(world.z * 0.0068) * 115.0 + (macro_b - 0.5) * 140.0;
+            let d_ox = abs(world.x - ox_x);
+            let ox_seg = smoothstep(0.46, 0.74, fbm3_aa(world.xz * 0.0024 + vec2<f32>(3.1, -2.7), 1.0, fp));
+            let ox_pool = (1.0 - smoothstep(9.0, 24.0, d_ox)) * ox_seg * flat_fp;
+            let ox_bank = smoothstep(18.0, 42.0, d_ox) * (1.0 - smoothstep(42.0, 88.0, d_ox)) * ox_seg * flat_fp;
+            albedo = mix(albedo, vec3<f32>(0.32, 0.29, 0.20), ox_bank * (0.5 + 0.5 * sin(d_ox * 0.16 + mid_clump * 3.5)) * 0.28);
+            albedo = mix(albedo, vec3<f32>(0.07, 0.11, 0.10), ox_pool * 0.82);
+            v47_trough_wet += ox_pool * 1.05;
+        }
+    }
+
+    // 1) V47 Arctic Tundra: organic domain-warped Voronoi permafrost ice-wedge polygons
+    if (tundra_w > 0.02 && poly_aa > 0.01) {
+        let vp_uv = uv_org * 0.058 + vec2<f32>((macro_a - 0.5) * 0.92, (macro_b - 0.5) * 0.92);
+        let ve = voronoi_edge(vp_uv);
+        let ve_x = voronoi_edge(vp_uv + vec2<f32>(0.028, 0.0));
+        let ve_z = voronoi_edge(vp_uv + vec2<f32>(0.0, 0.028));
+        let trough = (1.0 - smoothstep(0.02, 0.14, ve.x)) * poly_aa;
+        let rim = smoothstep(0.06, 0.18, ve.x) * (1.0 - smoothstep(0.22, 0.40, ve.x)) * poly_aa;
+        let flood_mod = smoothstep(0.32, 0.68, macro_b);
+        let lichen_col = mix(vec3<f32>(0.24, 0.27, 0.16), vec3<f32>(0.42, 0.38, 0.25), smoothstep(0.22, 0.78, ve.y));
+        let rust_rim = vec3<f32>(0.34, 0.20, 0.11);
+        let peat_tr = vec3<f32>(0.08, 0.09, 0.08);
+        albedo = mix(albedo, lichen_col, tundra_w * 0.55 * poly_aa);
+        albedo = mix(albedo, rust_rim, rim * tundra_w * 0.58);
+        albedo = mix(albedo, peat_tr, trough * tundra_w * 0.82);
+        v47_trough_wet += trough * tundra_w * (0.35 + 0.65 * flood_mod);
+        v47_ao *= mix(1.0, 0.60 + 0.44 * smoothstep(0.0, 0.20, ve.x), tundra_w * poly_aa);
+        let h_t0 = smoothstep(0.06, 0.18, ve.x) * 0.22 - (1.0 - smoothstep(0.02, 0.14, ve.x)) * 0.20;
+        let h_tx = smoothstep(0.06, 0.18, ve_x.x) * 0.22 - (1.0 - smoothstep(0.02, 0.14, ve_x.x)) * 0.20;
+        let h_tz = smoothstep(0.06, 0.18, ve_z.x) * 0.22 - (1.0 - smoothstep(0.02, 0.14, ve_z.x)) * 0.20;
+        v47_nx += (h_t0 - h_tx) * 1.45 * tundra_w * poly_aa;
+        v47_nz += (h_t0 - h_tz) * 1.45 * tundra_w * poly_aa;
+    }
+
+    // 2) V47 Finland Boreal & Temperate: mossy glacial erratic granite outcrops + heather/tussock richness
+    let bld_aa = nyq(0.085, fp);
+    if (boreal_w > 0.02 && bld_aa > 0.01 && height > 80.2) {
+        let bv = voronoi_edge(uv_org * 0.075 + vec2<f32>(macro_a * 0.8, -macro_b * 0.6));
+        let bld_mask = smoothstep(0.56, 0.78, mid_clump) * smoothstep(0.22, 0.52, bv.x) * boreal_w * bld_aa * (1.0 - bog_pool_mask);
+        let gran_col = mix(vec3<f32>(0.26, 0.27, 0.25), vec3<f32>(0.36, 0.35, 0.32), turf_tuft);
+        albedo = mix(albedo, gran_col, bld_mask * 0.72);
+        let heath = vec3<f32>(0.30, 0.21, 0.12);
+        albedo = mix(albedo, heath, smoothstep(0.55, 0.85, macro_b) * smoothstep(0.40, 0.78, mid_clump) * boreal_w * 0.34);
+        v47_ao *= (1.0 - bld_mask * 0.18);
+    }
+
+    // 3) V47 Wadden Sea Intertidal: smoothly banked branching dendritic mudflat creeks + ebb-tide silt ripples
     let riv_aa = nyq(0.048, fp);
-    let rivulet = (1.0 - smoothstep(0.0, 0.13, abs(gnoise(uv_org * 0.048 + vec2<f32>(macro_a * 2.2, -macro_b * 1.8)) * 2.0 - 1.0))) * visual_wetness * riv_aa;
-    albedo = mix(albedo, wetland * 0.68, clamp(poly_crack * 0.18 + rivulet * 0.42, 0.0, 0.60));
+    let creek_raw = abs(fbm3_aa(uv_org * 0.052 + vec2<f32>(macro_a * 1.9, -macro_b * 1.7), 1.0, fp) - 0.5);
+    let rivulet = (1.0 - smoothstep(0.014, 0.082, creek_raw)) * max(visual_wetness, wadden_w * 0.92) * riv_aa;
+    if (wadden_w > 0.02) {
+        let silt_wet = mix(vec3<f32>(0.17, 0.16, 0.14), vec3<f32>(0.30, 0.27, 0.23), mid_clump);
+        let cordgrass = vec3<f32>(0.21, 0.26, 0.14);
+        let marsh_h = smoothstep(0.54, 0.74, macro_a) * (1.0 - rivulet);
+        albedo = mix(albedo, mix(silt_wet, cordgrass, marsh_h * 0.82), wadden_w * 0.62);
+        let e_rip_aa = nyq(0.65, fp);
+        let e_rip = cos(world.x * 1.05 - world.z * 0.68 + mid_clump * 3.5) * 0.14 * wadden_w * (1.0 - marsh_h) * (1.0 - rivulet) * e_rip_aa;
+        v47_nx += e_rip;
+        v47_nz -= e_rip * 0.65;
+        v47_trough_wet += (1.0 - marsh_h) * wadden_w * 0.55;
+    }
+    albedo = mix(albedo, wetland * 0.58, clamp(rivulet * 0.52, 0.0, 0.62));
 
     let snow_cap_enable = smoothstep(0.66, 0.78, biome.ground_high.b);
     let snow_mask = snow_cap_enable * smoothstep(band_high - 4.0, band_rock + 6.0, height) * (1.0 - smoothstep(SLOPE_STEEP, SLOPE_ROCK * 1.4, slope));
@@ -524,24 +633,29 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         micro_nz = (t0 - tz) * 0.55 * grass_w;
     }
 
-    let dune_aa = nyq(0.22, fp);
-    let dune_phase = world.x * 0.24 + world.z * 0.14 + (macro_a - 0.5) * 4.2;
-    let dune_grad = cos(dune_phase) * 0.11 * arid_strength * dune_aa;
-    let strata_n = sin(world.y * 2.6 + (mid_clump - 0.5) * 2.4) * 0.10 * smoothstep(SLOPE_GENTLE, SLOPE_ROCK, slope) * strata_aa;
+    // V47: Dual-scale Sahara/Sahel asymmetric aeolian sand ripples (gentle windward face + steep shaded slip-face)
+    let dune_macro_aa = nyq(0.08, fp);
+    let dune_rip_aa = nyq(0.55, fp);
+    let ph_macro = world.x * 0.075 + world.z * 0.048 + (macro_a - 0.5) * 3.8;
+    let macro_dune_grad = cos(ph_macro) * (1.0 + 0.45 * sin(ph_macro)) * 0.24 * arid_strength * dune_macro_aa;
+    let ph_rip = world.x * 1.15 + world.z * 0.70 + (mid_clump - 0.5) * 4.2 + sin(ph_macro) * 1.1;
+    let asym_rip = (cos(ph_rip + 0.48 * sin(ph_rip)) * (1.0 + 0.48 * cos(ph_rip))) * 0.34 * arid_strength * dune_rip_aa;
+    let dune_grad = macro_dune_grad + asym_rip;
+    let strata_n = sin(world.y * 2.6 + (mid_clump - 0.5) * 2.4) * 0.16 * smoothstep(SLOPE_GENTLE, SLOPE_ROCK, slope) * strata_aa;
 
     let geo_fade = smoothstep(79.4, 83.0, height) * (1.0 - smoothstep(2400.0, 4400.0, dist_cam));
     let g_step = 6.5;
     let gh0 = geo_relief(uv, biome.biome_fx.z, biome.biome_fx.x);
     let ghx = geo_relief(uv + vec2<f32>(g_step, 0.0), biome.biome_fx.z, biome.biome_fx.x);
     let ghz = geo_relief(uv + vec2<f32>(0.0, g_step), biome.biome_fx.z, biome.biome_fx.x);
-    let g_nx = ((gh0 - ghx) / g_step) * 0.52 * geo_fade;
-    let g_nz = ((gh0 - ghz) / g_step) * 0.52 * geo_fade;
+    let g_nx = ((gh0 - ghx) / g_step) * 0.58 * geo_fade;
+    let g_nz = ((gh0 - ghz) / g_step) * 0.58 * geo_fade;
 
     var normal = normalize(normal0
-        + vec3<f32>(mid_nx + micro_nx + dune_grad + strata_n + g_nx,
+        + vec3<f32>(mid_nx * 1.22 + micro_nx * 1.15 + dune_grad + strata_n + g_nx + v47_nx,
                     0.0,
-                    mid_nz + micro_nz + dune_grad * 0.55 + g_nz));
-    let pool_calm = clamp(bog_pool_mask * 0.92 + rivulet * 0.55, 0.0, 0.96);
+                    mid_nz * 1.22 + micro_nz * 1.15 + dune_grad * 0.60 + g_nz + v47_nz));
+    let pool_calm = clamp(bog_pool_mask * 0.92 + rivulet * 0.65 + v47_trough_wet * 0.78, 0.0, 0.96);
     normal = normalize(mix(normal, vec3<f32>(0.0, 1.0, 0.0), pool_calm));
 
     // ---- 4. 统一物理光照 + 太阳投影云影 + 山脊自阴影 -----------------------
@@ -563,7 +677,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     let rain_puddle = rain_w * smoothstep(0.36, 0.72, fbm3_aa(uv_org, 0.22, fp)) * 0.78;
-    let wet_surface = clamp(bog_pool_mask * 1.15 + bog_mud_collar * 0.55 + rivulet * 0.85 + rain_puddle, 0.0, 1.25) * (1.0 - snow_w * 0.85);
+    let wet_surface = clamp(bog_pool_mask * 1.15 + bog_mud_collar * 0.55 + rivulet * 0.85 + rain_puddle + v47_trough_wet * 0.95, 0.0, 1.25) * (1.0 - snow_w * 0.85);
     albedo *= (1.0 - wet_surface * 0.22);
 
     // V39: Physically sun-projected shadow locked 1:1 to V38 3D volumetric cumulus islands (y = 640 m)
@@ -623,7 +737,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             shore_glint = pow(ndoth, 96.0) * smoothstep(0.42, 0.82, peb_mix) * wet_zone * sh_env * 0.48 * shad;
         }
     }
-    let turf_ao = mix(0.82, 1.05, smoothstep(0.18, 0.82, mid_clump * 0.55 + turf_tuft * 0.45));
+    let turf_ao = mix(0.72, 1.07, smoothstep(0.16, 0.84, mid_clump * 0.55 + turf_tuft * 0.45)) * v47_ao;
     let cool_hemi = mix(hemi, hemi * vec3<f32>(0.82, 0.92, 1.14), clamp(snow_mask * 0.65 + cloud_cover * 0.42, 0.0, 0.75));
 
     var base = albedo * turf_ao * (cool_hemi + sun_direct(ndotl) * shad)
@@ -766,7 +880,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let m_hemi = mix(hemi * shad_tint, hemi * 1.10, clamp(n_m.y, 0.0, 1.0));
             let alpen_w = golden_m * smoothstep(380.0, 780.0, height) * snow_mask;
             let alpen_tint = vec3<f32>(1.26, 0.62, 0.38) * alpen_w * max(dot(n_m, sun_dir), 0.0) * m_shad * 0.62;
-            var m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * 1.26 * m_shad + alpen_tint);
+            // V46: Nocturnal silver-blue moonlight directional modeling + subtle emerald aurora sky bounce on alpine snow
+            let night_m = 1.0 - smoothstep(-0.04, 0.12, sun_dir.y);
+            var night_fill = vec3<f32>(0.0);
+            if (night_m > 0.01) {
+                let moon_dir_m = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
+                let m_ndotl = max(dot(n_m, moon_dir_m), 0.0);
+                let moon_lit = srgb_to_linear(vec3<f32>(0.36, 0.50, 0.74)) * m_ndotl * (0.28 + 0.42 * snow_mask);
+                let aur_m = smoothstep(0.06, 0.42, max(biome.biome_fx.y, biome.biome_fx.z * 0.65)) * (1.0 - biome.biome_fx.x * 0.92);
+                let aur_bounce = srgb_to_linear(vec3<f32>(0.06, 0.34, 0.24)) * (0.35 + 0.65 * clamp(-n_m.z, 0.0, 1.0)) * snow_mask * aur_m * 0.26;
+                night_fill = (moon_lit + aur_bounce) * night_m;
+            }
+            var m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * 1.26 * m_shad + alpen_tint + night_fill);
             // V44: Alpine glacial cirque tarns (高山冰斗翠蓝冰川湖) nestled in NW pass saddle & East cirque bowl
             if (height > 180.0 && height < 580.0 && normal.y > 0.78 && biome.biome_fx.x < 0.48) {
                 let t_warp = (fbm3_aa(uv_org, 0.0055, fp) - 0.5) * 95.0;

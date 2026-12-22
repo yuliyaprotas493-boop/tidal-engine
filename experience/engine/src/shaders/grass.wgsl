@@ -223,15 +223,21 @@ fn vs_main(input: VertexInput) -> VertexOutput {
             + 0.6 * sin(dot(pos.xz, SPATIAL_FINE));
         let gust = scene.time_params.x * GUST_FREQ;
 
-        let sway = sin(gust + spatial) * 0.75
-            + sin(gust * 1.37 + spatial * 1.6) * 0.25;
-        let side = sin(gust * 0.8 + spatial) * 0.30;
+        // V48: Cohesive traveling macroscopic wind-gust fronts rolling across the meadow + arc-length blade bowing
+        let front_phase = dot(pos.xz, wind_dir) * 0.14 - scene.time_params.x * 2.05 + noise2(pos.xz * 0.042) * 3.1;
+        let gust_front = 0.5 + 0.5 * sin(front_phase);
+        let sway = sin(gust + spatial) * 0.55
+            + sin(gust * 1.37 + spatial * 1.6) * 0.20
+            + gust_front * 0.85;
+        let side = sin(gust * 0.8 + spatial) * 0.28;
 
-        let amp = wind_strength * SWAY_AMP_M * tip;
+        let amp = wind_strength * SWAY_AMP_M * (1.0 + 0.45 * gust_front) * tip * tip;
         let disp = wind_dir * (sway * amp) + wind_perp * (side * amp);
 
         pos.x += disp.x;
         pos.z += disp.y;
+        let bend = length(disp);
+        pos.y -= min(bend * bend * 0.42, 0.09) * tip;
     }
 
     output.clip_position = camera.view_proj * vec4<f32>(pos, 1.0);
@@ -283,8 +289,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // V41: Photographic backlit sunlit SSS translucency + rolling wind-gust meadow sheen waves
     let golden_g = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
     let through = pow(max(dot(view_dir, sun_dir), 0.0), 3.2) * tip * tip;
-    let gust_wave = sin(dot(wp.xz, vec2<f32>(0.16, 0.12)) + scene.time_params.x * 1.65);
-    let gust_shimmer = 1.0 + (0.11 * gust_wave + 0.06 * smoothstep(0.45, 0.95, gust_wave)) * tip;
+    // V48: Synced traveling wind-gust golden-silver sheen rolling across bent reed/grass tips
+    let raw_wf = vec2<f32>(scene.flow_dir.z, scene.flow_dir.w);
+    let wf_dir = raw_wf / max(length(raw_wf), 0.0001);
+    let gust_wave = sin(dot(wp.xz, wf_dir) * 0.14 - scene.time_params.x * 2.05 + noise2(wp.xz * 0.042) * 3.1);
+    let gust_shimmer = 1.0 + (0.14 * gust_wave + 0.12 * smoothstep(0.35, 0.92, gust_wave)) * tip * tip;
     let sss_tint = mix(vec3<f32>(1.08, 1.02, 0.48), vec3<f32>(1.32, 0.86, 0.34), golden_g * 0.72);
     var lit = albedo * vec3<f32>(0.90, 0.88, 0.76) * (hemi + sun_direct(ndotl) * 1.12 * shad) * back_shade * root_shade * gust_shimmer;
     lit += albedo * sss_tint * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w * through * 0.72 * shad;

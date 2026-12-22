@@ -303,16 +303,82 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
     let sunset_glow = srgb_to_linear(vec3<f32>(1.00, 0.44, 0.16)) * pow(1.0 - elev, 3.6) * (0.35 + 0.95 * pow(sun_cos, 2.5)) * sunset_w;
     col += scene.sun_color_intensity.rgb * mie_band * 0.20 + sunset_glow * 0.42;
-    // Crisp photographic moon disc & subtle silver lunar halo at twilight / night (sun_dir.y < 0.18)
+    // V46: Crisp astronomical moon disc + Milky Way galactic dust band + pinpoint blackbody starfield + 14-step IGN Boreal Aurora Curtain
     let moon_vis = 1.0 - smoothstep(0.04, 0.24, sun_dir.y);
+    let night_sky = (1.0 - smoothstep(-0.04, 0.10, sun_dir.y)) * clear_boost;
+    if (night_sky > 0.01 && elev > 0.03) {
+        let gal_u = view_dir.x * 0.68 + view_dir.y * 0.52 - view_dir.z * 0.52;
+        let gal_v = -view_dir.x * 0.52 + view_dir.y * 0.82 + view_dir.z * 0.24;
+        let mw_band = exp(-pow((gal_u - 0.18) / 0.22, 2.0)) * smoothstep(0.06, 0.26, elev);
+        let mw_cloud = fbm5(vec2<f32>(gal_v * 4.5 + 2.1, gal_u * 6.5 - 1.3));
+        let dust_rift = smoothstep(0.42, 0.68, fbm5(vec2<f32>(gal_v * 7.2 - 3.4, gal_u * 14.0 + 2.2)));
+        let mw_val = mw_band * smoothstep(0.30, 0.76, mw_cloud) * (1.0 - dust_rift * 0.72);
+        col += srgb_to_linear(vec3<f32>(0.24, 0.29, 0.42)) * mw_val * 0.24 * night_sky;
+
+        let s_az = atan2(view_dir.x, -view_dir.z);
+        let s_el = asin(clamp(view_dir.y, -1.0, 1.0));
+        let s_hor = smoothstep(0.03, 0.16, elev);
+        for (var sl: i32 = 0; sl < 2; sl++) {
+            let sc = select(225.0, 115.0, sl == 0);
+            let th = select(0.992, 0.991, sl == 0);
+            let br = select(0.52, 1.25, sl == 0);
+            let sp = vec2<f32>(s_az * sc * cos(s_el), s_el * sc);
+            let si = floor(sp);
+            let sf = fract(sp) - vec2<f32>(0.5);
+            let rnd = hash21(si + vec2<f32>(f32(sl) * 31.7, 0.0));
+            let jx = (hash21(si + vec2<f32>(19.3, 7.1)) - 0.5) * 0.58;
+            let jy = (hash21(si + vec2<f32>(3.7, 41.2)) - 0.5) * 0.58;
+            let d2 = (sf.x - jx) * (sf.x - jx) + (sf.y - jy) * (sf.y - jy);
+            let twink = 0.84 + 0.16 * sin(scene.time_params.x * (2.2 + rnd * 3.0) + rnd * 62.0);
+            let star = smoothstep(th, 1.0, rnd) * exp(-d2 * 64.0) * s_hor * twink;
+            let tr = hash21(si + vec2<f32>(71.1, 13.7));
+            let scol = vec3<f32>(0.78 + 0.22 * smoothstep(0.4, 0.9, tr), 0.84 + 0.14 * smoothstep(0.2, 0.8, tr), 1.00 - 0.24 * smoothstep(0.6, 1.0, tr));
+            col += scol * star * br * night_sky;
+        }
+
+        let aurora_bio = smoothstep(0.06, 0.42, max(biome.biome_fx.y, biome.biome_fx.z * 0.65)) * (1.0 - biome.biome_fx.x * 0.92);
+        let aur_vis = night_sky * aurora_bio * smoothstep(0.04, 0.14, elev) * (1.0 - smoothstep(0.68, 0.92, elev));
+        if (aur_vis > 0.01) {
+            let ign_a = fract(52.9829189 * fract(dot(input.clip_position.xy, vec2<f32>(0.06711056, 0.00583715))));
+            let inv_ya = 1.0 / max(elev + 0.14, 0.15);
+            let t_a = scene.time_params.x;
+            var aur_acc = vec3<f32>(0.0);
+            let c_green = srgb_to_linear(vec3<f32>(0.08, 0.96, 0.46));
+            let c_teal  = srgb_to_linear(vec3<f32>(0.06, 0.70, 0.78));
+            let c_viol  = srgb_to_linear(vec3<f32>(0.60, 0.16, 0.74));
+            for (var ai: i32 = 0; ai < 14; ai++) {
+                let fi = (f32(ai) + ign_a) / 14.0;
+                let h_layer = 1.05 + fi * 1.25;
+                let ap = vec2<f32>(view_dir.x, view_dir.z) * inv_ya * h_layer;
+                let warp = (fbm5(vec2<f32>(ap.x * 0.42 + t_a * 0.015, ap.y * 0.42 - t_a * 0.01)) - 0.5) * 1.35;
+                let arc1_z = -2.85 + sin(ap.x * 0.72 + t_a * 0.05) * 0.65 + warp;
+                let arc2_z = -4.25 + cos(ap.x * 0.58 - t_a * 0.04 + 1.2) * 0.85 - warp * 0.75;
+                let d1 = abs(ap.y - arc1_z);
+                let d2 = abs(ap.y - arc2_z);
+                let sharp = 16.0 - fi * 10.5;
+                let curtain = max(exp(-d1 * d1 * sharp), exp(-d2 * d2 * sharp * 0.75) * 0.65);
+                let nr1 = value_noise(vec2<f32>(ap.x * 3.8 + warp * 1.6 + t_a * 0.035, ap.y * 1.4 - fi * 0.18));
+                let nr2 = value_noise(vec2<f32>(ap.x * 9.2 - warp * 2.1 - t_a * 0.055, ap.y * 2.6 + fi * 0.12));
+                let rays = smoothstep(0.22, 0.82, nr1 * 0.62 + nr2 * 0.38);
+                let vprof = smoothstep(0.0, 0.14, fi) * exp(-fi * 2.15);
+                let emit = select(
+                    mix(c_teal, c_viol, clamp((fi - 0.38) / 0.62, 0.0, 1.0)),
+                    mix(c_green, c_teal, clamp(fi / 0.38, 0.0, 1.0)),
+                    fi < 0.38
+                );
+                aur_acc += emit * curtain * (0.28 + 0.72 * rays) * vprof * 0.24;
+            }
+            col += aur_acc * aur_vis;
+        }
+    }
     if (moon_vis > 0.01 && elev > 0.04) {
         let moon_dir = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
         let m_cos = max(dot(view_dir, moon_dir), 0.0);
-        let m_disc = smoothstep(0.99935, 0.99968, m_cos);
-        let m_halo = pow(m_cos, 42.0) * 0.16 + pow(m_cos, 260.0) * 0.28;
-        let m_crater = 0.84 + 0.16 * value_noise(view_dir.xy * 115.0);
-        let moon_col = srgb_to_linear(vec3<f32>(0.90, 0.93, 1.00));
-        col += moon_col * (m_disc * 1.45 * m_crater + m_halo) * moon_vis * (1.0 - clamp(abs(precip_sky0) * 0.85, 0.0, 0.85));
+        let m_disc = smoothstep(0.99972, 0.99988, m_cos);
+        let m_halo = pow(m_cos, 48.0) * 0.10 + pow(m_cos, 320.0) * 0.20;
+        let m_crater = 0.82 + 0.18 * value_noise(view_dir.xy * 180.0);
+        let moon_col = srgb_to_linear(vec3<f32>(0.88, 0.92, 1.00));
+        col += moon_col * (m_disc * 1.55 * m_crater + m_halo) * moon_vis * clear_boost;
     }
 
     // 2. High-altitude wispy cirrus veil

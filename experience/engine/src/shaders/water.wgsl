@@ -336,6 +336,32 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let cobalt_w = srgb_to_linear(vec3<f32>(0.09, 0.26, 0.62));
     let zen_refl = mix(biome.sky_zenith.rgb, mix(biome.sky_zenith.rgb * vec3<f32>(0.58, 0.78, 1.28), cobalt_w, 0.45), 0.72 * clear_w);
     var sky_refl = mix(biome.sky_horizon.rgb, zen_refl, pow(r_elev, 0.54));
+    // V46: 1:1 synced mirror lake reflection of the live Boreal Aurora Curtain shimmering across capillary ripples
+    let night_w_refl = (1.0 - smoothstep(-0.04, 0.10, sun_dir.y)) * clear_w;
+    let aur_bio_w = smoothstep(0.06, 0.42, max(biome.biome_fx.y, biome.biome_fx.z * 0.65)) * (1.0 - biome.biome_fx.x * 0.92);
+    if (night_w_refl * aur_bio_w > 0.01 && r_elev > 0.04) {
+        let inv_yr = 1.0 / max(r_elev + 0.14, 0.15);
+        var aur_r = vec3<f32>(0.0);
+        let cg_w = srgb_to_linear(vec3<f32>(0.08, 0.96, 0.46));
+        let ct_w = srgb_to_linear(vec3<f32>(0.06, 0.70, 0.78));
+        let cv_w = srgb_to_linear(vec3<f32>(0.60, 0.16, 0.74));
+        for (var ri: i32 = 0; ri < 4; ri++) {
+            let fi = (f32(ri) + 0.5) / 4.0;
+            let ap = refl_dir.xz * inv_yr * (1.05 + fi * 1.25);
+            let wrp = (fbm3(vec2<f32>(ap.x * 0.42 + t * 0.015, ap.y * 0.42 - t * 0.01)) - 0.5) * 1.35;
+            let a1 = -2.85 + sin(ap.x * 0.72 + t * 0.05) * 0.65 + wrp;
+            let a2 = -4.25 + cos(ap.x * 0.58 - t * 0.04 + 1.2) * 0.85 - wrp * 0.75;
+            let d1 = abs(ap.y - a1);
+            let d2 = abs(ap.y - a2);
+            let sh = 14.0 - fi * 8.5;
+            let crt = max(exp(-d1 * d1 * sh), exp(-d2 * d2 * sh * 0.75) * 0.65);
+            let ray_w = 0.42 + 0.58 * noise2(vec2<f32>(ap.x * 4.2 + wrp * 1.5 + t * 0.035, ap.y * 1.5));
+            let vp = smoothstep(0.0, 0.15, fi) * exp(-fi * 2.1);
+            let em = select(mix(ct_w, cv_w, clamp((fi - 0.38) / 0.62, 0.0, 1.0)), mix(cg_w, ct_w, clamp(fi / 0.38, 0.0, 1.0)), fi < 0.38);
+            aur_r += em * crt * ray_w * vp * 0.72;
+        }
+        sky_refl += aur_r * night_w_refl * aur_bio_w * smoothstep(0.04, 0.14, r_elev);
+    }
     // World-locked reflected V38 3D cumulus clouds (dark slate bellies + luminous sunlit crowns)
     let r_cloud_t = min((680.0 - wp.y) / max(refl_dir.y, 0.09), 8500.0);
     let r_cloud_xz = wp.xz + refl_dir.xz * r_cloud_t;
