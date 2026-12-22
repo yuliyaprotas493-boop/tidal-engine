@@ -5,12 +5,17 @@ import {RIISA,studyCell} from './study-cover.mjs';
 import {visibleGroves,groveCapacity} from './passage.mjs';
 import {readStemRows,standSeed,calcStems,treeField,woodlandTemplate,treeFrustum,treeInView} from './tree-sites.mjs';
 import {localHeight,wetRootMask} from './survey-ground.mjs';
-export async function makeWoodSites(raw,spec,classes,tail,stand){
+export async function readWoodAtlas(){
  const res=await fetch(new URL('./woodland.webp',import.meta.url),{credentials:'omit'});if(!res.ok)throw Error('Missing woodland atlas');
  const bitmap=await createImageBitmap(await res.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'}),meta=readStemRows(bitmap);
  const can=document.createElement('canvas');can.width=bitmap.width;can.height=bitmap.height;const ctx=can.getContext('2d',{willReadFrequently:true});
  ctx.translate(0,can.height);ctx.scale(1,-1);ctx.drawImage(bitmap,0,0);bitmap.close();const pixels=new Uint8Array(ctx.getImageData(0,0,can.width,can.height).data.buffer);
  if(can.width!==768||can.height!==834)throw Error('Geometry and atlas versions do not match');
+ can.width=can.height=1;
+ return {meta,pixels};
+}
+export function makeWoodSites(raw,spec,classes,tail,stand,{meta}){
+
  const roof=wetRootMask(tail,'riisa',meta);
  const grain=new Uint8Array(512*512);let seed=3104;for(let i=0;i<grain.length;i++){seed=(Math.imul(1664525,seed)+1013904223)>>>0;grain[i]=seed>>>24;}
  const habitat=(u,v)=>classes[studyCell(15+18*u,51+9*v)]||0;
@@ -72,5 +77,5 @@ export async function makeWoodSites(raw,spec,classes,tail,stand){
   for(let c=0;c<4;c++)a[j++]=v.part[4*i+c];}
   return {v:a,idx:new Uint16Array(v.indices)};
  }
- return {pixels,grain,instances,physical,geometry,field,floor,habitat};
+ return {grain,instances,physical,geometry,field,floor,habitat};
 }

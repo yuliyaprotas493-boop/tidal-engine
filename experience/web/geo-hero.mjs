@@ -25,9 +25,19 @@ function vertices(g,m){
  const idx=Uint32Array.from({length:g.index?.count??n},(_,i)=>g.index?read(g.index,i,0):i)
  return [new Uint8Array(raw),idx]
 }
-export async function loadHero(render){
+async function readHero(){
  const url=new URL('../flight-studio/models/white-fronted-goose.glb',import.meta.url)
- const asset=await new GLTFLoader().loadAsync(url.href),source=readBirdRenderSource(asset)
+ return new GLTFLoader().loadAsync(url.href)
+}
+async function readIndices(){
+ const r=await fetch(new URL('./wingmate.idx',import.meta.url),{credentials:'omit'})
+ if(!r.ok)throw Error('教学雁阵原索引不可用')
+ return r.arrayBuffer()
+}
+// The playable route needs both. The standalone surface study still requests neither until its Bird button.
+export function parsePlayableBird(bytes,base){return new GLTFLoader().parseAsync(bytes,base)}
+export async function loadHero(render,prepared){
+ const asset=prepared?.asset??await readHero(),source=readBirdRenderSource(asset)
  const group=await openPoseGroup(source.clips).catch(()=>null),actor=source.instantiate(group)
  const maps=new Map(),fallback=[],white=new Uint8Array([255,255,255,255]),neutral=new Uint8Array([128,128,255,255])
  const m0=[1,0,0,0,1,0,0,0,1];function getMap(t,srgb){
@@ -56,8 +66,7 @@ export async function loadHero(render){
  const subject={};
  return {asset,tris,get indexBytes(){return indexBytes},primitives:source.primitives.length,maps:maps.size,
  async withFlock(){
-  const r=await fetch(new URL('./wingmate.idx',import.meta.url),{credentials:'omit'});if(!r.ok)throw Error('教学雁阵原索引不可用')
-  const bytes=await r.arrayBuffer();if(!alive)return
+  const bytes=prepared?.indices??await readIndices();if(!alive)return
   const meta=new Uint32Array(4*source.primitives.length)
   for(const i of readCompanionIndexGroups(source,bytes))meta.set([i.near.byteOffset/2,i.near.length,i.middle.byteOffset/2,i.middle.length],4*i.primitive)
   render.bird_lods(new Uint8Array(bytes),meta);indexBytes=bytes

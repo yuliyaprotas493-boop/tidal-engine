@@ -53,18 +53,17 @@ pub struct GroundPass {
     w: u32,
     h: u32,
 }
-/// QA host creates a single device, using the same pass constructor as a future
-/// engine integration. This is a separate page, never a parallel gameplay device.
+/// Acquire one surface and device before downloading public world layers. In particular,
+/// a browser exposing navigator.gpu but no adapter does not fetch the whole study.
 #[wasm_bindgen]
-pub async fn open_survey_pilot(
-    canvas: web_sys::HtmlCanvasElement,
-    height: &[u8],
-    water: &[u8],
-    land: &[u8],
-    material: &[u8],
-    crowns: &[u8],
-    grain: &[u8],
-) -> Result<GroundPass, JsValue> {
+pub struct SurveyDevice {
+    surface: Surface<'static>,
+    dev: Device,
+    queue: Queue,
+    config: SurfaceConfiguration,
+}
+#[wasm_bindgen]
+pub async fn acquire_survey_device(canvas: web_sys::HtmlCanvasElement) -> Result<SurveyDevice, JsValue> {
     let w = canvas.width();
     let h = canvas.height();
     if w == 0 || h == 0 {
@@ -95,9 +94,27 @@ pub async fn open_survey_pilot(
         .get_default_config(&adapter, w, h)
         .ok_or_else(|| err("No surface config"))?;
     surface.configure(&dev, &config);
-    prepare_survey_pass(
-        surface, dev, q, config, height, water, land, material, crowns, grain,
-    )
+    Ok(SurveyDevice { surface, dev, queue: q, config })
+}
+#[wasm_bindgen]
+impl SurveyDevice {
+    pub fn upload(self, height: &[u8], water: &[u8], land: &[u8], material: &[u8], crowns: &[u8], grain: &[u8]) -> Result<GroundPass, JsValue> {
+        let dev = self.dev.clone();
+        let result = prepare_survey_pass(self.surface, self.dev, self.queue, self.config, height, water, land, material, crowns, grain);
+        if result.is_err() { dev.destroy(); }
+        result
+    }
+    pub fn cancel(self) { self.dev.destroy(); }
+}
+
+/// Original atomic entrance for other existing study clients; the playable browser can
+/// instead gate on acquire_survey_device before it starts its public scene requests.
+#[wasm_bindgen]
+pub async fn open_survey_pilot(
+    canvas: web_sys::HtmlCanvasElement,
+    height: &[u8], water: &[u8], land: &[u8], material: &[u8], crowns: &[u8], grain: &[u8],
+) -> Result<GroundPass, JsValue> {
+    acquire_survey_device(canvas).await?.upload(height, water, land, material, crowns, grain)
 }
 
 /// Device and queue are owned handles to the host's existing WebGPU device.

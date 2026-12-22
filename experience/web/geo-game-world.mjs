@@ -1,5 +1,5 @@
 // Opt-in client of the SAME public flight session. No inputs, RAF, route, flock or clock owned here.
-import {createSurveyStage} from './geo-stage.mjs'
+import {createSurveyStage,selectSurveyDevice} from './geo-stage.mjs'
 import {makeChaseArm,passageLens} from './passage-camera.js'
 import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
@@ -8,12 +8,23 @@ import {flightBudget,flightPixelRelief,flightResolution} from './passage.mjs'
 import {regionalCoverSource} from './passage-log.js'
 const rad=Math.PI/180,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),smooth=(a,b,x)=>{const v=clamp((x-a)/(b-a),0,1);return v*v*(3-2*v)}
 const names={10:'森林',20:'灌丛',30:'草地',40:'农田',50:'建成区',60:'裸地',70:'雪冰',80:'水面',90:'湿地',95:'红树林',100:'苔藓/地衣'}
+async function preparePlayableBird(){
+ const url=new URL('../flight-studio/models/white-fronted-goose.glb',import.meta.url)
+ const read=async u=>{const r=await fetch(u,{credentials:'omit'});if(!r.ok)throw Error('教学雁群资产无法加载');return r.arrayBuffer()}
+ // Start the model on the wire now, not after several JS module round trips.
+ const [m,b,indices]=await Promise.all([import('./geo-hero.mjs'),read(url),read(new URL('./wingmate.idx',import.meta.url))])
+ return {asset:await m.parsePlayableBird(b,new URL('.',url).href),indices}
+}
 export async function nativeGameWorld(canvas,{lost}){
  const sz=flightResolution(innerWidth,innerHeight,devicePixelRatio,1,'auto',false,false)
  canvas.width=sz[0];canvas.height=sz[1];
- const stage=await createSurveyStage(canvas)
+ const device=await selectSurveyDevice(canvas)
+ // CPU-only parallel loads: no WebGL renderer, no extra device. A failed sibling waits for
+ // stage disposal before the normal client is allowed to obtain a replacement canvas context.
+ const stageJob=createSurveyStage(canvas,device)
  try{
- const [regional]=await Promise.all([regionalCoverSource(),stage.loadBird()]);await stage.hero.withFlock()
+ const [stage,regional,bird]=await Promise.all([stageJob,regionalCoverSource(),preparePlayableBird()]);
+ await stage.loadBird(bird);await stage.hero.withFlock()
  const {spec,wood}=stage,arm=makeChaseArm(),lens=passageLens(),forest=forestSafety(wood.field,wood.floor,false),budget=flightBudget(),relief=flightPixelRelief(),pose=new Float64Array(25),optic=new Float64Array(12);
  const ground=(lon,lat)=>wood.floor((lon-15)/18,(lat-51)/9);ground.upperBound=()=>spec.base+255*spec.step
  const coverAt=p=>names[wood.habitat((p.lon-15)/18,(p.lat-51)/9)]||'地表未知'
@@ -67,5 +78,5 @@ export async function nativeGameWorld(canvas,{lost}){
   return coverAt(p)
  }
  return {...regional,render,coverAt,moveForest:forest.move,handoffCPU:()=>({key:spec.key,dem:stage.raw,tail:stage.tail,classes:stage.land,stand:stage.stand,hero:stage.hero.asset,wingmateIndices:stage.hero.indexBytes,regional:{...regional,studyClasses:stage.land}}),kind:'native-riisa',dispose(){if(dead)return;dead=true;removeEventListener('message',deviceMessage);stage.dispose()}}
- }catch(e){stage.dispose();throw e}
+ }catch(e){const stage=await stageJob.catch(()=>null);stage?.dispose();throw e}
 }
