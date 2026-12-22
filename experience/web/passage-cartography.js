@@ -74,7 +74,7 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
      lo[0]>=25.060||hi[0]<=24.922||lo[1]>=58.529||hi[1]<=58.458)return
   finePending=true
   import('./study-cover.mjs').then(async m=>{
-   const raw=await m.readStudyClasses(sig);if(closed)return
+   const cached=src.studyClasses;const raw=cached instanceof Uint8Array&&cached.length===m.RIISA.width*m.RIISA.height?cached:await m.readStudyClasses(sig);if(closed)return
    fineData=raw;fineBox=m.RIISA;fineCell=m.studyCell;dirty=true;redraw()
   }).catch(()=>{fineRetryAt=performance.now()+15000}).finally(()=>{finePending=false})
  }

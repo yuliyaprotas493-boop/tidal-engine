@@ -7,6 +7,12 @@ struct Part {
     bind: BindGroup,
     n: u32,
 }
+struct Batch {
+    u: Buffer,
+    b: BindGroup,
+    lod: usize,
+    count: u32,
+}
 pub struct Bird {
     pipeline: RenderPipeline,
     frame: BindGroup,
@@ -16,6 +22,9 @@ pub struct Bird {
     views: Vec<TextureView>,
     parts: Vec<Part>,
     mips: [Option<RenderPipeline>; 2],
+    indices: Option<Buffer>,
+    ranges: Vec<[std::ops::Range<u32>; 2]>,
+    batches: Vec<Batch>,
     visible: bool,
 }
 impl Bird {
@@ -78,7 +87,7 @@ impl Bird {
         });
         let uniform = d.create_buffer(&BufferDescriptor {
             label: Some("One 62 joint palette and 3 bind matrices"),
-            size: 65 * 64,
+            size: 3 * 65 * 64,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -107,6 +116,9 @@ impl Bird {
             views: vec![],
             parts: vec![],
             mips: [None, None],
+            indices: None,
+            ranges: vec![],
+            batches: vec![],
             visible: false,
         }
     }
@@ -325,6 +337,101 @@ impl Bird {
         });
         Ok(ix.len() as u32 / 3)
     }
+    pub fn lod_indices(&mut self, d: &Device, bytes: &[u8], meta: &[u32]) -> Result<(), JsValue> {
+        if bytes.len() != 44864 || meta.len() != 4 * self.parts.len() {
+            return Err(err("Invalid companion index input"));
+        }
+        // JS validated the container. Independently bound each GPU source vertex and skip empty parts.
+        let mut ranges = Vec::with_capacity(self.parts.len());
+        for (part, r) in self.parts.iter().zip(meta.chunks_exact(4)) {
+            let range = |start: u32, count: u32| -> Result<std::ops::Range<u32>, JsValue> {
+                let end = start
+                    .checked_add(count)
+                    .ok_or_else(|| err("Companion index overflow"))?;
+                if count % 3 != 0 || end as usize > bytes.len() / 2 {
+                    return Err(err("Companion range"));
+                }
+                let vertices = part.v.size() / 72;
+                if bytes[start as usize * 2..end as usize * 2]
+                    .chunks_exact(2)
+                    .any(|b| u64::from(u16::from_le_bytes([b[0], b[1]])) >= vertices)
+                {
+                    return Err(err("Companion index beyond material"));
+                }
+                Ok(start..end)
+            };
+            ranges.push([range(r[0], r[1])?, range(r[2], r[3])?]);
+        }
+        self.indices = Some(d.create_buffer_init(&util::BufferInitDescriptor {
+            label: Some("Original single companion LOD index asset"),
+            usage: BufferUsages::INDEX,
+            contents: bytes,
+        }));
+        self.ranges = ranges;
+        Ok(())
+    }
+    pub fn companions(
+        &mut self,
+        d: &Device,
+        q: &Queue,
+        data: &[f32],
+        near: u32,
+        mid: u32,
+    ) -> Result<(), JsValue> {
+        if near > 7
+            || mid > 7
+            || near + mid > 7
+            || data.len() != (near + mid) as usize * 65 * 16
+            || !data.iter().all(|v| v.is_finite())
+        {
+            return Err(err("Invalid teaching flock poses"));
+        }
+        let mut at = 0;
+        let mut b = 0;
+        for (lod, n) in [near, mid].into_iter().enumerate() {
+            let mut left = n;
+            while left > 0 {
+                if self.indices.is_none() {
+                    return Err(err("No teaching flock indices"));
+                }
+                let count = left.min(3);
+                if b == self.batches.len() {
+                    let u = d.create_buffer(&BufferDescriptor {
+                        label: Some("Up to three 62-joint rigs"),
+                        size: 3 * 65 * 64,
+                        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    let g = d.create_bind_group(&BindGroupDescriptor {
+                        label: None,
+                        layout: &self.pipeline.get_bind_group_layout(1),
+                        entries: &[BindGroupEntry {
+                            binding: 0,
+                            resource: u.as_entire_binding(),
+                        }],
+                    });
+                    self.batches.push(Batch {
+                        u,
+                        b: g,
+                        lod,
+                        count,
+                    });
+                }
+                let a = &mut self.batches[b];
+                a.lod = lod;
+                a.count = count;
+                let end = at + count as usize * 65 * 16;
+                q.write_buffer(&a.u, 0, bytemuck::cast_slice(&data[at..end]));
+                left -= count;
+                at = end;
+                b += 1;
+            }
+        }
+        for idle in &mut self.batches[b..] {
+            idle.count = 0;
+        }
+        Ok(())
+    }
     pub fn pose(&mut self, q: &Queue, data: &[f32]) -> Result<(), JsValue> {
         if data.is_empty() {
             self.visible = false;
@@ -349,6 +456,24 @@ impl Bird {
             p.set_vertex_buffer(0, part.v.slice(..));
             p.set_index_buffer(part.ix.slice(..), IndexFormat::Uint32);
             p.draw_indexed(0..part.n, 0, 0..1);
+        }
+        if let Some(indices) = &self.indices {
+            p.set_index_buffer(indices.slice(..), IndexFormat::Uint16);
+            for a in &self.batches {
+                if a.count == 0 {
+                    continue;
+                }
+                p.set_bind_group(1, &a.b, &[]);
+                for (part, ranges) in self.parts.iter().zip(&self.ranges) {
+                    let r = &ranges[a.lod];
+                    if r.is_empty() {
+                        continue;
+                    }
+                    p.set_vertex_buffer(0, part.v.slice(..));
+                    p.set_bind_group(2, &part.bind, &[]);
+                    p.draw_indexed(r.clone(), 0, 0..a.count);
+                }
+            }
         }
     }
 }

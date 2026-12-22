@@ -83,13 +83,21 @@ float surveyedGround(vec2 st,float regional){
  float z=publicEncoding.x+textureLod(publicDEM,q,0.).r*publicEncoding.y;
  return mix(regional,z,smoothstep(0.,.02,edge)*publicEncoding.z);
 }`
-export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
+export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null){
  let active=null,wanted=null,abort=null,pending=false,retry=0,start=0,disposed=false
  const stub=new T.DataTexture(new Uint8Array(1),1,1,T.RedFormat);stub.needsUpdate=true
  un.publicDEM={value:stub};un.publicRect={value:new T.Vector4()};un.publicEncoding={value:new T.Vector3()}
  function clear(){
   abort?.abort();abort=null;pending=false;active?.texture.dispose();active=null;un.publicDEM.value=stub;un.publicEncoding.value.z=0
  }
+ function adopt(s,a,tail,complete){
+   const texture=new T.DataTexture(a,s.W,s.H,T.RGFormat);texture.magFilter=texture.minFilter=T.LinearFilter;texture.unpackAlignment=1;texture.needsUpdate=true
+   active={s,a,texture,tail,tested:false,roots:null};start=performance.now()-(complete?2000:0);un.publicDEM.value=texture;un.publicRect.value.set(s.x,s.y,s.ix,s.iy);un.publicEncoding.value.set(s.base,255*s.step,complete?1:0)
+   canvas.dataset.groundSurvey=s.key+'-dtm5';if(!complete)onStaged()
+ }
+ // A renderer handoff reuses only the verified CPU bytes. No old GPU objects cross devices.
+ if(allowed&&handoff){const s=sheets.find(v=>v.key===handoff.key)
+  if(s&&handoff.dem instanceof Uint8Array&&handoff.dem.length===2*s.W*s.H&&handoff.tail instanceof Uint8Array){wanted=s;adopt(s,handoff.dem,handoff.tail,true)}}
  function update(lon,lat,inspect=false){
   if(!allowed||disposed)return
   let s=wanted,dist=s?sheetDistance2(s,lon,lat):Infinity
@@ -112,9 +120,7 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
    const raw=new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),end=2*s.W*s.H
    const a=decodeRows(raw.subarray(0,end),s),tail=raw.slice(end)
    if(disposed||ctrl.signal.aborted||wanted!==s)return
-   const texture=new T.DataTexture(a,s.W,s.H,T.RGFormat);texture.magFilter=texture.minFilter=T.LinearFilter;texture.unpackAlignment=1;texture.needsUpdate=true
-   active={s,a,texture,tail,tested:false,roots:null};start=performance.now();un.publicDEM.value=texture;un.publicRect.value.set(s.x,s.y,s.ix,s.iy);un.publicEncoding.value.set(s.base,255*s.step,0)
-   canvas.dataset.groundSurvey=s.key+'-dtm5';onStaged()
+   adopt(s,a,tail,false)
   })().catch(()=>{if(!ctrl.signal.aborted){retry=performance.now()+30000;canvas.dataset.groundSurvey='regional-fallback'}}).finally(()=>{if(abort===ctrl)pending=false})
  }
  return {update, get revision(){return active?active.s.key+':'+Math.floor(8*un.publicEncoding.value.z):''},

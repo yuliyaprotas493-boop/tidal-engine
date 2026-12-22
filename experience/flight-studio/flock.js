@@ -46,10 +46,10 @@ export class FlightLayer{
   if(this.group){this.scene.remove(this.group);dispose(this.group);this.group=null}
   this.companionSource=null;this.flock=null;this.canvas.hidden=true;this.canvas.dataset.ready=''
  }
- async load(id,lite,count=lite?3:5){
+ async load(id,lite,count=lite?3:5,sourceAsset=null){
   this.clear()
   const seq=this.seq
-  const asset=await new GLTFLoader().loadAsync(new URL('./models/'+id+'.glb',import.meta.url).href)
+  const asset=sourceAsset??await new GLTFLoader().loadAsync(new URL('./models/'+id+'.glb',import.meta.url).href)
   if(this.seq!==seq){dispose(asset.scene);return}
   this.companionSource=id==='white-fronted-goose'&&count===1?asset:null
   const group=this.group=new T.Group()

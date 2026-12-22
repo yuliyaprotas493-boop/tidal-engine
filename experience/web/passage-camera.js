@@ -1,7 +1,9 @@
-// Producer and consumers share one Three frame. Global WGS84 p remains the BIRD;
+// Producer and consumers share one geographic frame. Global WGS84 p remains the BIRD;
 // offsets here are local metres (east, up, north), not terrain UVs or trajectories.
 export function makeChaseArm(T){
- const q=new T.Quaternion(),angles=new T.Euler(),a=new T.Vector3(),eye={east:0,up:0,north:0}
+ // Keep the Vector3 interface for the existing renderer; the native path needs just XYZ.
+ const a=T?new T.Vector3():{x:0,y:0,z:0,set(x,y,z){this.x=x;this.y=y;this.z=z;return this}};
+ const eye={east:0,up:0,north:0},q=new Float64Array(4)
  const want={east:0,up:0,north:0},origin={east:0,up:0,north:0},tmp={east:0,up:0,north:0}
  const frame={anchor:a,eye,headingCos:1,headingSin:0,range:0,clipped:false,occluded:false,valid:true}
  let length=null
@@ -13,7 +15,11 @@ export function makeChaseArm(T){
   if(!Number.isFinite(dt))dt=0
   const range=.83*5.6*rangeScale*Math.max(1,1.24/aspect),azC=Math.cos(heading),azS=Math.sin(heading)
   frame.headingCos=azC;frame.headingSin=azS
-  q.setFromEuler(angles.set(pitch,-look,roll,'YXZ'));a.set(0,-range*.058,-range).applyQuaternion(q)
+  cameraQuaternion(q,pitch,look,roll)
+  // Rotate (0,-0.058r,-r). This is the same YXZ transform as the original chase rig.
+  const y=-range*.058,z=-range,[xq,yq,zq,wq]=q
+  const tx=2*(yq*z-zq*y),ty=-2*xq*z,tz=2*xq*y
+  a.set(wq*tx+yq*tz-zq*ty,y+wq*ty+zq*tx-xq*tz,z+wq*tz+xq*ty-yq*tx)
   want.east=-a.x*azC+a.z*azS;want.up=-a.y;want.north=a.x*azS+a.z*azC
   const full=Math.hypot(want.east,want.up,want.north)
   const hit=sweep?Math.max(0,Math.min(1,sweep(origin,want,rad))):1
@@ -50,4 +56,25 @@ export function makeChaseArm(T){
 export function projectWorldOffset(out,east,up,north,chase){
  const c=chase.headingCos,s=chase.headingSin,a=chase.anchor
  return out.set(a.x+east*c-north*s,a.y+up,a.z-east*s-north*c)
+}
+
+// Local +X right/+Y up/-Z forward. Heading is already applied to the WGS84 metre frame.
+function cameraQuaternion(q,pitch,look,roll){
+ const a=.5*pitch,b=-.5*look,c=.5*roll,ca=Math.cos(a),cb=Math.cos(b),cc=Math.cos(c),sa=Math.sin(a),sb=Math.sin(b),sc=Math.sin(c)
+ q[0]=sa*cb*cc+ca*sb*sc;q[1]=ca*sb*cc-sa*cb*sc;q[2]=ca*cb*sc-sa*sb*cc;q[3]=ca*cb*cc+sa*sb*sc
+ return q
+}
+// GL clip convention (WebGPU converts depth in WGSL); the actual products both use
+// a 0.66-rad vertical lens at 1140 m, near=.08 m, far=90 km. No WebGL/Three dependency.
+export function passageLens(){
+ const q=new Float64Array(4),out=new Float64Array(16)
+ return (pitch,look,roll,aspect,fov=.66)=>{
+  cameraQuaternion(q,pitch,look,roll)
+  const [x,y,z,w]=q,x2=x+x,y2=y+y,z2=z+z,xx=x*x2,xy=x*y2,xz=x*z2,yy=y*y2,yz=y*z2,zz=z*z2,wx=w*x2,wy=w*y2,wz=w*z2
+  const f=1/Math.tan(.5*fov),sx=f/aspect,c=-(90000+.08)/(90000-.08)
+  // P × inverse(rotation) in column-major layout, no additional model/view translation.
+  const fill=(i,a,b,z)=>{out[i]=sx*a;out[i+1]=f*b;out[i+2]=c*z;out[i+3]=-z}
+  fill(0,1-(yy+zz),xy-wz,xz+wy);fill(4,xy+wz,1-(xx+zz),yz-wx);fill(8,xz-wy,yz+wx,1-(xx+yy))
+  out[14]=-2*90000*.08/(90000-.08);return out
+ }
 }

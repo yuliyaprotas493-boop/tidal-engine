@@ -33,6 +33,7 @@ fn err(e: impl std::fmt::Display) -> JsValue {
 }
 #[wasm_bindgen]
 pub struct GroundPass {
+    config: SurfaceConfiguration,
     surface: Surface<'static>,
     dev: Device,
     q: Queue,
@@ -126,23 +127,7 @@ fn prepare_survey_pass(
         water,
     )
     .map_err(err)?;
-    let depth = dev
-        .create_texture(&TextureDescriptor {
-            label: Some("Actual depth"),
-            size: Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format: TextureFormat::Depth24Plus,
-            usage: TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default());
+    let depth = depth_view(&dev,w,h);
     let module = dev.create_shader_module(ShaderModuleDescriptor {
         label: Some("5m Riisa measured surface"),
         source: ShaderSource::Wgsl(include_str!("terrain.wgsl").into()),
@@ -431,6 +416,7 @@ fn prepare_survey_pass(
         bird: None,
         module,
         format: config.format,
+        config,
         sampler: sp,
         surface,
         dev,
@@ -446,8 +432,36 @@ fn prepare_survey_pass(
         h,
     })
 }
+fn depth_view(dev:&Device,w:u32,h:u32)->TextureView {
+    dev
+        .create_texture(&TextureDescriptor {
+            label: Some("Actual depth"),
+            size: Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Depth24Plus,
+            usage: TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+        .create_view(&Default::default())
+}
 #[wasm_bindgen]
 impl GroundPass {
+    pub fn close(&self) { self.dev.destroy(); }
+    pub fn resize(&mut self,w:u32,h:u32)->Result<(),JsValue>{
+        if (w,h)==(self.w,self.h) { return Ok(()); }
+        if w==0 || h==0 || w>self.dev.limits().max_texture_dimension_2d || h>self.dev.limits().max_texture_dimension_2d {return Err(err("Invalid surface dimensions"));}
+        self.config.width=w;self.config.height=h;
+        self.surface.configure(&self.dev,&self.config);
+        self.depth=depth_view(&self.dev,w,h);self.w=w;self.h=h;Ok(())
+    }
+
     pub fn is_device_lost(&self) -> bool {
         self.lost.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -486,6 +500,12 @@ impl GroundPass {
             .as_mut()
             .ok_or_else(|| err("No bird textures"))?
             .part(&self.dev, vertex, indices, colour, normal, factors)
+    }
+    pub fn bird_lods(&mut self,bytes:&[u8],ranges:&[u32])->Result<(),JsValue>{
+        self.bird.as_mut().ok_or_else(||err("No subject"))?.lod_indices(&self.dev,bytes,ranges)
+    }
+    pub fn companion_poses(&mut self,data:&[f32],near:u32,mid:u32)->Result<(),JsValue>{
+        self.bird.as_mut().ok_or_else(||err("No subject"))?.companions(&self.dev,&self.q,data,near,mid)
     }
     pub fn bird_pose(&mut self, frame: &[f32]) -> Result<(), JsValue> {
         self.bird
