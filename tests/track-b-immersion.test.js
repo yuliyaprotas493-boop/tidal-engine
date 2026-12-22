@@ -692,3 +692,40 @@ test('R12: drawRectMinimap renders live golden flight trail and index.html wires
   assert.ok(html.includes("soundscape?.emit?.('discovery_chime'"));
   assert.ok(html.includes('trail: flightTrail'));
 });
+
+test('R13: createWildlifeChorus differentiates guilds by biome, triggers flock_takeoff_wave & raptor_dive, and respects 3104 silence', () => {
+  const ch = hud.createWildlifeChorus({ minGapMs: 5000 });
+  assert.deepEqual(ch.update({ replayActive: true, phase: 'collective_takeoff', raptorDive: true }, 1000), []);
+  const ev1 = ch.update({ biomeSlug: 'finland', phase: 'foraging', aglM: 20, birdCount: 8 }, 6000);
+  assert.ok(ev1.some(e => e.kind === 'wildlife_call' && e.payload.guild === 'goose'));
+  const ev2 = ch.update({ biomeSlug: 'alpine', phase: 'collective_takeoff', raptorDive: true, aglM: 60, birdCount: 10 }, 7000);
+  assert.ok(ev2.some(e => e.kind === 'flock_takeoff_wave'));
+  assert.ok(ev2.some(e => e.kind === 'raptor_dive'));
+  // Above 420m AGL suppresses ground wildlife calls
+  const evHigh = ch.update({ biomeSlug: 'wadden', phase: 'cruising', aglM: 520 }, 20000);
+  assert.equal(evHigh.length, 0);
+  const evWadden = ch.update({ biomeSlug: 'wadden', phase: 'foraging', aglM: 15 }, 21000);
+  assert.ok(evWadden.some(e => e.kind === 'wildlife_call' && e.payload.guild === 'wader'));
+});
+
+test('R13: minimap renders collective_takeoff alert ripple + raptor dive halo, and index.html wires multi-species skyBirds & wildlifeChorus', () => {
+  const strokes = [];
+  const mockCtx = {
+    clearRect() {}, fillRect() {}, strokeRect() {}, beginPath() {}, closePath() {},
+    moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() { strokes.push(this.strokeStyle); },
+    save() {}, restore() {}, translate() {}, rotate() {}, fillText() {}, setLineDash() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; }
+  };
+  hud.drawRectMinimap(mockCtx, 196, 118, {
+    player: [0, 0], yaw: 0, phase: 'collective_takeoff',
+    birds: [[10, 10, 0], [12, 12, 0]],
+    raptor: [20, 20, 1]
+  }, null, { nowMs: 350 });
+  assert.ok(strokes.some(s => String(s).includes('235,134,104')), 'should render collective_takeoff expanding ripple');
+  assert.ok(strokes.some(s => String(s).includes('235,124,98')), 'should render raptor dive halo');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('createWildlifeChorus'));
+  assert.ok(html.includes('const skyBirds ='));
+  assert.ok(html.includes('thermal_circling'));
+});
