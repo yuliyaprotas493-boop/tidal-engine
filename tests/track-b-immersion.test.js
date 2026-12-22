@@ -827,6 +827,34 @@ test('R15: expeditionTracker unlocks meltwater_cascade & cirque_tarn, compass pr
 
   const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
   assert.ok(html.includes('computeCascadeProximity'));
-  assert.ok(html.includes('cascade_rush'));
+  assert.ok(html.includes('setCascadeAcoustics'));
   assert.ok(html.includes('.imm-compass-pip.cascade'));
+});
+
+test('R16: spatial-soundscape exposes continuous setCascadeAcoustics bed & index.html drives it seamlessly', () => {
+  const sc = soundscapeMod.createSoundscape({ startMuted: true });
+  assert.equal(typeof sc.setCascadeAcoustics, 'function');
+  sc.setCascadeAcoustics({ intensity: 0.85, icefall: false });
+  sc.setCascadeAcoustics({ intensity: 0.30, icefall: true });
+  sc.setCascadeAcoustics({ intensity: 0, icefall: false });
+
+  const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
+  assert.ok(html.includes('setCascadeAcoustics'));
+  assert.ok(!html.includes('__lastCascadeAudioMs'), 'should replace pulsed cascade timer with continuous bed');
+});
+
+test('R17: computeCascadeProximity computes stereo cascadePan & index.html links predator-evasion scatter + panned cascade audio', () => {
+  // Facing North (yaw=0), west-cascade (-115, -1920) is to the left (-X) of player at (100, -1920)
+  const leftCasc = hud.computeCascadeProximity(100, -1920, 210, 'alpine', 'summer', false, 0);
+  assert.ok(leftCasc.cascadePan < -0.5, 'cascade on left wing should pan left');
+
+  const rightCasc = hud.computeCascadeProximity(-330, -1920, 210, 'alpine', 'summer', false, 0);
+  assert.ok(rightCasc.cascadePan > 0.5, 'cascade on right wing should pan right');
+
+  const sc = soundscapeMod.createSoundscape({ startMuted: true });
+  sc.setCascadeAcoustics({ intensity: 0.7, icefall: false, pan: -0.65 });
+
+  const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
+  assert.ok(html.includes('cascadePan'));
+  assert.ok(html.includes('hawkDivingFx'));
 });
