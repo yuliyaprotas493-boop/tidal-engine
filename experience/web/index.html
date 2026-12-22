@@ -34,7 +34,7 @@ body.game-mode .visual{position:fixed;inset:0;width:100vw;height:100vh;aspect-ra
 .game-hud-bl{position:absolute;bottom:14px;left:14px;z-index:12;display:flex;gap:6px;align-items:center;pointer-events:auto}
 .hud-pill{border:1px solid rgba(255,255,255,.18);background:rgba(10,18,24,.66);color:#e2f1f8;font-size:12px;padding:6px 12px;border-radius:999px;cursor:pointer;backdrop-filter:blur(8px)}
 .hud-pill:hover{background:rgba(56,189,248,.24)}
-</style></head><body class="game-mode">
+</style></head><body>
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · M1.5</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>BUILD 0.1</span></div></header>
 <main class="wrap"><div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">北卡累利阿 · 草甸</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">芬兰观测点</button><button id="scope" class="mode-btn" disabled aria-pressed="false">望远镜 3×</button><a class="mode-btn" href="../atlas/web/" style="text-decoration:none">区域航览</a><button id="soarMode" class="mode-btn" disabled aria-pressed="false">自由飞翔 (F)</button><button id="cruiseMode" class="mode-btn" disabled aria-pressed="false">自动迁徙巡航</button><button id="ambientAudio" class="mode-btn" aria-pressed="false" title="开启或关闭随高度与纬度联动的自然风声与水声">自然声景</button><button id="flockPhase" class="mode-btn" disabled title="点击切到下一生态阶段">雁群：巡航结队</button><button id="flockDisturb" class="mode-btn" disabled title="触发群体警戒与集体起飞">惊扰起飞</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">伴飞 3104</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
 <div class="workspace"><section class="visual"><canvas id="scene" aria-label="实时 WebGPU 芬兰环境场景"></canvas><canvas id="weatherFx" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6"></canvas>
@@ -484,7 +484,7 @@ if(box.children[0])box.children[0].click();
 })();
 </script>
 <script>
-// V24: Lightweight procedural Web Audio natural soundscape (wind + altitude air + shore wash, zero external files)
+// V25: Lightweight procedural Web Audio natural soundscape (wind + altitude air + shore wash, zero external files)
 (() => {
   const btn = document.getElementById('ambientAudio');
   if (!btn) return;
