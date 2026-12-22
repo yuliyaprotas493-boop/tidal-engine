@@ -1,3 +1,4 @@
+import {cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
@@ -972,7 +973,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
    imprint(lots.array,houses.instanceCount,4)
    contact.needsUpdate=true
   }else un.lowPass.value=0
-  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range})
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
