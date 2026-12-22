@@ -677,8 +677,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     let rain_puddle = rain_w * smoothstep(0.36, 0.72, fbm3_aa(uv_org, 0.22, fp)) * 0.78;
-    let wet_surface = clamp(bog_pool_mask * 1.15 + bog_mud_collar * 0.55 + rivulet * 0.85 + rain_puddle + v47_trough_wet * 0.95, 0.0, 1.25) * (1.0 - snow_w * 0.85);
-    albedo *= (1.0 - wet_surface * 0.22);
+    // V50: Continuous capillary wet-shoreline fringe (79.30..80.85 m) with organic wave-reach modulation
+    let shore_reach = 0.45 * macro_b + 0.35 * mid_clump;
+    let shore_wet = (1.0 - smoothstep(79.28, 80.52 + shore_reach * 0.48, height))
+        * smoothstep(78.80, 79.26, height)
+        * smoothstep(0.55, 0.88, normal.y)
+        * (1.0 - snow_w * 0.85) * (1.0 - arid_strength * 0.72);
+    let wet_surface = clamp(bog_pool_mask * 1.15 + bog_mud_collar * 0.55 + rivulet * 0.85 + rain_puddle + v47_trough_wet * 0.95 + shore_wet * 1.18, 0.0, 1.32) * (1.0 - snow_w * 0.85);
+    // Physical porous darkening + richer wet saturation right along swash fringe & fen puddles
+    albedo *= (1.0 - wet_surface * 0.24 - shore_wet * 0.16);
 
     // V39: Physically sun-projected shadow locked 1:1 to V38 3D volumetric cumulus islands (y = 640 m)
     let sun_proj = sun_dir.xz / max(sun_dir.y, 0.22);
@@ -709,11 +716,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     let ndotv = max(dot(normal, to_cam_dir), 0.0);
     let fresnel_schlick = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
-    let sky_refl_col = mix(biome.sky_zenith.rgb, biome.sky_horizon.rgb, pow(1.0 - ndotv, 1.8));
+    // V50: Rich mirror puddle & wet-shore sky reflection (live sunlit cumulus glow + nocturnal aurora emerald shimmer)
+    var sky_refl_col = mix(biome.sky_zenith.rgb, biome.sky_horizon.rgb, pow(1.0 - ndotv, 1.8));
+    let night_p = 1.0 - smoothstep(-0.04, 0.12, sun_dir.y);
+    if (wet_surface > 0.18) {
+        let puddle_cloud = smoothstep(c_th, c_th + 0.18, c_cov) * max(sun_dir.y, 0.0);
+        sky_refl_col = mix(sky_refl_col, srgb_to_linear(vec3<f32>(0.90, 0.92, 0.96)), puddle_cloud * 0.34);
+        if (night_p > 0.01) {
+            let aur_p = smoothstep(0.06, 0.42, max(biome.biome_fx.y, biome.biome_fx.z * 0.65)) * (1.0 - biome.biome_fx.x * 0.92);
+            let aur_wave = 0.5 + 0.5 * sin(uv.x * 0.08 + uv.y * 0.05 + scene.time_params.x * 0.25);
+            sky_refl_col += srgb_to_linear(vec3<f32>(0.08, 0.54, 0.36)) * aur_p * aur_wave * night_p * 0.42;
+        }
+    }
     let half_t = normalize(sun_dir + to_cam_dir);
     let ndoth = max(dot(normal, half_t), 0.0);
-    let spec_exp = mix(42.0, 160.0, clamp(bog_pool_mask + rain_w * 0.5, 0.0, 1.0));
-    let wet_spec = pow(ndoth, spec_exp) * wet_surface * (0.30 + bog_pool_mask * 0.55 + rain_w * 0.35) * shad;
+    let spec_exp = mix(42.0, 185.0, clamp(bog_pool_mask + shore_wet * 0.85 + rain_w * 0.5, 0.0, 1.0));
+    let wet_spec = pow(ndoth, spec_exp) * wet_surface * (0.30 + bog_pool_mask * 0.55 + shore_wet * 0.65 + rain_w * 0.35) * shad;
 
     let glint_aa = nyq(10.0, fp);
     let glint_cell = gnoise(uv * 10.5 + vec2<f32>(camera.camera_position.x * 0.04, camera.camera_position.z * 0.04));
@@ -721,27 +739,34 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sand_sparkle = sparkle * biome.biome_fx.x * 0.42;
     let snow_sparkle = sparkle * (snow_mask + biome.biome_fx.y * 0.35) * 0.60;
 
-    // V42: Tactile wet river-pebble & shoreline cobble micro-relief when skimming low along lake shore
+    // V42+V50: Tactile Voronoi rounded river-cobbles, wet interstitial sand & glossy swash film along shoreline
     var shore_glint = 0.0;
-    if (dist_cam < 115.0 && height > 79.15 && height < 82.2) {
-        let sh_env = (1.0 - smoothstep(79.6, 82.0, height)) * (1.0 - smoothstep(45.0, 115.0, dist_cam)) * smoothstep(0.65, 0.92, normal.y);
+    var cob_ao = 1.0;
+    if (dist_cam < 135.0 && height > 79.10 && height < 82.4) {
+        let sh_env = (1.0 - smoothstep(79.65, 82.2, height)) * (1.0 - smoothstep(48.0, 135.0, dist_cam)) * smoothstep(0.62, 0.90, normal.y);
         if (sh_env > 0.01) {
-            let peb1 = gnoise(uv * 5.8 + vec2<f32>(2.4, -6.1));
-            let peb2 = gnoise(uv * 11.4 + vec2<f32>(-8.3, 4.7));
-            let peb_mix = peb1 * 0.58 + peb2 * 0.42;
-            let cob_dark = srgb_to_linear(vec3<f32>(0.18, 0.17, 0.15));
-            let cob_lit  = srgb_to_linear(vec3<f32>(0.42, 0.39, 0.34));
-            let wet_zone = 1.0 - smoothstep(79.35, 80.55, height);
-            let cob_alb = mix(cob_dark, cob_lit, smoothstep(0.28, 0.78, peb_mix)) * mix(1.0, 0.62, wet_zone);
-            albedo = mix(albedo, cob_alb, sh_env * 0.72);
-            shore_glint = pow(ndoth, 96.0) * smoothstep(0.42, 0.82, peb_mix) * wet_zone * sh_env * 0.48 * shad;
+            let peb_aa = nyq(3.8, fp);
+            let pv = voronoi_edge(uv * 3.8 + vec2<f32>(1.7, -4.2));
+            let pv_sm = voronoi_edge(uv * 8.6 + vec2<f32>(-6.3, 2.9));
+            let cob_dome = smoothstep(0.02, 0.24, pv.x) * (0.72 + 0.28 * smoothstep(0.02, 0.20, pv_sm.x));
+            let mineral = pv.y;
+            let cob_granite = srgb_to_linear(vec3<f32>(0.36, 0.35, 0.33));
+            let cob_ochre   = srgb_to_linear(vec3<f32>(0.44, 0.36, 0.26));
+            let cob_basalt  = srgb_to_linear(vec3<f32>(0.16, 0.17, 0.18));
+            let stone_col = mix(mix(cob_basalt, cob_granite, smoothstep(0.15, 0.62, mineral)), cob_ochre, smoothstep(0.66, 0.92, mineral));
+            let wet_sand  = srgb_to_linear(vec3<f32>(0.15, 0.135, 0.11));
+            let wet_zone = 1.0 - smoothstep(79.32, 80.72, height);
+            let cob_alb = mix(wet_sand, stone_col, cob_dome * peb_aa + 0.45 * (1.0 - peb_aa)) * mix(1.0, 0.58, wet_zone);
+            albedo = mix(albedo, cob_alb, sh_env * 0.78);
+            cob_ao = mix(1.0, mix(0.68, 1.06, cob_dome), sh_env * peb_aa * 0.75);
+            shore_glint = pow(ndoth, 118.0) * smoothstep(0.35, 0.85, cob_dome) * wet_zone * sh_env * 0.62 * shad;
         }
     }
-    let turf_ao = mix(0.72, 1.07, smoothstep(0.16, 0.84, mid_clump * 0.55 + turf_tuft * 0.45)) * v47_ao;
+    let turf_ao = mix(0.72, 1.07, smoothstep(0.16, 0.84, mid_clump * 0.55 + turf_tuft * 0.45)) * v47_ao * cob_ao;
     let cool_hemi = mix(hemi, hemi * vec3<f32>(0.82, 0.92, 1.14), clamp(snow_mask * 0.65 + cloud_cover * 0.42, 0.0, 0.75));
 
     var base = albedo * turf_ao * (cool_hemi + sun_direct(ndotl) * shad)
-        + sky_refl_col * fresnel_schlick * clamp(bog_pool_mask * 0.95 + wet_surface * 0.42, 0.0, 1.0)
+        + sky_refl_col * fresnel_schlick * clamp(bog_pool_mask * 0.95 + shore_wet * 0.76 + wet_surface * 0.44, 0.0, 1.0)
         + scene.sun_color_intensity.rgb * (rim + (wet_spec + sand_sparkle + snow_sparkle + shore_glint) * scene.sun_color_intensity.w);
 
     let is_finland = step(0.85, biome.ground_high.w);

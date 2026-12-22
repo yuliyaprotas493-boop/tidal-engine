@@ -303,19 +303,41 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     let n = normalize(n_raw);
 
-    // 1. V18: Multi-biome Beer-Lambert water body optics
+    // 1. V18+V50: Multi-biome Beer-Lambert water optics + Snell-refracted submerged pebble/sand bed in littoral shelf
     let shallow_lin = biome.water_shallow.rgb;
     let deep_lin    = biome.water_deep.rgb;
     let mid_lin     = mix(shallow_lin, deep_lin, 0.48);
     var body_col = mix(shallow_lin, mid_lin, smoothstep(0.0, 0.35, depth));
     body_col = mix(body_col, deep_lin, smoothstep(0.28, 1.0, depth));
+    let clarity_pos_pre = max(biome.biome_fx.w, 0.0);
+    let shallow_vis = (1.0 - smoothstep(0.01, 0.30, depth)) * (1.0 - biome.biome_fx.x * 0.82) * (1.0 - max(-biome.biome_fx.w, 0.0) * 0.55);
+    var v50_caustic_web = 0.0;
+    if (shallow_vis > 0.01 && aa > 0.05) {
+        // Snell-refracted bed coordinates bent by capillary wave normal
+        let bed_uv = wp.xz + n.xz * (0.16 + depth * 1.15);
+        let bed_v = voronoi_cell(bed_uv * 3.4 + vec2<f32>(1.7, -4.2));
+        let bed_peb = smoothstep(0.03, 0.22, bed_v.y);
+        let bed_sand = mix(biome.ground_low.rgb * 0.62, biome.ground_main.rgb * 0.68, noise2(bed_uv * 1.4));
+        let bed_stone = mix(srgb_to_linear(vec3<f32>(0.16, 0.15, 0.13)), srgb_to_linear(vec3<f32>(0.36, 0.32, 0.25)), bed_v.z);
+        let bed_alb = mix(bed_sand, bed_stone, bed_peb * 0.68);
+        // Physical Beer-Lambert exponential absorption (red attenuates fastest -> turquoise/amber littoral transition)
+        let beer_trans = exp(-depth * vec3<f32>(6.8, 3.4, 2.5));
+        let bed_seen = bed_alb * beer_trans;
+        body_col = mix(body_col, bed_seen, shallow_vis * aa * mix(0.55, 0.84, clarity_pos_pre));
+        // V50: Crisp dual-layer Voronoi optical caustic lattice across ALL clear/boreal shallow shelves
+        let vc_a = voronoi_cell(bed_uv * 0.78 + vec2<f32>(t * 0.16, -t * 0.11));
+        let vc_b = voronoi_cell(bed_uv * 1.08 + vec2<f32>(-t * 0.14, t * 0.18));
+        let net_a = 1.0 - smoothstep(0.0, 0.17, vc_a.y);
+        let net_b = 1.0 - smoothstep(0.0, 0.19, vc_b.y);
+        v50_caustic_web = clamp(net_a * net_b * 1.65 + (net_a + net_b) * 0.18, 0.0, 1.2) * shallow_vis * aa * mix(0.45, 1.05, clarity_pos_pre);
+    }
 
-    // V21: Animated shallow-water caustic shimmer (brightest in clear shallow coastal/oasis shelves)
+    // V21+V50: Animated shallow-water caustic shimmer fused with Voronoi optical web
     let c_uv1 = wp.xz * 0.85 + vec2<f32>(t * 0.18, -t * 0.13);
     let c_uv2 = wp.xz * 1.12 + vec2<f32>(-t * 0.15, t * 0.21);
     let caustic_raw = 1.0 - abs(noise2(c_uv1) * 2.0 - 1.0);
     let caustic_raw2 = 1.0 - abs(noise2(c_uv2) * 2.0 - 1.0);
-    let caustic = pow(clamp(caustic_raw * caustic_raw2, 0.0, 1.0), 2.4) * (1.0 - smoothstep(0.02, 0.36, depth)) * aa;
+    let caustic = pow(clamp(caustic_raw * caustic_raw2, 0.0, 1.0), 2.4) * (1.0 - smoothstep(0.02, 0.36, depth)) * aa + v50_caustic_web * 0.85;
 
     let hemi = hemisphere_ambient(n);
     let ndotl = max(dot(n, sun_dir), 0.0);
@@ -490,13 +512,23 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    // 8. V33: Rhythmic shoreline wave-lap contour foam + near-shore micro-foam (suppressed on dry salt-pans)
-    let foam_n = noise2(wp.xz * 3.8 + vec2<f32>(t * 0.35, -t * 0.22));
-    let lap_wave = sin(depth * 52.0 - t * 2.4 + foam_n * 3.6);
-    let lap_band = smoothstep(0.68, 0.96, lap_wave) * (1.0 - smoothstep(0.015, 0.13, depth)) * smoothstep(0.004, 0.02, depth);
-    let edge_foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.56, 0.84, foam_n);
-    let foam = clamp(edge_foam * 0.32 + lap_band * 0.26 * wind, 0.0, 0.55) * aa * (1.0 - arid_w * 0.82);
-    water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.84, 0.88, 0.88)) * (hemi + sun_direct(ndotl) * shad), foam);
+    // 8. V33+V50: Organic lacy Voronoi swash foam, receding backwash filigree & waterline meniscus bubbles
+    let foam_n = fbm3(wp.xz * 2.6 + flow * (-t * 0.28));
+    let swash_phase = depth * 48.0 - t * 2.25 + foam_n * 4.4;
+    let lap_wave = sin(swash_phase);
+    let backwash = sin(swash_phase * 0.5 + 1.4);
+    var lacy_cell = 0.65;
+    if (depth < 0.16 && aa > 0.06) {
+        let fv = voronoi_cell(wp.xz * 4.8 + flow * (-t * 0.22) + vec2<f32>(foam_n * 1.4, -foam_n * 1.1));
+        lacy_cell = 1.0 - smoothstep(0.02, 0.24, fv.y);
+    }
+    let lap_band = smoothstep(0.64, 0.95, lap_wave) * (1.0 - smoothstep(0.014, 0.145, depth)) * smoothstep(0.003, 0.018, depth) * (0.42 + 0.58 * lacy_cell);
+    let receding_lace = smoothstep(0.52, 0.92, backwash) * (1.0 - smoothstep(0.018, 0.11, depth)) * lacy_cell * 0.30;
+    let edge_foam = (1.0 - smoothstep(0.0, 0.036, depth)) * smoothstep(0.42, 0.78, foam_n + lacy_cell * 0.28);
+    let foam = clamp(edge_foam * 0.42 + (lap_band * 0.34 + receding_lace) * wind, 0.0, 0.68) * aa * (1.0 - arid_w * 0.82);
+    let foam_night = srgb_to_linear(vec3<f32>(0.42, 0.56, 0.74)) * night_w * 0.30;
+    let foam_lit = srgb_to_linear(vec3<f32>(0.88, 0.91, 0.92)) * (hemi + sun_direct(ndotl) * shad + foam_night);
+    water_color = mix(water_color, foam_lit, foam);
 
     water_color = apply_fog(water_color, wp);
 
