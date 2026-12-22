@@ -351,55 +351,70 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    // 4. V25: Multi-layer distant horizon mountain / mesa / ridge silhouettes (eliminates empty edge beyond 9.13 km tile)
+    // 4. V37: True 3D perspective-projected 3-ring continental mountain ranges (12 km / 26 km / 52 km)
+    // Naturally dips below eye level as cam_pos.y climbs from 90 m -> 2,600 m ("山外有山" unbounded horizon)
     let fog_haze_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
     let dust_warm = mix(fog_haze_col, fog_haze_col * vec3<f32>(1.14, 1.02, 0.86), clamp((biome.sky_horizon.r - biome.sky_horizon.b) * 2.2, 0.0, 1.0));
-    let ridge_scale = biome.biome_fx.z;
-    if (ridge_scale > 0.05 && view_dir.y > -0.02 && view_dir.y < 0.24) {
+    if (view_dir.y < 0.0) {
+        col = dust_warm;
+    }
+
+    let ridge_scale = max(biome.biome_fx.z, 0.16);
+    if (view_dir.y > -0.28 && view_dir.y < 0.26) {
         let az_h = atan2(view_dir.x, -view_dir.z);
         let mesa_w = biome.biome_fx.x;
-        let bio_snow = biome.biome_fx.y;
-        let sun_side = 0.45 + 0.55 * sun_cos;
-        let alpenglow = vec3<f32>(1.05, 0.54, 0.36) * (1.0 - smoothstep(0.02, 0.35, sun_dir.y)) * smoothstep(-0.08, 0.05, sun_dir.y);
+        let bio_snow = max(biome.biome_fx.y, 0.20 * (1.0 - mesa_w));
+        let sun_side = 0.42 + 0.58 * sun_cos;
+        let alpenglow = vec3<f32>(1.08, 0.52, 0.34) * (1.0 - smoothstep(0.02, 0.36, sun_dir.y)) * smoothstep(-0.08, 0.05, sun_dir.y);
+        let cam_h = cam_pos.y;
 
-        // Far range (~65 km): tallest silhouettes, heavy aerial perspective
-        let f_raw = fbm5(vec2<f32>(az_h * 2.6 + 1.7, 0.42));
-        let f_sharp = mix(pow(f_raw, 1.35), clamp(floor(f_raw * 4.5) / 4.5 + 0.14, 0.0, 1.0), mesa_w * 0.65);
-        let h_far = (0.018 + 0.105 * ridge_scale) * f_sharp;
-        if (view_dir.y < h_far) {
-            let snow_line = smoothstep(max(h_far,0.001) * 0.62, max(h_far,0.001) * 0.92, view_dir.y) * bio_snow;
-            var far_col = mix(dust_warm * 0.72, srgb_to_linear(biome.ground_slope.rgb) * 0.55 + dust_warm * 0.55, 0.45);
-            far_col = mix(far_col, srgb_to_linear(vec3<f32>(0.90, 0.93, 0.97)) * (0.45 + 0.55 * sun_side) + alpenglow * 0.35, snow_line * 0.72);
-            col = mix(far_col, dust_warm, 0.62);
+        // Ring 3 (~52 km): Ultra-far continental spine (up to ~3,400 m Alpine / ~2,050 m Finland)
+        let f_raw = 1.0 - abs(fbm5(vec2<f32>(az_h * 2.8 + 1.7, 0.42)) * 2.0 - 1.0);
+        let f_sharp = mix(pow(f_raw, 1.45), clamp(floor(f_raw * 4.5) / 4.5 + 0.14, 0.0, 1.0), mesa_w * 0.65);
+        let peak_y_far = 160.0 + (1150.0 + 1450.0 * ridge_scale + 950.0 * ridge_scale * bio_snow) * f_sharp;
+        let ang_far = (peak_y_far - cam_h) / 52000.0;
+        let base_far = (90.0 - cam_h) / 52000.0;
+        if (view_dir.y < ang_far && view_dir.y > base_far - 0.12) {
+            let rel_h = clamp((view_dir.y - base_far) / max(ang_far - base_far, 0.004), 0.0, 1.0);
+            let snow_line = smoothstep(0.56, 0.88, rel_h) * bio_snow;
+            var far_col = mix(dust_warm * 0.68, srgb_to_linear(biome.ground_slope.rgb) * 0.48 + dust_warm * 0.52, 0.48);
+            far_col = mix(far_col, srgb_to_linear(vec3<f32>(0.92, 0.94, 0.98)) * (0.48 + 0.52 * sun_side) + alpenglow * 0.42, snow_line * 0.78);
+            col = mix(far_col, dust_warm, 0.56);
         }
 
-        // Mid range (~32 km): richer geological contrast & sunlit rim
-        let m_raw = fbm5(vec2<f32>(az_h * 4.4 - 3.1, 1.85));
-        let m_sharp = mix(m_raw, smoothstep(0.28, 0.62, m_raw) * 0.85, mesa_w * 0.60);
-        let h_mid = (0.010 + 0.068 * ridge_scale) * m_sharp;
-        if (view_dir.y < h_mid) {
-            let ridge_rim = smoothstep(h_mid - 0.010, h_mid, view_dir.y);
-            var mid_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.42, srgb_to_linear(biome.ground_main.rgb) * 0.34, 1.0 - ridge_scale * 0.6);
-            mid_col = mid_col * (0.65 + 0.55 * sun_side) + alpenglow * ridge_rim * 0.28;
-            col = mix(mid_col, dust_warm, 0.44);
+        // Ring 2 (~26 km): Mid continental mountain chain (up to ~2,450 m Alpine / ~1,480 m Finland)
+        let m_raw = 1.0 - abs(fbm5(vec2<f32>(az_h * 4.6 - 3.1, 1.85)) * 2.0 - 1.0);
+        let m_sharp = mix(pow(m_raw, 1.35), smoothstep(0.28, 0.62, m_raw) * 0.85, mesa_w * 0.60);
+        let peak_y_mid = 130.0 + (820.0 + 1080.0 * ridge_scale + 680.0 * ridge_scale * bio_snow) * m_sharp;
+        let ang_mid = (peak_y_mid - cam_h) / 26000.0;
+        let base_mid = (90.0 - cam_h) / 26000.0;
+        if (view_dir.y < ang_mid && view_dir.y > base_mid - 0.14) {
+            let rel_m = clamp((view_dir.y - base_mid) / max(ang_mid - base_mid, 0.004), 0.0, 1.0);
+            let snow_m = smoothstep(0.60, 0.90, rel_m) * bio_snow;
+            let ridge_rim = smoothstep(ang_mid - 0.008, ang_mid, view_dir.y);
+            var mid_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.36, srgb_to_linear(biome.ground_main.rgb) * 0.28, 1.0 - ridge_scale * 0.6);
+            mid_col = mid_col * (0.60 + 0.58 * sun_side);
+            mid_col = mix(mid_col, srgb_to_linear(vec3<f32>(0.92, 0.95, 0.98)) * (0.50 + 0.50 * sun_side), snow_m * 0.72) + alpenglow * ridge_rim * 0.34;
+            col = mix(mid_col, dust_warm, 0.38);
         }
 
-        // Near foothill / forest-belt silhouette (~14 km)
-        let n_raw = fbm5(vec2<f32>(az_h * 8.2 + 5.4, 3.20));
-        let h_near = (0.005 + 0.032 * ridge_scale) * n_raw;
-        if (view_dir.y < h_near) {
-            let near_col = srgb_to_linear(biome.ground_main.rgb) * (0.28 + 0.24 * sun_side);
+        // Ring 1 (~12 km): Near outer foothill & forest-ridge chain bridging directly to our 9.1 km 3D tile
+        let n_raw = 1.0 - abs(fbm5(vec2<f32>(az_h * 7.8 + 5.4, 3.20)) * 2.0 - 1.0);
+        let peak_y_near = 110.0 + (460.0 + 640.0 * ridge_scale) * pow(n_raw, 1.25);
+        let ang_near = (peak_y_near - cam_h) / 12000.0;
+        let base_near = (85.0 - cam_h) / 12000.0;
+        if (view_dir.y < ang_near && view_dir.y > base_near - 0.18) {
+            let near_col = srgb_to_linear(biome.ground_main.rgb) * (0.26 + 0.28 * sun_side);
             col = mix(near_col, dust_warm, 0.26);
         }
     }
 
     // 5. Biome-reactive horizon aerial perspective + low-altitude Harmattan dust / coastal sea-mist bands
-    let haze = pow(1.0 - elev, 4.2);
+    let haze = pow(1.0 - elev, 4.6) * (1.0 - smoothstep(450.0, 2200.0, cam_pos.y) * 0.45);
     let mist_uv = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 1.8 + scene.time_params.x * 0.0025, elev * 14.0);
-    let mist_band = smoothstep(0.32, 0.78, fbm5(mist_uv)) * pow(1.0 - elev, 5.5) * 0.24;
-    col = mix(col, dust_warm, clamp(haze * clamp(0.62 * biome.sky_zenith.w, 0.30, 0.88) + mist_band, 0.0, 0.92));
-    if (view_dir.y < 0.0) {
-        col = dust_warm;
+    let mist_band = smoothstep(0.32, 0.78, fbm5(mist_uv)) * pow(1.0 - elev, 5.5) * 0.20;
+    if (view_dir.y >= 0.0) {
+        col = mix(col, dust_warm, clamp(haze * clamp(0.56 * biome.sky_zenith.w, 0.25, 0.80) + mist_band, 0.0, 0.86));
     }
 
     // 6. Weather: slanting rain shafts / drifting snow veils at all altitudes
@@ -422,7 +437,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // V30: Sunlit sea of clouds when flying above y = 560 m & looking below the horizon!
     if (view_dir.y < 0.0) {
-        col = dust_warm;
         if (cam_pos.y > 540.0) {
             let sea_y = clamp(cam_pos.y - 45.0, 500.0, 620.0);
             let t_sea = min((sea_y - cam_pos.y) / min(view_dir.y, -0.025), 9000.0);
