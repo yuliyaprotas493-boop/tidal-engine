@@ -1,6 +1,8 @@
+import {sight,pilotStep} from './pilot-input.mjs'
+import {createWildFlock} from './wild-flock.mjs'
 import {flockGame} from './formation.mjs'
 import {makeInset,voyageLog,mapView,fieldAlbum} from './passage-log.js'
-import {solar,steerFlight,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
+import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  const game=flockGame(box),credits=$('passageCredits').textContent
@@ -12,27 +14,31 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
  const manual=$('manualFlight'),readout=$('manualStats'),held=new Set()
- let pilot=null,mapCenter=null
+ let pilot=null,mapCenter=null,wild=null,flockView=null,lastBearing=0,lastPointer=null
+ const look=sight(),reticle=$('flightReticle')
  for(const key of $('manualPad').querySelectorAll('button')){
   key.onpointerdown=e=>{
    e.preventDefault()
    key.setPointerCapture(e.pointerId)
-   held.add(key.dataset.steer)
+   look.release();held.add(key.dataset.steer)
   }
   key.onpointerup=key.onpointercancel=key.onlostpointercapture=()=>held.delete(key.dataset.steer)
  }
  function takeControl(on){
   held.clear()
   if(on){
+   if(pilot)return
    const p=route.at(ms)
    if(!p||ms===end||view!==screen||!demo)return
-   pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:alpine?140:65,altitude:Number(screen.dataset.eye)||1000}
+   pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:20,altitude:Number(screen.dataset.eye)||flightProfile(points,ms)||1000}
+   wild=createWildFlock(pilot);flockView=null;look.clear()
    touring=false
    scaleMap(true)
-  }else pilot=null
+  }else{pilot=wild=flockView=null;look.clear();lastPointer=null}
+  reticle.hidden=!pilot;box.classList.toggle('wild-flight',!!pilot)
   paintMap=mapCenter=null
   box.classList.toggle('manual',!!pilot)
-  manual.textContent=pilot?'归航 G':'自由飞 G'
+  manual.textContent=pilot?'返回教学回放 G':'自由飞 G'
   manual.setAttribute('aria-pressed',String(!!pilot))
   readout.hidden=!pilot
   lowKey.hidden=!!pilot||!demo||alpine||view!==screen
@@ -87,7 +93,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   scaleMap(!zoom);updateMap(pilot||route.at(ms),ms,Infinity);view.focus()
  }
  function setMap(on){
-  map.hidden=!on
+  if(on)unlock();map.hidden=!on
   $('mapKey').setAttribute('aria-expanded',String(on))
   if(on){
 
@@ -107,7 +113,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  }
  function setHelp(on){
   if(on===!help.hidden)return
-  help.hidden=!on
+  if(on)unlock();help.hidden=!on
   $('helpKey').setAttribute('aria-expanded',String(on))
   if(on){
    setMap(false)
@@ -151,7 +157,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    play(wasRunning&&ms<end);view.focus();redraw()
    return
   }
-  wasRunning=running||resume
+  unlock();wasRunning=running||resume
   dismissTools();cancelAnimationFrame(frame);play(false)
   intro.hidden=false;box.classList.add('menu-open')
   $('continueFlight').hidden=false;$('continueFlight').focus()
@@ -160,18 +166,24 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  $('passageExit').onclick=leave
  box.oncancel=e=>{
   e.preventDefault()
+  if(document.pointerLockElement===screen||performance.now()-releasedAt<180){unlock();return}
   if(!help.hidden)setHelp(false)
   else if(!map.hidden)setMap(false)
   else leave()
  }
- function play(on){held.clear();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){if(!on)unlock();held.clear();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   if(!intro.hidden)return
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
+  const simDt=pilot?Math.min(.25,step.seconds):step.seconds
   descent+=((low?1:0)-descent)*(1-Math.exp(-step.seconds*1.5))
   if(pilot){
-   pilot.elapsed+=step.seconds*1000
-   steerFlight(pilot,held,step.seconds,alpine)
+   pilot.elapsed+=simDt*1000
+   const focus=flockView?.slots.find(o=>o.id===look.target)
+   pilotStep(pilot,held,simDt,alpine,flockView?.role==='leader'?null:focus)
+   flockView=wild.step(pilot,simDt,look.target)
+   // Challenge time has its own simulated itinerary; free flight never edits the research/teaching clock.
+   if(playingGame)ms=Math.min(end,ms+step.travel)
   }
   else ms=Math.min(end,ms+step.travel)
   if(touring&&!steady.matches){
@@ -179,6 +191,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    if(alpine){camera[0]*=.35;camera[1]=Math.max(-.19,camera[1]-.048)}
    rig.aim(...camera)
   }
+  lastBearing=pilot?.yaw??route.at(ms)?.yaw??lastBearing
+  look.step(lastBearing,rig)
   const moving=rig.step(cameraTime?Math.max(0,(now-cameraTime)/1000):0,steady.matches||!!drag||touring)
   cameraTime=now
   if(ms===end){play(false);lowFlight(false);scenery(false)}
@@ -186,7 +200,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   tools.hidden=ms===end
   if(ms===end)dismissTools()
   const stamp=Math.round(ms),p=route.at(stamp)
-  if(pilot&&p)Object.assign(p,pilot,{manual:true,sun:solar(stamp+pilot.elapsed,pilot.lat,pilot.lon)})
+  if(pilot&&p)Object.assign(p,pilot,{manual:true,sun:solar(playingGame?stamp:stamp+pilot.elapsed,pilot.lat,pilot.lon)})
   updateMap(p,stamp,now)
   // 全屏观景不重绘隐藏的高程图，恢复仪表或抵达终点时立即同步。
   const panel=!pilot&&!playingGame&&!box.classList.contains('view-only')
@@ -194,21 +208,31 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
   if(p){
-   if(pilot){p.ms+=pilot.elapsed;p.effort=pilot.effort}
-   else if(playingGame)game.paint(p,step.seconds,(ms-start)/(end-start),running)
+   if(pilot){if(!playingGame)p.ms+=pilot.elapsed;p.effort=pilot.effort;p.wildFlock=flockView}
+   if(playingGame)game.paint(p,simDt,(ms-start)/(end-start),running)
    const {pitch,side,range}=rig.camera
-   p.descent=descent;p.escort=companions;p.side=side;p.range=range
+   p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
    const cover=render(p,step.seconds,0,pitch,step.seconds)
+   if(pilot&&flockView){
+    const cw=screen.clientWidth,ch=screen.clientHeight
+    look.see(flockView.slots,step.seconds,cw,ch)
+    const aimed=flockView.slots.find(o=>o.id===look.target)
+    look.follow(aimed,step.seconds);reticle.classList.toggle('tracking',!!aimed)
+    screen.dataset.flockRole=flockView.role
+    screen.dataset.flockTarget=look.target??''
+   }else{delete screen.dataset.flockRole;delete screen.dataset.flockTarget}
    if(album.requested){
     const kind=(pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
     // 只恢复观察模式；游戏进度与体力不可被照片倒带。
     album.record(view,stamp,kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions})
    }
    if(pilot){
-    pilot.altitude=p.altitude
-    readout.textContent=(pilot.edge?'地图边缘 · 请转向':p.avoid?'前方地势升高 · 自动拉升':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(p.speed)+' 米/秒'
-    screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,p.speed,p.clearance].join(',')
+    pilot.altitude=p.altitude;if(p.avoid&&pilot.vz<0)pilot.vz=0
+    if(Number.isFinite(p.terrainSpeed))pilot.speed=Math.min(pilot.speed,p.terrainSpeed)
+    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':look.target!=null?'已瞄准 · 随时转向脱离':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'
+    if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米')
+    screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
    }else delete screen.dataset.flight
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    if(panel){
@@ -248,7 +272,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  helpShot.onclick=()=>{setHelp(false);shot.click()}
  $('resetView').before(helpShot)
  shot.onclick=()=>{
-  touring=false
+  look.clear();lastPointer=null;touring=false
   const active=playingGame||pilot?chaseShots:shots
   preset=(preset+1)%active.length
   rig.aim(...active[preset]);shot.textContent=(active===chaseShots?chaseTitles:titles)[preset]
@@ -260,20 +284,46 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   cameraTime=performance.now()
   if(!running)redraw()
  }
- screen.onpointerdown=e=>{
-  if(!e.isPrimary)return
-  screen.focus()
-  drag={x:e.clientX,y:e.clientY};screen.setPointerCapture(e.pointerId)
+ let clickStart=null,wasDrag=false,wasLocked=false,releasedAt=-Infinity
+ function unlock(){if(document.pointerLockElement===screen)document.exitPointerLock?.()}
+ document.addEventListener('pointerlockchange',()=>{
+  const locked=document.pointerLockElement===screen
+  if(wasLocked&&!locked){releasedAt=performance.now();held.clear()}
+  wasLocked=locked;lastPointer=null;drag=null
+ })
+ screen.addEventListener('click',e=>{
+  if(!pilot||!intro.hidden||!help.hidden||!map.hidden||e.detail!==1||wasDrag||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
+  // Browsers without Pointer Lock still get same-sign mouse drag / hover.
+  try{screen.requestPointerLock?.()?.catch?.(()=>{})}catch{}
+ })
+ function moveSight(dx,dy){
+  if(!dx&&!dy)return
+  look.turn(dx,dy,rig.camera,lastBearing,screen.clientWidth,screen.clientHeight)
+  custom()
  }
- screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{if(e.isPrimary)drag=null}
+ screen.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0||document.pointerLockElement===screen)return
+  screen.focus();drag={x:e.clientX,y:e.clientY};clickStart=drag;wasDrag=false;lastPointer=null
+  screen.setPointerCapture(e.pointerId)
+ }
+ screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{
+  if(e.isPrimary){drag=null;lastPointer=null}
+ }
+ screen.onpointerleave=()=>{lastPointer=null}
  screen.onpointermove=e=>{
-  if(!drag||!e.isPrimary)return
-  rig.drag((e.clientX-drag.x)*5/innerWidth,(e.clientY-drag.y)/innerHeight,true)
-  drag={x:e.clientX,y:e.clientY};custom()
+  if(!e.isPrimary||!intro.hidden||!help.hidden||!map.hidden)return
+  const at={x:e.clientX,y:e.clientY}
+  if(document.pointerLockElement===screen){moveSight(e.movementX,e.movementY);return}
+  if(drag&&clickStart&&Math.hypot(at.x-clickStart.x,at.y-clickStart.y)>4)wasDrag=true
+  if(drag){moveSight(at.x-drag.x,at.y-drag.y);drag=at;return}
+  if(e.pointerType==='mouse'&&pilot&&document.activeElement===screen){
+   if(lastPointer)moveSight(at.x-lastPointer.x,at.y-lastPointer.y)
+   lastPointer=at
+  }
  }
  screen.onwheel=e=>{
-  e.preventDefault()
-  rig.zoom(Math.exp(Math.sign(e.deltaY)*.1));custom()
+  e.preventDefault();const f=Math.exp(Math.sign(e.deltaY)*.1)
+  look.zoom(f);rig.zoom(f);custom()
  }
  box.onkeydown=e=>{
   e.stopPropagation()
@@ -289,12 +339,12 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(ms!==end&&(e.key==='?'||e.code==='Slash')){$('helpKey').click();return}
   if(!help.hidden)return
   if(e.code==='KeyP'&&!tools.hidden){e.preventDefault();album.take.click();return}
-  if(!manual.hidden&&ms!==end){
-   if(e.code==='KeyG'){manual.click();return}
-   if(['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE'].includes(e.code)){
+  if((pilot||!manual.hidden)&&ms!==end){
+   if(e.code==='KeyG'&&!playingGame){manual.click();return}
+   if(['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code)){
     e.preventDefault()
     if(!pilot)takeControl(true)
-    if(pilot)held.add(e.code)
+    if(pilot){look.release();held.add(e.code)}
     return
    }
   }
@@ -313,6 +363,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  }
  function choose(mode,file){
   if(loading)return
+  unlock()
   const nextAlpine=mode==='mountain'
   const nextGame=mode==='game'
   const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
@@ -339,7 +390,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   play(!running);view.focus();redraw()
  }
  $('flockAgain').onclick=()=>{
-  takeControl(false);lowFlight(false);descent=0;game.reset();ms=start;play(true);view.focus();redraw()
+  takeControl(false);lowFlight(false);descent=0;game.reset();ms=start;takeControl(true);play(true);view.focus();redraw()
  }
  const input=$('passageFile')
  input.onchange=()=>{if(input.files[0])choose('track',input.files[0])}
@@ -394,7 +445,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
     game.reset();box.classList.add('piloting')
 
    }
-   manual.hidden=!demo||view!==screen
+   manual.hidden=!demo||view!==screen||playingGame
    lowKey.hidden=!demo||alpine||view!==screen
    air.hidden=false
    escort.hidden=shot.hidden=view!==screen
@@ -411,7 +462,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false;clean.hidden=false
-   screen.hidden=view!==screen;view.hidden=false;play(ms<end);view.focus();redraw()
+   screen.hidden=view!==screen;view.hidden=false;if(playingGame)takeControl(true);play(ms<end);view.focus();redraw()
   }catch(error){
    game.hide();box.classList.remove('piloting');screen.hidden=true
    intro.hidden=false;$('continueFlight').hidden=true
