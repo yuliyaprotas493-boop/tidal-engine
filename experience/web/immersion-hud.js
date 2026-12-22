@@ -823,6 +823,8 @@
       labelZh: '春 · 融雪北归',
       shortZh: '春',
       particleKind: 'pollen',
+      sunPhase: 0.22,
+      mistHint: false,
       rimCss: 'radial-gradient(ellipse at 50% 42%, transparent 54%, rgba(146,214,186,0.16) 100%)',
       filterCss: 'saturate(1.06) brightness(1.02)',
       audioMod: Object.freeze({ windFreqMul: 1.06, airyMul: 1.05, warmthMul: 0.92 }),
@@ -836,6 +838,8 @@
       labelZh: '夏 · 极昼草甸',
       shortZh: '夏',
       particleKind: 'sunmote',
+      sunPhase: 0.50,
+      mistHint: false,
       rimCss: 'radial-gradient(ellipse at 50% 40%, transparent 56%, rgba(238,204,130,0.16) 100%)',
       filterCss: 'saturate(1.08) contrast(1.02)',
       audioMod: Object.freeze({ windFreqMul: 0.96, airyMul: 0.95, warmthMul: 1.12 }),
@@ -849,6 +853,8 @@
       labelZh: '秋 · 寒潮南迁',
       shortZh: '秋',
       particleKind: 'leaf',
+      sunPhase: 0.78,
+      mistHint: false,
       rimCss: 'radial-gradient(ellipse at 50% 46%, transparent 52%, rgba(226,154,84,0.20) 100%)',
       filterCss: 'sepia(0.08) saturate(1.12) contrast(1.03)',
       audioMod: Object.freeze({ windFreqMul: 1.02, airyMul: 1.08, warmthMul: 1.04 }),
@@ -862,6 +868,8 @@
       labelZh: '冬 · 暮色粉雪',
       shortZh: '冬',
       particleKind: 'diamond_dust',
+      sunPhase: 0.89,
+      mistHint: true,
       rimCss: 'radial-gradient(ellipse at 50% 44%, transparent 48%, rgba(168,118,224,0.24) 84%, rgba(114,132,232,0.32) 100%)',
       filterCss: 'saturate(1.10) contrast(1.06) hue-rotate(-6deg)',
       audioMod: Object.freeze({ windFreqMul: 1.18, airyMul: 1.16, warmthMul: 0.78 }),
@@ -891,6 +899,27 @@
     return SEASON_PROFILES[mapped];
   }
 
+
+  // Ordered North -> South Afro-Palearctic flyway stops (matches Track A biome indices 0..7)
+  var FLYWAY_STOPS = Object.freeze([
+    Object.freeze({ idx: 1, slug: 'tundra',   lat: 69.1, shortZh: '北极苔原' }),
+    Object.freeze({ idx: 0, slug: 'finland',  lat: 62.3, shortZh: '芬兰湿地' }),
+    Object.freeze({ idx: 5, slug: 'wadden',   lat: 53.4, shortZh: '瓦登滩涂' }),
+    Object.freeze({ idx: 6, slug: 'alpine',   lat: 46.5, shortZh: '阿尔卑斯' }),
+    Object.freeze({ idx: 2, slug: 'adriatic', lat: 43.0, shortZh: '亚得里亚' }),
+    Object.freeze({ idx: 3, slug: 'levant',   lat: 33.1, shortZh: '黎凡特谷' }),
+    Object.freeze({ idx: 4, slug: 'egypt',    lat: 31.0, shortZh: '埃及绿洲' }),
+    Object.freeze({ idx: 7, slug: 'sahel',    lat: 15.2, shortZh: '萨赫勒' })
+  ]);
+
+  var TIME_OF_DAY_PRESETS = Object.freeze([
+    Object.freeze({ id: 'dawn',     labelZh: '晨曦 · 06:00', phase: 0.14, night: false }),
+    Object.freeze({ id: 'noon',     labelZh: '晴昼 · 12:00', phase: 0.50, night: false }),
+    Object.freeze({ id: 'golden',   labelZh: '黄金 · 16:00', phase: 0.76, night: false }),
+    Object.freeze({ id: 'alpenglow',labelZh: '暮光 · 18:15', phase: 0.89, night: false }),
+    Object.freeze({ id: 'starlight',labelZh: '星夜 · 暗夜',  phase: 1.00, night: true  })
+  ]);
+
   var api = {
     MINIMAP_RECT: MINIMAP_RECT,
     BIOME_WHISPERS: BIOME_WHISPERS,
@@ -904,6 +933,8 @@
     computeCompassLandmarks: computeCompassLandmarks,
     formatTelemetryStamp: formatTelemetryStamp,
     createWhisperDirector: createWhisperDirector,
+    FLYWAY_STOPS: FLYWAY_STOPS,
+    TIME_OF_DAY_PRESETS: TIME_OF_DAY_PRESETS,
     SEASON_PROFILES: SEASON_PROFILES,
     resolveSeasonProfile: resolveSeasonProfile,
     computeFlightKinematics: computeFlightKinematics,

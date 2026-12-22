@@ -263,6 +263,25 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
   background:rgba(226,182,122,.2);border:1px solid rgba(226,182,122,.42);color:#f5d5a3;
 }
 
+
+.imm-stamp{cursor:pointer;pointer-events:auto}
+.imm-flyway-strip{
+  position:absolute;left:50%;bottom:74px;transform:translateX(-50%) translateY(8px);z-index:15;
+  display:none;align-items:center;gap:4px;padding:6px 10px;border-radius:99px;
+  background:rgba(7,17,16,.84);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  border:1px solid rgba(226,182,122,.32);box-shadow:0 12px 34px rgba(0,0,0,.52);
+  max-width:94vw;overflow-x:auto;scrollbar-width:none;
+}
+.imm-flyway-strip.open{display:flex;transform:translateX(-50%) translateY(0)}
+.imm-flyway-stop{
+  border:1px solid transparent;background:transparent;color:rgba(222,232,226,.78);
+  font:500 10.5px/1.2 Inter,"PingFang SC",ui-monospace,sans-serif;padding:4px 8px;border-radius:99px;
+  cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s;
+}
+.imm-flyway-stop:hover{color:#f7ddb0;background:rgba(226,182,122,.12)}
+.imm-flyway-stop.active{color:#fae0b6;background:rgba(226,182,122,.22);border-color:rgba(226,182,122,.48);font-weight:600}
+.imm-flyway-stop small{opacity:.65;margin-right:3px;font-family:ui-monospace,monospace}
+
 /* 4. Bottom-Right Restrained Hover-Reveal Documentary Dock */
 .imm-dock{
   position:absolute;right:18px;bottom:16px;z-index:13;
@@ -471,6 +490,10 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
     </div>
   </div>
 
+  
+  <!-- Toggleable North-to-South Afro-Palearctic Flyway Quick-Jump Strip (M key or click location stamp) -->
+  <div class="imm-flyway-strip" id="immFlywayStrip" role="region" aria-label="欧非迁徙带 8 大生态区快捷跳转"></div>
+
   <!-- Bottom-Right Restrained Documentary Utility Dock -->
   <div class="imm-dock" id="immDock">
     <div class="imm-dock-row">
@@ -490,6 +513,8 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
     </div>
     <div class="imm-dock-row" id="immDockSecondary" style="opacity:.82">
       <button id="hudPointerLock" class="hud-pill" title="快捷键 L 锁定鼠标自由视角 (Esc 退出)">自由视角 (L)</button>
+      <button id="hudFlywayMap" class="hud-pill" title="快捷键 M 展开 69°N→15°N 迁徙廊道快跳">迁徙廊道 (M)</button>
+      <button id="hudTimeOfDay" class="hud-pill" title="快捷键 T 切换日光时段（晨曦/晴昼/黄金/暮光/星夜）">黄金 · 16:00</button>
       <button id="hudSeason" class="hud-pill" title="快捷键 K 切换四季表现力（自动/冬粉雪/秋南迁/春北归/夏极昼）">季节：自动</button>
       <button id="hudWeather" class="hud-pill" title="切换微气候天气">晴空微风</button>
       <button id="hudNextPhase" class="hud-pill" title="切换雁群生态行为阶段">下一生态阶段</button>
@@ -609,7 +634,9 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
       <kbd>1 – 8</kbd><span>瞬切欧非迁徙带 8 大生态区</span>
       <kbd>点击小地图</kbd><span>在 50 m 局部雷达与 2 km 流域全景间切换</span>
       <kbd>Tab</kbd><span>展开 / 收起完整科研、DEM 与 3104 面板</span>
-      <kbd>K</kbd><span>切换四季氛围与粒子表现（自动 / 冬粉雪 / 秋南迁 / 春北归 / 夏极昼）</span>
+      <kbd>K</kbd><span>切换四季氛围、真实 3D 光照与粒子表现</span>
+      <kbd>T</kbd><span>切换日光时段（晨曦 / 晴昼 / 黄金 / 暮光 / 星夜）</span>
+      <kbd>M / C</kbd><span>展开 69°N→15°N 迁徙廊道 / 开启自动迁徙巡航</span>
       <kbd>H</kbd><span>纯净摄影模式（隐藏 / 恢复全部界面）</span>
       <kbd>?</kbd><span>打开 / 关闭本操作指南</span>
     </div>
@@ -719,10 +746,44 @@ function applySeasonAppearance(biomeSlug, announceWhisper){
   if (sc) {
     sc.style.filter = (disableFx || seasonMode === 'auto') ? '' : prof.filterCss;
   }
+  if (!flightMode && engine && seasonMode !== 'auto' && typeof prof.sunPhase === 'number') {
+    try {
+      engine.set_night?.(false);
+      engine.set_sun_phase?.(prof.sunPhase);
+      engine.set_mist?.(!!prof.mistHint);
+      if ($('sun')) $('sun').value = String(Math.round(prof.sunPhase * 100));
+    } catch (_) {}
+  }
   if (announceWhisper && whisperDirector && !flightMode && prof.whisper) {
     whisperDirector.trigger('season-' + prof.id, prof.whisper.kicker, prof.whisper.text, performance.now(), true);
   }
 }
+
+let timeOfDayIdx = 2; // default golden 16:00
+function applyTimeOfDay(idx, announce){
+  const list = window.TidalImmersionHud?.TIME_OF_DAY_PRESETS;
+  if (!list || !list.length || flightMode) return;
+  timeOfDayIdx = ((idx % list.length) + list.length) % list.length;
+  const p = list[timeOfDayIdx];
+  if ($('hudTimeOfDay')) $('hudTimeOfDay').textContent = p.labelZh;
+  if (engine) {
+    try {
+      engine.set_night?.(!!p.night);
+      engine.set_sun_phase?.(p.phase);
+      if ($('sun')) $('sun').value = String(Math.round(p.phase * 100));
+      if ($('sunLabel')) $('sunLabel').textContent = p.labelZh;
+    } catch (_) {}
+  }
+  if (announce && whisperDirector) {
+    whisperDirector.trigger('tod-' + p.id, '实时天光 · ' + p.labelZh, p.night ? '进入暗夜天光：星光与地平线余辉主导高空能见度。' : '真实太阳高度角已切换，云海体积散射与山脉余晖同步更新。', performance.now(), true);
+  }
+}
+function syncFlywayStripActive(biomeIdx){
+  document.querySelectorAll('#immFlywayStrip .imm-flyway-stop').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.biome) === biomeIdx);
+  });
+}
+
 function cycleSeason(){
   const idx = (SEASON_ORDER.indexOf(seasonMode) + 1) % SEASON_ORDER.length;
   seasonMode = SEASON_ORDER[idx];
@@ -1528,11 +1589,15 @@ function setControls(){
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&$('earthArchiveModal')?.classList.contains('open')){closeEarthArchive();return;}
   if(e.key==='Escape'&&$('helpModal')?.classList.contains('open')){$('helpModal').classList.remove('open');return;}
+  if(e.key==='Escape'&&$('immFlywayStrip')?.classList.contains('open')){$('immFlywayStrip').classList.remove('open');return;}
   if((e.key==='?'||e.key==='？')&&document.activeElement?.tagName!=='INPUT'){e.preventDefault();$('helpModal')?.classList.toggle('open');return;}
   if(document.activeElement?.tagName==='INPUT')return;
   let k=e.key.toLowerCase();
   if(k==='tab'){e.preventDefault();document.body.classList.toggle('game-mode');return}
   if(k==='k'){e.preventDefault();cycleSeason();return}
+  if(k==='t'&&!flightMode){e.preventDefault();applyTimeOfDay(timeOfDayIdx+1,true);return}
+  if(k==='m'&&!flightMode){e.preventDefault();$('immFlywayStrip')?.classList.toggle('open');return}
+  if(k==='c'&&!flightMode){e.preventDefault();setCruise(!cruising);return}
   if(k==='h'){e.preventDefault();document.body.classList.toggle('hud-hidden');return}
   if(k==='f'){e.preventDefault();setSoar(!soaring);return}
   if(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k);setControls()}
@@ -1648,6 +1713,22 @@ async function boot(){
     window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;const k=e.key.toLowerCase();if(k==='l'&&!flightMode){e.preventDefault();$('hudPointerLock')?.click();}if(k===' '||k==='shift'){e.preventDefault();pressed.add(k);setControls();}});
     window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k===' '||k==='shift'){pressed.delete(k);setControls();}});
     if($('hudSeason'))$('hudSeason').onclick=cycleSeason;
+    if($('hudTimeOfDay'))$('hudTimeOfDay').onclick=()=>applyTimeOfDay(timeOfDayIdx+1,true);
+    if($('hudFlywayMap'))$('hudFlywayMap').onclick=()=>$('immFlywayStrip')?.classList.toggle('open');
+    if($('immStamp'))$('immStamp').onclick=()=>{if(!flightMode)$('immFlywayStrip')?.classList.toggle('open');};
+    const fStrip = $('immFlywayStrip');
+    if (fStrip && window.TidalImmersionHud?.FLYWAY_STOPS) {
+      fStrip.innerHTML = window.TidalImmersionHud.FLYWAY_STOPS.map(st =>
+        `<button type="button" class="imm-flyway-stop${st.idx===currentBiomeIdx?' active':''}" data-biome="${st.idx}"><small>${st.lat.toFixed(0)}°N</small>${st.shortZh}</button>`
+      ).join('') + '<button type="button" class="imm-flyway-stop" id="immFlywayCruiseBtn">自动巡航 (C)</button>';
+      fStrip.querySelectorAll('.imm-flyway-stop[data-biome]').forEach(btn => {
+        btn.onclick = () => { selectBiome(Number(btn.dataset.biome)); fStrip.classList.remove('open'); };
+      });
+      $('immFlywayCruiseBtn')?.addEventListener('click', () => {
+        setCruise(!cruising);
+        if ($('immFlywayCruiseBtn')) $('immFlywayCruiseBtn').classList.toggle('active', cruising);
+      });
+    }
     if($('hudWeather'))$('hudWeather').onclick=()=>engine?.cycle_weather?.();
     $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
     $('hudDisturb').onclick=()=>engine?.flock_disturb?.();
@@ -1668,6 +1749,7 @@ async function boot(){
       const b=BIOME_META[i];
       currentBiomeIdx=i;
       applySeasonAppearance(b.slug, false);
+      syncFlywayStripActive(i);
       document.querySelectorAll('#biomeBar button').forEach(btn=>btn.classList.toggle('active',+btn.dataset.biome===i));
       if($('latLabel'))$('latLabel').textContent=customLatLabel||(b.lat.toFixed(1)+'°N · '+b.zh);
       if(!flightMode){
