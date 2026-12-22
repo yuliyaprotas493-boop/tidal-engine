@@ -78,7 +78,13 @@ if public:
     maps['village']=uri((web/'tutorial-villages.glb.gz').read_bytes(),'application/gzip')
 maps['woodland']=uri((web/'woodland.webp').read_bytes(),'image/webp')
 maps['wingmate']=uri((web/'wingmate.idx').read_bytes(),'application/octet-stream')
-maps['bird']=uri((studio/'models/white-fronted-goose.glb').read_bytes(),'model/gltf-binary')
+# A teaching package may request a detailed region without duplicating the uncompressed
+# 4 MB bird and exceeding a decimal 20 MB file. The original GLB bytes are untouched.
+bird=(studio/'models/white-fronted-goose.glb').read_bytes()
+if terrain_args:
+    import gzip
+    maps['packedBird']=uri(gzip.compress(bird,compresslevel=9,mtime=0),'application/gzip')
+else:maps['bird']=uri(bird,'model/gltf-binary')
 src=(web/'index.html').read_text()
 def excerpt(a,b):
     return src[src.index(a):src.index(b,src.index(a))]
@@ -88,7 +94,10 @@ doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewp
 <style>body{margin:0;background:#081323}button,select{font:inherit}*{box-sizing:border-box}</style>'''
 doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
 doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+ui
-doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'+js
+doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'
+if terrain_args:
+    doc+="const src=await fetch(globalThis.maps.packedBird);const rawBird=await new Response(src.body.pipeThrough(new DecompressionStream('gzip'))).blob();globalThis.maps.bird=URL.createObjectURL(rawBird);delete globalThis.maps.packedBird;"
+doc+=js
 if public:
     doc=doc.replace('3104 私人离线版','秋迁伴飞 · 教学版')
     doc+='startPassage({parseTrack,greatCircle,GAP})</script></html>'
