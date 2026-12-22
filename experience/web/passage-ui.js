@@ -240,10 +240,18 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  const shot=$('passageShot')
  const shots=[[0,-.09,1],[1.26,-.135,.76],[-1.26,-.135,.76],[0,-.21,.68]]
  const titles=['第三人称','右侧','左侧','近景']
+ // 操作雁阵时别用 72° 广侧机位：保留前路和编队在屏内。
+ const chaseShots=[shots[0],[.57,-.15,.82],[-.57,-.15,.82]]
+ const chaseTitles=['第三人称','右后伴飞','左后伴飞']
+ const helpShot=document.createElement('button')
+ helpShot.type='button';helpShot.textContent='切换镜头'
+ helpShot.onclick=()=>{setHelp(false);shot.click()}
+ $('resetView').before(helpShot)
  shot.onclick=()=>{
   touring=false
-  preset=(preset+1)%shots.length
-  rig.aim(...shots[preset]);shot.textContent=titles[preset]
+  const active=playingGame||pilot?chaseShots:shots
+  preset=(preset+1)%active.length
+  rig.aim(...active[preset]);shot.textContent=(active===chaseShots?chaseTitles:titles)[preset]
   cameraTime=performance.now();view.focus();redraw()
  }
  function custom(){
@@ -293,12 +301,12 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(e.code==='KeyL'&&!lowKey.hidden&&ms!==end){lowKey.click();return}
   if(e.code==='KeyR'&&view===screen){$('resetView').click();return}
   if(pilot&&e.code==='Space'){e.preventDefault();toggle.click();return}
+  if(e.code==='KeyC'&&view===screen&&ms!==end){e.preventDefault();shot.click();return}
   if(playingGame){
    if(e.code==='Space'&&e.target===view){e.preventDefault();$('flockPause').click()}
    return
   }
   if(e.code==='KeyF'&&view===screen&&!e.ctrlKey&&!e.metaKey)escort.click()
-  if(e.code==='KeyC'&&view===screen&&!e.ctrlKey&&!e.metaKey)shot.click()
   if(e.code==='KeyH'&&!clean.hidden&&!e.ctrlKey&&!e.metaKey)clean.click()
   if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
   if(e.key==='Escape'&&box.classList.contains('view-only')){e.preventDefault();scenery(false)}
