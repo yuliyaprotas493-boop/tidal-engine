@@ -599,3 +599,26 @@ test('R8: index.html wires seasonal rim, K shortcut, #hudSeason, and disables gr
   assert.ok(html.includes('diamond_dust'));
   assert.ok(html.includes('const disableFx = flightMode || reducedMotion;'));
 });
+
+test('R9: FLYWAY_STOPS covers all 8 biomes ordered North-to-South & TIME_OF_DAY_PRESETS + seasonal sunPhase are valid', () => {
+  assert.equal(hud.FLYWAY_STOPS.length, 8);
+  for (let i = 1; i < hud.FLYWAY_STOPS.length; i++) {
+    assert.ok(hud.FLYWAY_STOPS[i - 1].lat > hud.FLYWAY_STOPS[i].lat, 'FLYWAY_STOPS must be strictly North-to-South');
+  }
+  const seenIdx = new Set(hud.FLYWAY_STOPS.map(s => s.idx));
+  assert.equal(seenIdx.size, 8);
+  assert.equal(hud.TIME_OF_DAY_PRESETS.length, 5);
+  for (const k of Object.keys(hud.SEASON_PROFILES)) {
+    const sp = hud.SEASON_PROFILES[k].sunPhase;
+    assert.ok(typeof sp === 'number' && sp >= 0 && sp <= 1);
+  }
+});
+
+test('R9: index.html wires #immFlywayStrip, #hudTimeOfDay, T/M/C shortcuts, and real 3D set_sun_phase on season change', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="immFlywayStrip"'));
+  assert.ok(html.includes('id="hudTimeOfDay"'));
+  assert.ok(html.includes("if(k==='t'&&!flightMode)"));
+  assert.ok(html.includes("if(k==='m'&&!flightMode)"));
+  assert.ok(html.includes("engine.set_sun_phase?.(prof.sunPhase)"));
+});
