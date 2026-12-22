@@ -392,7 +392,7 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
   #immAtmosFx{display:none}
 }
 </style><link rel="icon" href="data:,"></head>
-<body class="game-mode">
+<body>
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · RESEARCH LAB</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>TRACK B</span></div></header>
 <main class="wrap">
 <div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">北卡累利阿 · 草甸</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">芬兰观测点</button><button id="scope" class="mode-btn" disabled aria-pressed="false">望远镜 3×</button><a class="mode-btn" href="../atlas/web/" style="text-decoration:none">区域航览</a><button id="soarMode" class="mode-btn" disabled aria-pressed="false">自由飞翔 (F)</button><button id="cruiseMode" class="mode-btn" disabled aria-pressed="false">自动迁徙巡航</button><button id="ambientAudio" class="mode-btn" aria-pressed="false" title="合成声景 · 非真实录音：随高度、俯冲空速、积云层与八大生态区连续变化">自然声景(合成)</button><button id="flockPhase" class="mode-btn" disabled title="点击切到下一生态阶段">雁群：巡航结队</button><button id="flockDisturb" class="mode-btn" disabled title="触发群体警戒与集体起飞">惊扰起飞</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">伴飞 3104</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
@@ -1705,7 +1705,7 @@ async function boot(){
     if(pending)try{installTrack()}catch(error){$('fixReadout').textContent=String(error.message||error)}
   }catch(e){
     $('engineState').textContent='ENGINE BLOCKED';$('engineLed').style.background='#db7c62';$('renderInfo').textContent='Rust WebGPU renderer unavailable';
-    $('startupError').textContent=String(e).slice(0,160);$('startupError').className='error';
+    document.body.classList.remove('game-mode');$('startupError').textContent=String(e).slice(0,160);$('startupError').className='error';
   }
   if(!raf)raf=requestAnimationFrame(tick);
 }
