@@ -1,0 +1,597 @@
+// Track B: Immersive Documentary/Game HUD, Rectangular Minimap, Hairline Compass,
+// and Breathing Scientific Whisper Subtitles ("若隐若现的科研引导字幕").
+//
+// Design principles:
+//  - Pure view-model functions testable in Node without a browser.
+//  - Visual tone aligned with experience/atlas/web/index.html & reference video:
+//    borderless top-center hairline compass, bottom-left icon + place + AGL/airspeed,
+//    top-right rectangular (16:10) translucent minimap, and breathing narrative whispers.
+//  - Scientific red lines preserved: never fabricate 0 for unknown altitude/airspeed,
+//    keep 6-species science scope isolated from 9-species experience catalog,
+//    and never upgrade "false-prosperity-unconfirmed".
+(function (global) {
+  'use strict';
+
+  var CLOUD_BASE_M = 460;
+  var CLOUD_TOP_M = 720;
+
+  var MINIMAP_RECT = Object.freeze({
+    width: 196,
+    height: 118,
+    shape: 'rectangle'
+  });
+
+  // V34 Barrier Massif & Glacial Pass world coordinates (read-only mirror of spatial_physics.rs)
+  var V34_LANDMARKS = Object.freeze([
+    Object.freeze({ id: 'glacial-pass', label: '冰川山口', kind: 'pass', x: -280, z: -2480, glyph: '◇' }),
+    Object.freeze({ id: 'grand-peak',   label: '北主峰',   kind: 'peak', x: 760,  z: -2520, glyph: '△' }),
+    Object.freeze({ id: 'west-peak',    label: '西峰',     kind: 'peak', x: -1380, z: -2280, glyph: '△' }),
+    Object.freeze({ id: 'east-peak',    label: '东峰',     kind: 'peak', x: 2450, z: -2750, glyph: '△' }),
+    Object.freeze({ id: 'south-peak',   label: '南脊峰',   kind: 'peak', x: -620, z: 2650,  glyph: '△' })
+  ]);
+
+  function formatDistM(d) {
+    if (d == null || !isFinite(d)) return '';
+    return d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m';
+  }
+
+  // Compute bearing-aligned geometric landmark pips for the top-center hairline compass.
+  // Convention: +X east, -Z north; yaw=0 faces North, +yaw turns West.
+  function computeCompassLandmarks(camX, camZ, yawRad, radar, halfSpanDeg) {
+    var heading = headingDegFromYaw(yawRad);
+    if (heading === null || num(camX) === null || num(camZ) === null) return [];
+    var span = (typeof halfSpanDeg === 'number' && halfSpanDeg > 10) ? halfSpanDeg : 75;
+    var items = [];
+    for (var i = 0; i < V34_LANDMARKS.length; i++) {
+      items.push(V34_LANDMARKS[i]);
+    }
+    if (radar && Array.isArray(radar.wetland)) {
+      items.push({ id: 'wetland', label: '湿地', kind: 'wetland', x: radar.wetland[0], z: radar.wetland[1], glyph: '●' });
+    }
+    if (radar && Array.isArray(radar.birds) && radar.birds.length > 0) {
+      var bx = 0, bz = 0;
+      for (var bi = 0; bi < radar.birds.length; bi++) { bx += radar.birds[bi][0]; bz += radar.birds[bi][1]; }
+      items.push({ id: 'flock', label: '雁群', kind: 'flock', x: bx / radar.birds.length, z: bz / radar.birds.length, glyph: '›' });
+    }
+    var out = [];
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      var dx = it.x - camX, dz = it.z - camZ;
+      var dist = Math.hypot(dx, dz);
+      if (dist < 18) continue;
+      // Bearing: 0° = North (-Z), 90° = East (+X), 180° = South (+Z), 270° = West (-X)
+      var brg = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+      var diff = ((brg - heading + 540) % 360) - 180;
+      if (Math.abs(diff) > span) continue;
+      var xNorm = diff / span;
+      var edgeFade = Math.max(0, 1 - Math.pow(Math.abs(xNorm), 2.1));
+      out.push({
+        id: it.id,
+        label: it.label,
+        kind: it.kind,
+        glyph: it.glyph,
+        distM: Math.round(dist),
+        distText: formatDistM(dist),
+        xNorm: Number(xNorm.toFixed(4)),
+        opacity: Number(edgeFade.toFixed(3))
+      });
+    }
+    out.sort(function (a, b) { return a.xNorm - b.xNorm; });
+    return out;
+  }
+
+  var BIOME_WHISPERS = Object.freeze({
+    finland: {
+      title: '北卡累利阿 · 芬兰湿地',
+      whisper: '芬兰草甸生态样板 · 白颊黑雁群在此轮值警戒；白额雁 3104 的真实夜航请在地球档案中单独开启。'
+    },
+    tundra: {
+      title: '科尔古耶夫 · 北极苔原',
+      whisper: '北纬 69° 巴伦支海苔原 · 极昼冻土融水池是白额雁与白颊黑雁的夏季繁殖地。'
+    },
+    wadden: {
+      title: '瓦登海 · 潮汐滩涂',
+      whisper: '北海潮汐滩涂 · 每年超过 1,200 万只迁徙水鸟在此补给脂肪，决定着跨海续航能力。'
+    },
+    alpine: {
+      title: '阿尔卑斯 · 迁徙山口',
+      whisper: '高海拔山口走廊 · 强烈山谷上升气流与冷空气交汇，候鸟常借风势贴脊翻越。'
+    },
+    adriatic: {
+      title: '达尔马提亚 · 亚得里亚海',
+      whisper: '喀斯特石灰岩海岸 · 陆风与海风在峭壁上形成稳定气流带，指引越海航向。'
+    },
+    levant: {
+      title: '胡拉裂谷 · 黎凡特湿地',
+      whisper: '东非—欧亚大裂谷瓶颈 · 数亿只候鸟春季沿此裂谷热柱北上，避开广袤海面。'
+    },
+    egypt: {
+      title: '尼罗河三角洲 · 埃及绿洲',
+      whisper: '沙海与淡水三角洲的刀锋边界 · 绿洲湿地是横跨撒哈拉前最后的补水驿站。'
+    },
+    sahel: {
+      title: '内尼日尔三角洲 · 萨赫勒',
+      whisper: '北纬 15° 萨赫勒洪泛湿地 · 季节性洪水在旱季沙原中撑起欧非候鸟的越冬庇护所。'
+    }
+  });
+
+  // Experience-scope catalog for earth-entry.js (3104 is first verified case, never the only one)
+  var EXPERIENCE_CATALOG = Object.freeze([
+    Object.freeze({
+      id: '3104',
+      label: '白额雁 3104（11 小时夜航）',
+      v1Verified: true,
+      provenance: 'Movebank DOI 10.5441/001/1.31c2v92f · Fig1 r0014 23-point local record',
+      scope: 'experience'
+    }),
+    Object.freeze({
+      id: '72415',
+      label: '白额雁 72415（对照案例：14 次入圈）',
+      v1Verified: false,
+      provenance: 'Movebank DOI 10.5441/001/1.31c2v92f · comparative station-trigger record',
+      scope: 'experience'
+    }),
+    Object.freeze({
+      id: 'barnacle-sample',
+      label: '白颊黑雁（芬兰草甸生态样板）',
+      v1Verified: false,
+      provenance: 'North Karelia illustrative ecological sample (non-3104)',
+      scope: 'experience'
+    })
+  ]);
+
+  // Verified 6-species science arrival data (strictly isolated from 9-species experience scope)
+  var SCIENCE_ARRIVAL_3104 = Object.freeze({
+    subjectId: '3104',
+    speciesScope: 6,
+    tracks: Object.freeze({ value: 409, source: 'Movebank 六物种主研究', confirmed: true }),
+    detections: Object.freeze({ value: 283, source: 'Movebank 六物种主研究', confirmed: true }),
+    inCircle: Object.freeze({ value: 5184, source: '10 km 模拟站网统计（含同站再访 4,321）', confirmed: true }),
+    comparisonNote: '对照：白额雁 3104 整夜飞行约 860 km 却录得 0 次入圈；个体 72415 则触发 14 次入圈——漏检与重复计数并存。'
+  });
+
+  function num(v) { return (typeof v === 'number' && isFinite(v)) ? v : null; }
+
+  // Shared yaw convention: yaw=0 faces North (-Z), +yaw turns West (-X).
+  // Therefore clockwise compass bearing from North = ((-yaw * 180 / PI) % 360 + 360) % 360.
+  function headingDegFromYaw(yawRad) {
+    var y = num(yawRad);
+    if (y === null) return null;
+    var deg = ((-y * 180) / Math.PI) % 360;
+    var out = deg < 0 ? deg + 360 : deg; return out === 0 ? 0 : out;
+  }
+
+  var CARDINALS = [
+    { deg: 0, label: 'N', major: true },
+    { deg: 45, label: 'NE', major: false },
+    { deg: 90, label: 'E', major: true },
+    { deg: 135, label: 'SE', major: false },
+    { deg: 180, label: 'S', major: true },
+    { deg: 225, label: 'SW', major: false },
+    { deg: 270, label: 'W', major: true },
+    { deg: 315, label: 'NW', major: false }
+  ];
+
+  // Pure: compute visible ticks for the top-center hairline compass (+/- 75 deg window).
+  function computeCompassMarks(yawRad) {
+    var heading = headingDegFromYaw(yawRad);
+    if (heading === null) return { headingDeg: null, marks: [] };
+    var halfFov = 75;
+    var marks = [];
+    for (var deg = 0; deg < 360; deg += 15) {
+      var delta = ((deg - heading + 540) % 360) - 180;
+      if (Math.abs(delta) > halfFov) continue;
+      var xNorm = delta / halfFov; // -1 (left) .. +1 (right)
+      var edgeFade = Math.max(0, 1 - Math.pow(Math.abs(xNorm), 2.2));
+      var card = null;
+      for (var i = 0; i < CARDINALS.length; i++) {
+        if (CARDINALS[i].deg === deg) { card = CARDINALS[i]; break; }
+      }
+      marks.push({
+        deg: deg,
+        label: card ? card.label : null,
+        major: card ? card.major : false,
+        xNorm: xNorm,
+        opacity: Number(edgeFade.toFixed(3))
+      });
+    }
+    return { headingDeg: Math.round(heading), marks: marks };
+  }
+
+  // Pure: bottom-left borderless place + AGL/airspeed stamp (never fabricates 0).
+  function formatTelemetryStamp(telemetry, metrics, biome, replay) {
+    var agl = num(telemetry && telemetry.agl_m);
+    if (agl !== null && agl < 0) agl = null;
+    var airspeed = num(telemetry && telemetry.airspeed_mps);
+    if (airspeed !== null && airspeed < 0) airspeed = null;
+    var worldY = num(metrics && metrics.y);
+    var inCloud = worldY !== null && worldY >= CLOUD_BASE_M && worldY <= CLOUD_TOP_M;
+    var diving = airspeed !== null && airspeed >= 40;
+    var inThermal = !!(telemetry && telemetry.in_thermal === true);
+    var wading = !!(telemetry && telemetry.wading === true);
+    var replayActive = !!(replay && replay.active);
+
+    var title = replayActive
+      ? '白额雁 3104 · 夜航回放'
+      : (biome && biome.slug && BIOME_WHISPERS[biome.slug]
+          ? BIOME_WHISPERS[biome.slug].title
+          : (biome && biome.label_zh ? biome.label_zh : '观测视域'));
+
+    var altText = replayActive
+      ? (num(replay.ellipsoidalM) !== null ? ('椭球高 ' + replay.ellipsoidalM.toFixed(0) + ' m') : '椭球高 未知')
+      : (agl !== null ? (Math.round(agl) + ' m') : '-- m');
+
+    var speedText = replayActive
+      ? (replay.utcLabel || '--:--:-- UTC')
+      : (airspeed !== null ? (Math.round(airspeed) + ' m/s') : '-- m/s');
+
+    var tag = null;
+    if (replayActive) tag = '历史回放';
+    else if (inCloud) tag = '积云层 460–720m';
+    else if (diving) tag = '俯冲加速';
+    else if (inThermal) tag = '上升热气流';
+    else if (wading) tag = '浅水涉行';
+
+    var latDeg = num(biome && biome.lat_deg);
+    var latText = latDeg !== null ? (latDeg.toFixed(1) + '°N') : null;
+
+    return {
+      title: title,
+      altText: altText,
+      speedText: speedText,
+      tag: tag,
+      latText: latText,
+      inCloud: inCloud,
+      diving: diving,
+      inThermal: inThermal,
+      wading: wading,
+      replayActive: replayActive
+    };
+  }
+
+  // Pure: breathing scientific & atmospheric whisper subtitle director.
+  // Slow fade-in, readable hold, gentle fade-out, per-key cooldown, pause-safe.
+  function createWhisperDirector(opts) {
+    opts = opts || {};
+    var holdMs = opts.holdMs || 5800;
+    var cooldownMs = opts.cooldownMs || 26000;
+    var active = null; // { key, text, kicker, shownAtMs, expiresAtMs }
+    var lastSeen = Object.create(null);
+    var lastBiome = null;
+    var paused = false;
+    var pausedAtMs = null;
+
+    function trigger(key, kicker, text, nowMs, force) {
+      if (!key || !text || typeof nowMs !== 'number' || !isFinite(nowMs)) return false;
+      if (paused) return false;
+      if (!force && lastSeen[key] != null && (nowMs - lastSeen[key]) < cooldownMs) return false;
+      if (!force && active && nowMs < active.expiresAtMs - 1200) return false;
+      lastSeen[key] = nowMs;
+      active = {
+        key: key,
+        kicker: kicker || '',
+        text: text,
+        shownAtMs: nowMs,
+        expiresAtMs: nowMs + holdMs
+      };
+      return true;
+    }
+
+    function update(ctx, nowMs) {
+      if (paused || typeof nowMs !== 'number' || !isFinite(nowMs)) return current(nowMs);
+      ctx = ctx || {};
+
+      // Priority 1: S1 opening distinction (within first 5s)
+      if (ctx.s1Opening === true) {
+        trigger('s1-open', '生态样板 · S1', BIOME_WHISPERS.finland.whisper, nowMs, false);
+      }
+
+      // Priority 2: 3104 historical replay milestone
+      if (ctx.replayActive === true) {
+        trigger(
+          'replay-3104',
+          '真实记录 · S04 / 3104',
+          '2014-09-30 17:00 UTC 起飞 · 11 小时跨越约 860 km，整夜零次进入模拟观测圈。',
+          nowMs,
+          false
+        );
+      } else {
+        // Priority 2.5: Gentle one-time onboarding hint (fades out cleanly, never repeats)
+        if (ctx.onboarding === true && lastSeen['onboard-hint'] == null) {
+          trigger('onboard-hint', '飞行导引', 'WASD 移动 · F 展翅飞翔 · 1–8 切换迁徙群系 · 点击右上地图切换全景 · Tab 科研面板', nowMs, false);
+        }
+
+        // Priority 3: Immersive physical phenomena (high-alt thin air, cloud passage, barrier massif, dive, thermal, wading)
+        var worldY = num(ctx.worldY);
+        var airspeed = num(ctx.airspeed);
+        var radialM = (num(ctx.camX) !== null && num(ctx.camZ) !== null) ? Math.hypot(ctx.camX, ctx.camZ) : null;
+        if (worldY !== null && worldY >= 1050) {
+          trigger('high-alt-thin', '高空稀薄层 · 云海之上', '爬升至积云之上 · 高空气流平稳而清冽，候鸟常借助顺风走廊长距滑翔。', nowMs, false);
+        } else if (worldY !== null && worldY >= CLOUD_BASE_M && worldY <= CLOUD_TOP_M) {
+          trigger('cloud-layer', '积云层 · 460–720 m', '穿入三维积云层，水汽包裹耳畔，风噪随气压柔和沉降。', nowMs, false);
+        } else if (radialM !== null && radialM >= 1300 && worldY !== null && worldY >= 220) {
+          trigger('barrier-massif', '外围山脊 · 冰川山口', '逼近外围屏障山脊与山口瓶颈 · 山坡抬升气流形成天然通道，也伴随切变风。', nowMs, false);
+        } else if (airspeed !== null && airspeed >= 44) {
+          trigger('rapid-dive', '重力俯冲', '翼展收拢切开气流，俯冲动能转化为高空巡航速度。', nowMs, false);
+        } else if (ctx.inThermal === true) {
+          trigger('thermal-lift', '上升暖气流', '捕获地表热柱 · 候鸟无需频繁拍翼即可顺势盘旋爬升。', nowMs, false);
+        } else if (ctx.wading === true) {
+          trigger('wading-shore', '湖岸浅水', '步入浅水湿岸 · 沼泽浅滩是水鸟起降前最常选择的停歇带。', nowMs, false);
+        }
+
+        // Priority 4: Crossing into a new Afro-Palearctic flyway biome
+        var slug = ctx.biomeSlug;
+        if (slug && BIOME_WHISPERS[slug] && slug !== lastBiome) {
+          var isFirst = lastBiome === null;
+          lastBiome = slug;
+          if (!isFirst) {
+            trigger('biome-' + slug, BIOME_WHISPERS[slug].title, BIOME_WHISPERS[slug].whisper, nowMs, true);
+          }
+        }
+      }
+
+      return current(nowMs);
+    }
+
+    function current(nowMs) {
+      if (!active) return null;
+      var t = (paused && pausedAtMs !== null) ? pausedAtMs : (num(nowMs) !== null ? nowMs : active.shownAtMs);
+      if (t >= active.expiresAtMs) {
+        active = null;
+        return null;
+      }
+      var age = t - active.shownAtMs;
+      var rem = active.expiresAtMs - t;
+      var fadeIn = Math.min(1, age / 700);
+      var fadeOut = Math.min(1, rem / 1100);
+      var opacity = Math.max(0, Math.min(fadeIn, fadeOut));
+      return {
+        key: active.key,
+        kicker: active.kicker,
+        text: active.text,
+        opacity: Number(opacity.toFixed(3))
+      };
+    }
+
+    function setPaused(flag, nowMs) {
+      var next = !!flag;
+      if (next === paused) return;
+      if (next) {
+        paused = true;
+        pausedAtMs = num(nowMs) !== null ? nowMs : 0;
+      } else {
+        if (active && pausedAtMs !== null && num(nowMs) !== null) {
+          var delta = Math.max(0, nowMs - pausedAtMs);
+          active.shownAtMs += delta;
+          active.expiresAtMs += delta;
+        }
+        paused = false;
+        pausedAtMs = null;
+      }
+    }
+
+    return {
+      update: update,
+      trigger: trigger,
+      current: current,
+      setPaused: setPaused,
+      get paused() { return paused; }
+    };
+  }
+
+  // Draw the top-right sleek rectangular minimap (16:10) on any 2D canvas context.
+  // Supports both live ecological radar mode AND 3104 historical track mini-view.
+  function drawRectMinimap(ctx, w, h, radar, replay, opts) {
+    if (!ctx || !(w > 0) || !(h > 0)) return { mode: 'empty' };
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle dark Nordic translucent backdrop & crisp grid hairlines
+    ctx.fillStyle = 'rgba(11, 24, 26, 0.74)';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(237, 232, 214, 0.08)';
+    ctx.lineWidth = 1;
+    var stepX = w / 4, stepY = h / 3;
+    ctx.beginPath();
+    for (var gx = 1; gx < 4; gx++) { ctx.moveTo(gx * stepX, 4); ctx.lineTo(gx * stepX, h - 4); }
+    for (var gy = 1; gy < 3; gy++) { ctx.moveTo(4, gy * stepY); ctx.lineTo(w - 4, gy * stepY); }
+    ctx.stroke();
+
+    // Subtle corner framing ticks (documentary/topographic aesthetic)
+    ctx.strokeStyle = 'rgba(239, 203, 148, 0.45)';
+    ctx.lineWidth = 1.2;
+    var cLen = 7;
+    ctx.beginPath();
+    ctx.moveTo(2, 2 + cLen); ctx.lineTo(2, 2); ctx.lineTo(2 + cLen, 2);
+    ctx.moveTo(w - 2 - cLen, 2); ctx.lineTo(w - 2, 2); ctx.lineTo(w - 2, 2 + cLen);
+    ctx.moveTo(2, h - 2 - cLen); ctx.lineTo(2, h - 2); ctx.lineTo(2 + cLen, h - 2);
+    ctx.moveTo(w - 2 - cLen, h - 2); ctx.lineTo(w - 2, h - 2); ctx.lineTo(w - 2, h - 2 - cLen);
+    ctx.stroke();
+
+    // North indicator
+    ctx.fillStyle = 'rgba(239, 203, 148, 0.82)';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', w / 2, 12);
+
+    // Mode A: 3104 Historical Track mini-projection
+    if (replay && replay.active && Array.isArray(replay.points) && replay.points.length >= 2) {
+      var pts = replay.points;
+      var minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+      for (var i = 0; i < pts.length; i++) {
+        if (pts[i].lon < minLon) minLon = pts[i].lon;
+        if (pts[i].lon > maxLon) maxLon = pts[i].lon;
+        if (pts[i].lat < minLat) minLat = pts[i].lat;
+        if (pts[i].lat > maxLat) maxLat = pts[i].lat;
+      }
+      var dLon = Math.max(0.01, maxLon - minLon);
+      var dLat = Math.max(0.01, maxLat - minLat);
+      var padX = 16, padY = 18;
+      var toXY = function (p) {
+        return [
+          padX + ((p.lon - minLon) / dLon) * (w - padX * 2),
+          h - padY - ((p.lat - minLat) / dLat) * (h - padY * 2)
+        ];
+      };
+      var GAP_MS = 90 * 60 * 1000;
+      ctx.strokeStyle = 'rgba(239, 203, 148, 0.78)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (var j = 0; j < pts.length; j++) {
+        var xy = toXY(pts[j]);
+        var prevT = j > 0 ? +pts[j - 1].time : 0;
+        var curT = +pts[j].time;
+        if (j === 0 || (curT - prevT) > GAP_MS) ctx.moveTo(xy[0], xy[1]);
+        else ctx.lineTo(xy[0], xy[1]);
+      }
+      ctx.stroke();
+
+      for (var k = 0; k < pts.length; k++) {
+        var pxy = toXY(pts[k]);
+        ctx.fillStyle = (k === 0 || k === pts.length - 1) ? '#efcb94' : 'rgba(220, 232, 223, 0.72)';
+        ctx.beginPath();
+        ctx.arc(pxy[0], pxy[1], (k === 0 || k === pts.length - 1) ? 2.4 : 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      var curPt = replay.currentPoint || replay.current;
+      if (curPt) {
+        var cxy = toXY(curPt);
+        ctx.fillStyle = '#fff5d6';
+        ctx.beginPath();
+        ctx.arc(cxy[0], cxy[1], 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return { mode: 'replay', drawnPoints: pts.length };
+    }
+
+    // Mode B: Live Field / Free-Flight Rectangular Topographic Radar (with V34 Basin Auto-Zoom)
+    if (!radar || !Array.isArray(radar.player)) return { mode: 'standby' };
+    opts = opts || {};
+    var aglM = num(opts.aglM);
+    var zoomMode = opts.zoomMode === 'basin' ? 'basin' : 'auto';
+    var cx = w / 2, cy = h / 2;
+    var scale = 0.92;
+    var scaleLabel = '50 m';
+    if (zoomMode === 'basin') {
+      scale = 0.017;
+      scaleLabel = '2 km';
+    } else if (aglM !== null && aglM > 180) {
+      var tZoom = Math.min(1, (aglM - 180) / 520);
+      scale = 0.92 * (1 - tZoom) + 0.022 * tZoom;
+      scaleLabel = scale < 0.06 ? '1 km' : scale < 0.25 ? '250 m' : '50 m';
+    }
+    var px = radar.player[0], pz = radar.player[1], pyaw = radar.player[2];
+    var mapPt = function (x, z) { return [cx + (x - px) * scale, cy + (z - pz) * scale]; };
+
+    // V34 Outer Barrier Massif ring (r = 740m) & Hero Peaks when zoomed out
+    if (scale < 0.22) {
+      var originXY = mapPt(0, 0);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 203, 148, 0.22)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(originXY[0], originXY[1], 740 * scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      for (var li = 0; li < V34_LANDMARKS.length; li++) {
+        var lm = V34_LANDMARKS[li];
+        var lxy = mapPt(lm.x, lm.z);
+        if (lxy[0] < 6 || lxy[0] > w - 6 || lxy[1] < 6 || lxy[1] > h - 6) continue;
+        ctx.fillStyle = lm.kind === 'pass' ? 'rgba(138, 200, 185, 0.9)' : 'rgba(239, 203, 148, 0.72)';
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(lm.glyph, lxy[0], lxy[1] + 3);
+      }
+    }
+
+    // Wetland resting zone ring
+    if (Array.isArray(radar.wetland)) {
+      var wxy = mapPt(radar.wetland[0], radar.wetland[1]);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(138, 200, 185, 0.65)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(wxy[0], wxy[1], 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Flock markers (warm documentary palette)
+    var flockCol = radar.phase === 'alert' ? '#efcb94'
+      : radar.phase === 'foraging' ? '#8ac8b9'
+      : '#dce8df';
+    var birdCount = 0;
+    if (Array.isArray(radar.birds)) {
+      for (var bi = 0; bi < radar.birds.length; bi++) {
+        var b = radar.birds[bi];
+        var bxy = mapPt(b[0], b[1]);
+        if (bxy[0] < 3 || bxy[0] > w - 3 || bxy[1] < 3 || bxy[1] > h - 3) continue;
+        ctx.fillStyle = b[2] ? '#8ac8b9' : flockCol;
+        ctx.beginPath();
+        ctx.arc(bxy[0], bxy[1], 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        birdCount++;
+      }
+    }
+
+    // Patrolling raptor marker
+    if (Array.isArray(radar.raptor)) {
+      var rxy = mapPt(radar.raptor[0], radar.raptor[1]);
+      if (rxy[0] >= 3 && rxy[0] <= w - 3 && rxy[1] >= 3 && rxy[1] <= h - 3) {
+        ctx.fillStyle = '#db7c62';
+        ctx.beginPath();
+        ctx.arc(rxy[0], rxy[1], radar.raptor[2] ? 3.8 : 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player heading wedge (same sign convention: forward = [-sin(yaw), -cos(yaw)])
+    var fwdX = -Math.sin(pyaw), fwdY = -Math.cos(pyaw);
+    var ang = Math.atan2(fwdY, fwdX);
+    ctx.fillStyle = 'rgba(237, 232, 214, 0.20)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 24, ang - 0.42, ang + 0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#faf9ed';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cartographic scalebar (bottom-left)
+    ctx.strokeStyle = 'rgba(237, 232, 214, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(8, h - 9); ctx.lineTo(34, h - 9);
+    ctx.moveTo(8, h - 12); ctx.lineTo(8, h - 9);
+    ctx.moveTo(34, h - 12); ctx.lineTo(34, h - 9);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(237, 232, 214, 0.72)';
+    ctx.font = '500 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(scaleLabel, 38, h - 7);
+
+    return { mode: 'radar', birdCount: birdCount, scale: Number(scale.toFixed(4)), zoomMode: zoomMode, scaleLabel: scaleLabel };
+  }
+
+  var api = {
+    MINIMAP_RECT: MINIMAP_RECT,
+    BIOME_WHISPERS: BIOME_WHISPERS,
+    EXPERIENCE_CATALOG: EXPERIENCE_CATALOG,
+    SCIENCE_ARRIVAL_3104: SCIENCE_ARRIVAL_3104,
+    headingDegFromYaw: headingDegFromYaw,
+    V34_LANDMARKS: V34_LANDMARKS,
+    computeCompassMarks: computeCompassMarks,
+    computeCompassLandmarks: computeCompassLandmarks,
+    formatTelemetryStamp: formatTelemetryStamp,
+    createWhisperDirector: createWhisperDirector,
+    drawRectMinimap: drawRectMinimap
+  };
+  global.TidalImmersionHud = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
