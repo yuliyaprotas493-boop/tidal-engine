@@ -718,6 +718,7 @@ const wildlifeChorus = window.TidalImmersionHud && window.TidalImmersionHud.crea
 const chapterPlayer = window.TidalChapterPlayer ? window.TidalChapterPlayer.createPlayer(window.TidalChapterTable) : null;
 const SEASON_ORDER = ['auto', 'winter', 'autumn', 'spring', 'summer'];
 let currentBiomeIdx = 0, seasonMode = 'auto', activeSeasonProfile = null;
+let lastYawRad = null; // Latest engine heading (radians); unknown until telemetry arrives.
 let lastChapterTickMs = 0, minimapZoomMode = 'auto', lastAglM = null, prevWorldY = null, prevWorldYMs = 0, smoothedVarioMps = 0, lastCompassKey = '', lastRadarObj = null, lastKinematics = null, wasInCloudDeck = false, cloudBreakFlashUntil = 0;
 $('ecoMinimap')?.addEventListener('click', () => { if (!flightMode) { minimapZoomMode = minimapZoomMode === 'auto' ? 'basin' : 'auto'; if (lastRadarObj) drawEcoMinimap(lastRadarObj); } });
 
@@ -1217,6 +1218,7 @@ function tick(now){
     }
     if(m){
       renderMotionStatus(replaySnap);
+      lastYawRad = Number.isFinite(m.yaw) ? m.yaw : null;
       renderCompass(m.yaw, m.x, m.z);
       if (ft && typeof ft.agl_m === 'number') lastAglM = ft.agl_m;
       $('telemetry').innerHTML='CAM '+m.x.toFixed(1)+' · '+m.y.toFixed(2)+' · '+m.z.toFixed(1)+' · YAW '+Math.round(m.yaw*57.2958)+'° PITCH '+Math.round(m.pitch*57.2958)+'°<br>DRAW '+m.frames+' · '+m.status+(m.replay_follow?' · 3104 '+String(m.replay_state).toUpperCase()+(m.replay_altitude_m==null?'':' · H '+Number(m.replay_altitude_m).toFixed(1)+' m（椭球高）'):' · '+m.terrain_triangles+' △ DEM');
