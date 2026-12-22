@@ -1,6 +1,8 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function active_biome_json(): string;
+
 export function backend_name(): string;
 
 export function clear_replay_track(): void;
@@ -26,10 +28,22 @@ export function reset_view(): void;
 
 export function seek_replay_time(utc_ms: number): void;
 
+export function set_biome(index: number): void;
+
+export function set_biome_blend(a: number, b: number, t: number): void;
+
+export function set_biome_by_name(name: string): boolean;
+
 /**
  * Debug/evidence helper: teleport the walk camera to world (x, z) at eye height.
  */
 export function set_camera(x: number, z: number): void;
+
+/**
+ * Continuously morph terrain, water, sky, grass, atmosphere, and ecological props
+ * along the Afro-Palearctic flyway latitude (`70.0°N → 15.0°N`).
+ */
+export function set_flyway_latitude(lat_deg: number): string;
 
 export function set_input(forward: number, strafe: number, turn: number): void;
 
@@ -111,6 +125,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly active_biome_json: (a: number) => void;
     readonly backend_name: (a: number) => void;
     readonly clear_replay_track: () => void;
     readonly lanes_report: (a: number) => void;
@@ -120,7 +135,11 @@ export interface InitOutput {
     readonly replay_snapshot_json: (a: number) => void;
     readonly reset_view: () => void;
     readonly seek_replay_time: (a: number) => void;
+    readonly set_biome: (a: number) => void;
+    readonly set_biome_blend: (a: number, b: number, c: number) => void;
+    readonly set_biome_by_name: (a: number, b: number) => number;
     readonly set_camera: (a: number, b: number) => void;
+    readonly set_flyway_latitude: (a: number, b: number) => void;
     readonly set_input: (a: number, b: number, c: number) => void;
     readonly set_look: (a: number, b: number) => void;
     readonly set_mist: (a: number) => void;
@@ -140,14 +159,14 @@ export interface InitOutput {
     readonly snapshot_rgba: () => any;
     readonly start: (a: any) => any;
     readonly start_snapshot: (a: any) => any;
-    readonly __wasm_bindgen_func_elem_798: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_1426: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1426_35: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1426_36: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3422: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3424: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1427: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1427_34: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_821: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1477: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1477_40: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1477_41: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3477: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3479: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1478: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1478_39: (a: number, b: number, c: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
