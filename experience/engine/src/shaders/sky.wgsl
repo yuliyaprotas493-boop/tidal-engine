@@ -303,7 +303,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
     let sunset_glow = srgb_to_linear(vec3<f32>(1.00, 0.44, 0.16)) * pow(1.0 - elev, 3.6) * (0.35 + 0.95 * pow(sun_cos, 2.5)) * sunset_w;
     col += scene.sun_color_intensity.rgb * mie_band * 0.20 + sunset_glow * 0.42;
-    // Crisp photographic moon disc & subtle silver lunar halo at twilight / night (sun_dir.y < 0.24)
+    // Crisp photographic moon disc & subtle silver lunar halo at twilight / night (sun_dir.y < 0.18)
     let moon_vis = 1.0 - smoothstep(0.04, 0.24, sun_dir.y);
     if (moon_vis > 0.01 && elev > 0.04) {
         let moon_dir = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
@@ -576,7 +576,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let cap2_pos = vec3<f32>(-1380.0, 95.0 + hero_amp_l * 0.89 + 115.0, -2280.0) - cam_pos;
         let cd1 = normalize(cap1_pos);
         let cd2 = normalize(cap2_pos);
-        // Horizontally elongated lenticular saucer profile (narrow in elevation, wide in azimuth)
         let d_az1 = atan2(view_dir.x, -view_dir.z) - atan2(cd1.x, -cd1.z);
         let d_el1 = view_dir.y - cd1.y;
         let saucer1 = exp(-((d_az1 * d_az1) / 0.018 + (d_el1 * d_el1) / 0.00055));

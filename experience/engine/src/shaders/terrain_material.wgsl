@@ -777,7 +777,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 let tarn_mask = (1.0 - smoothstep(0.76, 1.00, tarn_r)) * flat_bowl * (1.0 - biome.biome_fx.x * 2.0);
                 let shore_rim = smoothstep(0.72, 0.96, tarn_r) * (1.0 - smoothstep(0.98, 1.18, tarn_r)) * flat_bowl * (1.0 - biome.biome_fx.x * 2.0);
                 if (shore_rim > 0.01) {
-                    // Wet dark alpine granite shore collar
                     m_lit = mix(m_lit, m_lit * 0.52, shore_rim * 0.65);
                 }
                 if (tarn_mask > 0.01) {
@@ -796,6 +795,45 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     let spec_t = pow(max(dot(n_tarn, half_t), 0.0), 220.0) * 1.15 * m_shad * scene.sun_color_intensity.w;
                     let tarn_final = mix(tarn_water, sky_refl_t, clamp(fres_t * 0.78, 0.08, 0.82)) + scene.sun_color_intensity.rgb * spec_t;
                     m_lit = mix(m_lit, tarn_final, tarn_mask);
+                }
+            }
+            // V45: Alpine hanging-valley meltwater cascades (高山悬谷融水瀑布) & glistening wet cliff aprons
+            if (height > 135.0 && height < 520.0 && normal.y < 0.84 && biome.biome_fx.x < 0.48) {
+                let c_warp = (fbm3_aa(uv_org, 0.012, fp) - 0.5) * 42.0;
+                // Cascade 1: NW Saddle Tarn overflow down North glacial wall; Cascade 2: East Cirque Tarn escarpment fall
+                let c1_x = abs(world.x - (-115.0 + sin(world.z * 0.004) * 38.0 + c_warp));
+                let c1_z = smoothstep(-2320.0, -2140.0, world.z) * (1.0 - smoothstep(-1680.0, -1480.0, world.z));
+                let c2_x = abs(world.x - (1465.0 + cos(world.z * 0.0045) * 34.0 + c_warp));
+                let c2_z = smoothstep(-2260.0, -2080.0, world.z) * (1.0 - smoothstep(-1720.0, -1540.0, world.z));
+                let steep_cliff = smoothstep(0.84, 0.56, normal.y) * smoothstep(140.0, 200.0, height) * (1.0 - smoothstep(450.0, 515.0, height));
+                let c_band = max((1.0 - smoothstep(14.0, 42.0, c1_x)) * c1_z, (1.0 - smoothstep(12.0, 36.0, c2_x)) * c2_z);
+                let wet_apron = max((1.0 - smoothstep(28.0, 74.0, c1_x)) * c1_z, (1.0 - smoothstep(24.0, 66.0, c2_x)) * c2_z) * steep_cliff * (1.0 - biome.biome_fx.x * 2.0);
+                if (wet_apron > 0.01) {
+                    // Dark wet glistening basalt/granite rock flanking the cascade
+                    let half_w = normalize(sun_dir + view_dir);
+                    let wet_spec = pow(max(dot(n_m, half_w), 0.0), 90.0) * 0.55 * m_shad * scene.sun_color_intensity.w;
+                    m_lit = mix(m_lit, m_lit * 0.46 + scene.sun_color_intensity.rgb * wet_spec, wet_apron * 0.72);
+                }
+                let fall_env = c_band * steep_cliff * (1.0 - biome.biome_fx.x * 2.0);
+                if (fall_env > 0.01) {
+                    // Winter icefall slowdown & cyan-white glacial ice tint when snow_w > 0.7
+                    let ice_w = smoothstep(0.68, 0.95, biome.biome_fx.y);
+                    let flow_speed = mix(24.0, 3.5, ice_w);
+                    let f_uv = vec2<f32>(world.x * 0.095 + world.z * 0.045, height * 0.048 + scene.time_params.x * flow_speed * 0.048);
+                    let foam_n = fbm3_aa(f_uv, 1.0, fp);
+                    let streaks = smoothstep(0.28, 0.74, foam_n) * (0.55 + 0.45 * sin(world.x * 0.35 + foam_n * 6.0));
+                    let fall_mask = clamp(fall_env * (0.42 + 0.58 * streaks), 0.0, 0.92);
+                    let foam_col = mix(srgb_to_linear(vec3<f32>(0.90, 0.96, 1.00)), srgb_to_linear(vec3<f32>(0.68, 0.88, 0.98)), ice_w * 0.65);
+                    let fall_lit = foam_col * (m_hemi * 1.15 + sun_direct(max(dot(n_m, sun_dir), 0.25)) * 1.12 * m_shad);
+                    m_lit = mix(m_lit, fall_lit, fall_mask);
+                }
+                // Backlit waterfall spray mist pooling softly at the foot of the cascades (140..255 m)
+                let mist_base = smoothstep(138.0, 178.0, height) * (1.0 - smoothstep(205.0, 260.0, height)) * wet_apron;
+                if (mist_base > 0.01) {
+                    let sp_n = fbm3_aa(world.xz * 0.018 - vec2<f32>(0.0, scene.time_params.x * 0.14), 1.0, fp);
+                    let spray_col = mix(biome.sky_horizon.rgb, srgb_to_linear(vec3<f32>(0.96, 0.98, 1.00)), 0.65)
+                        * (0.45 + 0.55 * clamp(scene.sun_color_intensity.w, 0.2, 1.25));
+                    m_lit = mix(m_lit, spray_col, clamp(mist_base * smoothstep(0.32, 0.78, sp_n) * 0.58, 0.0, 0.52));
                 }
             }
             base = mix(base, m_lit, m_env * (1.0 - forest_env * 0.65));
