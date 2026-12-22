@@ -90,7 +90,47 @@ function audioLabel(){
 }
 function audioPan(ctx){return ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain()}
 function audioSetPan(node,v){if(node.pan)node.pan.setTargetAtTime(clamp(v,-.8,.8),audioCtx.currentTime,.12)}
+// 背景音乐（集成第六片）：tsov 编曲渲染的 120 秒循环 ogg，与合成环境声同由声音按钮控制。
+// 懒创建：不开声不下载；play 被拒/加载失败只静默 BGM，不影响合成声。音量克制 0.35，面板打开 duck 一半。
+const BGM_VOL=.35;
+let bgm=null,bgmWant=false,bgmDucked=false,bgmTimer=0,bgmGen=0;
+function bgmTarget(){return bgmDucked?BGM_VOL*.5:BGM_VOL}
+function bgmFade(to,dur,done){
+ clearInterval(bgmTimer);bgmTimer=0;
+ if(!bgm)return;
+ const from=bgm.volume,t0=performance.now();
+ if(dur<=0||(to===0&&from===0)){bgm.volume=clamp(to,0,1);if(done)done();return} // 已静音不空等淡出
+ bgmTimer=setInterval(()=>{
+  const k=Math.min(1,(performance.now()-t0)/dur);
+  bgm.volume=clamp(from+(to-from)*k,0,1);
+  if(k>=1){clearInterval(bgmTimer);bgmTimer=0;if(done)done()}
+ },30);
+}
+function bgmStart(){ // 声音开启/回前台：手势或已授权上下文内调用，淡入约1.2秒
+ bgmWant=true;
+ const g=++bgmGen;
+ try{ // 同步异常只静默 BGM，不连带弄坏合成声
+  if(!bgm){bgm=new Audio('bgm-escort-v3.ogg');bgm.loop=true;bgm.preload='auto';bgm.volume=0}
+  bgmDucked=!!(routesOpen||arrivalOpen); // 起播前同步 duck，面板已开直接淡入到一半音量不被打断
+  if(bgm.paused)bgm.volume=0; // 被拒/外部暂停后重试从0淡入不硬切；淡出途中重开(paused=false)平滑接续
+  const p=bgm.play(); // promise 未结算即关声：resolve 后按 bgmWant 立即暂停，不误播
+  if(p&&p.then)p.then(()=>{if(!bgmWant&&bgm)bgm.pause()})
+   .catch(()=>{if(g===bgmGen&&bgm&&bgm.paused)bgmFade(0,0)}); // 被拒归零停定时器，下次重试仍淡入
+  bgmFade(bgmTarget(),1200);
+ }catch(e){}
+}
+function bgmStop(immediate=false){ // 关声音/隐藏：淡出约0.6秒后暂停保留进度；immediate 立即停
+ bgmWant=false;
+ if(!bgm)return;
+ if(immediate){bgmFade(0,0);bgm.pause();return}
+ bgmFade(0,600,()=>{if(!bgmWant&&bgm)bgm.pause()}); // 淡出途中重开则不暂停
+}
+function bgmDuck(on){ // 面板开合 duck：仅变化时淡变，audioSync 每120ms调用不重启淡入
+ on=!!on;if(on===bgmDucked)return;bgmDucked=on;
+ if(bgmWant&&bgm)bgmFade(bgmTarget(),250);
+}
 function audioSync(){
+ if(audioOn&&!document.hidden)bgmDuck(routesOpen||arrivalOpen); // duck 不被合成声挂起状态阻塞
  if(!audioOn||!audioCtx||!audioNodes||document.hidden||audioCtx.state!=='running')return;
  const t=audioCtx.currentTime,n=audioNodes;
  const alt=Number.isFinite(h)?h:targetHeight;
@@ -145,7 +185,7 @@ function audioResume(ctx,gesture=false){ // 回调核代次/ctx,防关声后异�
 }
 function audioFlushPending(){if(!audioPending)return;const p=audioPending;audioPending=null;clearTimeout(p.timer);audioTeardown(p.nodes,p.ctx)}
 function audioOff(immediate=false){
- audioOn=false;audioResumeFailed=false;audioGen++;audioLabel();escortLabel();
+ audioOn=false;audioResumeFailed=false;audioGen++;audioLabel();escortLabel();bgmStop(immediate);
  clearInterval(audioTimer);audioTimer=0;
  const ctx=audioCtx,nodes=audioNodes;audioCtx=null;audioNodes=null;
  if(!ctx||!nodes)return;
@@ -181,23 +221,25 @@ function audioOnStart(){
  audioOn=true;audioResumeFailed=false;audioNextWing=0;audioLabel();escortLabel();
  audioResume(ctx);
  master.gain.setTargetAtTime(AUDIO_MASTER_MAX*((routesOpen||arrivalOpen)?.35:1),ctx.currentTime,.25); // 淡入
+ bgmStart(); // 同手势内起 BGM（iOS 要求），与合成声一起淡入
  audioSync();audioTimer=setInterval(audioTick,120);
 }
 el('sound').onclick=()=>{
- if(audioOn&&audioCtx&&audioCtx.state!=='running'&&!audioResumeFailed){audioResume(audioCtx,true);return} // 待恢复先重试;重试已失败再点则关声,不锁死
+ if(audioOn&&audioCtx&&audioCtx.state!=='running'&&!audioResumeFailed){audioResume(audioCtx,true);bgmStart();return} // 待恢复先重试(合成声+BGM);重试已失败再点则关声,不锁死
  if(audioOn){audioOff();return}
- try{audioOnStart()}catch(e){audioOn=false;el('sound').textContent='声音不可用';el('sound').setAttribute('aria-pressed','false')}
+ try{audioOnStart()}catch(e){audioOff(true);el('sound').textContent='声音不可用';el('sound').setAttribute('aria-pressed','false')} // 起声中途抛错也清理合成声+BGM不残留
 };
 document.addEventListener('visibilitychange',()=>{
  if(!audioOn||!audioCtx)return;
- if(document.hidden){ // 先淡出再挂起,防截断微爆
+ if(document.hidden){ // 合成声先淡出再挂起防截断微爆;BGM 立即停(后台定时器节流,淡出回调会迟到误播)
+  bgmStop(true);
   const ctx=audioCtx;audioNodes.master.gain.setTargetAtTime(0,ctx.currentTime,.03);
   clearTimeout(audioVisTimer);
   audioVisTimer=setTimeout(()=>{if(document.hidden&&audioOn&&audioCtx===ctx)ctx.suspend().catch(()=>{})},180);
  }
- else{clearTimeout(audioVisTimer);audioResume(audioCtx)}
+ else{clearTimeout(audioVisTimer);audioResume(audioCtx);bgmStart()} // 回前台且声音开才恢复 BGM
 });
-addEventListener('pagehide',()=>{if(audioOn)audioOff(true);audioFlushPending()});
+addEventListener('pagehide',()=>{if(audioOn)audioOff(true);bgmStop(true);audioFlushPending()}); // 淡出途中离页也立即停,不自行出声
 function escortPoint(s){
  let i=0;while(i<ESCORT_SEG.length-1&&s>ESCORT_CUM[i+1])i++;
  const u=clamp((s-ESCORT_CUM[i])/ESCORT_SEG[i],0,1);
