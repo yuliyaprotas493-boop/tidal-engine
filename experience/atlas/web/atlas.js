@@ -107,6 +107,7 @@ function subtitleSync(){
 function hudSync(){
  const show=escort&&!arrivalOpen&&!routesOpen; // 面板开时隐藏,不抢焦点;关面板恢复(含终点100%)
  if(show!==hudShowCache){hudShowCache=show;el('hud').hidden=!show;el('subtitle').hidden=!show} // 显隐变了才写DOM
+ chapSync(); // 迷你轨在 #hud 内，非伴飞/面板开时随 HUD 隐藏，不遮挡画面
  if(!show)return;
  if(escortSeg()!==hudSeg)subtitleSync(); // 进度跨段即换章节字幕,不等下次按钮动作
  const p=clamp(escortS/ESCORT_LEN,0,1);
@@ -118,6 +119,18 @@ function hudSync(){
  if(txt!==hudTextCache){hudTextCache=txt;el('hudText').textContent=txt} // 文字变了才写DOM,防每帧抖动
  const fill=Math.round(p*1000)/10;
  if(fill!==hudFillCache){hudFillCache=fill;el('hudFill').style.width=fill+'%'}
+}
+
+// 章节轨（集成第十一片）：S1–S6 全程可见。当前章纯由 escort/night/escortSeg 派生，不新增时钟、不写死进度；
+// S3 可点直达伴飞（复用 enterEscort）；S5/S6 不可直达，点击提示抵达 S3 终点后在抵达面板继续夜航；
+// S1/S2/S4 待接入禁用明标，不冒充已实现。示意段非真实轨迹/非3104个体/非跨洲航线。
+let chapCache=-1;
+function currentChap(){if(!escort)return 0;return night?(escortSeg()>=5?6:5):3} // 夜航 seg4=S5、seg5/6=S6，与 hudSync 章名口径一致
+function chapSync(){
+ const cur=currentChap();
+ if(cur===chapCache)return; chapCache=cur;
+ document.querySelectorAll('#chapMini span').forEach(s=>{const on=+s.dataset.chap===cur;s.classList.toggle('on',on);if(on)s.setAttribute('aria-current','step');else s.removeAttribute('aria-current')});
+ for(let i=1;i<=6;i++){const b=el('chap'+i);if(!b)continue;if(i===cur)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')}
 }
 function exitEscort(){if(!escort)return;stopFlock();escort=false;escortPaused=false;night=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
 function toggleEscortPause(){
@@ -426,7 +439,7 @@ function setRoutes(open,restoreFocus=true){
  document.querySelectorAll('header,footer').forEach(n=>n.inert=open);
  const willArrive=!open&&arrivalPending; // 关路线即补弹抵达:跳过焦点/duck瞬切,直达抵达面板
  if(!willArrive)audioSync(); // 面板开合即时压低/恢复,不等tick
- if(open){keys.clear();touch.clear();if(!globeDrawn)drawGlobe();el('routesClose').focus()}
+ if(open){keys.clear();touch.clear();if(!globeDrawn)drawGlobe();chapCache=-1;chapSync();el('chapHint').textContent='';el('routesClose').focus()}
  else if(willArrive){arrivalPending=false;showArrival()}
  else if(restoreFocus)el('routes').focus();
 }
@@ -434,6 +447,9 @@ el('routes').onclick=()=>setRoutes(!routesOpen);
 el('routesClose').onclick=()=>setRoutes(false);
 el('routesBackdrop').onclick=e=>{if(e.target===el('routesBackdrop'))setRoutes(false)};
 el('route3104').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort();document.activeElement?.blur()}; // 先清抵达排队,防关路线面板瞬间闪弹
+el('chap3').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort();document.activeElement?.blur()}; // 与「开始伴飞」同一入口
+const chapNightHint=()=>{el('chapHint').textContent='S5、S6 不能直接跳：先飞完 S3 黄昏伴飞，抵达终点后在抵达面板点「继续夜航 · S5→S6（示意）」继续。'};
+el('chap5').onclick=chapNightHint; el('chap6').onclick=chapNightHint; // 不可直达，只给提示不假装跳转
 // 抵达面板（集成第四片）：终点自动弹；与路线面板互斥（路线面板开着时排队，关路线面板后补弹）。
 // 科研数字出处：项目研究报告主结论（Movebank 真轨迹）——六物种科研统计口径：
 // 追踪 409 只、检出 283 只、入圈 5,184 次；虚假繁荣未确认、无跨物种稳健去重区间

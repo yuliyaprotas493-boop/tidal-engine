@@ -23,6 +23,26 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 .routeWait{border:1px solid #ede8d644;min-height:44px;opacity:.55;cursor:not-allowed}
 .routeWait:hover{background:transparent;color:inherit}
 @media(max-width:740px){#routesPanel{padding:14px}}
+.chapRail{margin-top:12px;border:1px solid #ede8d644;border-radius:12px;padding:12px;background:#ffffff10}
+.chapRail h3{margin:0 0 4px;font-size:15px}
+.chapRail ol{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.chapRail li{min-width:0}
+.chapBtn{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;border:1px solid #ede8d633;border-radius:10px;padding:8px 10px;min-height:44px}
+.chapBtn:hover{background:#ede8d622;color:inherit}
+.chapBtn[aria-current="step"]{border-color:#efcb94;background:#efcb9422}
+.chapBtn:disabled{opacity:.55;cursor:not-allowed}
+.chapBtn:disabled:hover{background:transparent}
+.chapNo{flex:0 0 auto;font:600 12px monospace;color:#efcb94;border:1px solid #efcb94;border-radius:999px;padding:1px 7px;margin-top:1px}
+.chapBody{min-width:0;flex:1}
+.chapName{display:block;font-weight:600;font-size:13px}
+.chapDesc{display:block;font-size:11px;line-height:1.55;color:#e2e6db;margin-top:1px}
+.chapTag{flex:0 0 auto;font-size:11px;border:1px solid #ede8d655;border-radius:999px;padding:1px 7px;margin-top:1px;white-space:nowrap}
+.chapGo{border-color:#efcb94;color:#efcb94}
+#chapHint{margin:8px 0 0;font-size:12px;color:#efcb94}
+#chapMini{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+#chapMini span{font:600 10px monospace;border:1px solid #ede8d644;border-radius:999px;padding:1px 7px;color:#e2e6db;opacity:.65}
+#chapMini span.on{background:#efcb94;color:#183231;border-color:#efcb94;opacity:1}
+
 #arrivalBackdrop{position:fixed;inset:0;z-index:6;background:#091c2466;display:flex;align-items:center;justify-content:center}
 #arrivalBackdrop[hidden]{display:none}
 #arrivalPanel{box-sizing:border-box;width:min(92vw,460px);max-height:84vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#102528ec;border:1px solid #ede8d655;border-radius:14px;padding:18px;box-shadow:0 12px 40px #0009}
@@ -61,12 +81,25 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 <div id="status">正在载入湖区地形…</div>
 <footer><div><div id="wildlife" hidden><select id="ecoBird" aria-label="卡累利阿迁徙季物种"><option value="white-fronted-goose">白额雁</option><option value="barnacle-goose">白颊黑雁</option><option value="rough-legged-hawk">毛脚鵟</option></select>
 <button id="left" aria-label="左转">↶</button> <button id="right" aria-label="右转">↷</button> <button id="up">爬升</button> <button id="down">下降</button> <button id="coast" aria-pressed="false">滑翔</button>
-<span id="ecoText"></span></div><div id="clock"><label for="hour">示意太阳时 <output id="time"></output></label><input id="hour" type="range" min="0" max="24" step=".01"><button id="cycle">延时</button></div><div id="subtitle" hidden></div><div id="hud" hidden><div id="hudText"></div><div id="hudTrack"><div id="hudFill"></div></div></div><nav><button id="routes" aria-expanded="false" aria-controls="routesPanel">迁徙路线</button><button id="wild" aria-pressed="false">自由群飞</button><button id="escort" aria-pressed="false">3104 伴飞</button><button id="sound" aria-pressed="false" title="合成示意音（非真实录音）+ 背景音乐，默认关">声音：关</button><button id="fly">开始巡航</button><button id="cross">跨区北飞</button><button id="low">掠湖</button><button id="wide">俯瞰</button><button id="sun">正午</button><button id="dusk">暮光</button><button id="cloud">云中</button><button id="bounce" aria-pressed="true" title="G 键切换">反弹光</button><button id="reset">复位</button></nav><p>拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染</p></div>
+<span id="ecoText"></span></div><div id="clock"><label for="hour">示意太阳时 <output id="time"></output></label><input id="hour" type="range" min="0" max="24" step=".01"><button id="cycle">延时</button></div><div id="subtitle" hidden></div><div id="hud" hidden><div id="hudText"></div><div id="chapMini" role="group" aria-label="章节进度 S1 至 S6"><span data-chap="1">S1</span><span data-chap="2">S2</span><span data-chap="3">S3</span><span data-chap="4">S4</span><span data-chap="5">S5</span><span data-chap="6">S6</span></div><div id="hudTrack"><div id="hudFill"></div></div></div><nav><button id="routes" aria-expanded="false" aria-controls="routesPanel">迁徙路线</button><button id="wild" aria-pressed="false">自由群飞</button><button id="escort" aria-pressed="false">3104 伴飞</button><button id="sound" aria-pressed="false" title="合成示意音（非真实录音）+ 背景音乐，默认关">声音：关</button><button id="fly">开始巡航</button><button id="cross">跨区北飞</button><button id="low">掠湖</button><button id="wide">俯瞰</button><button id="sun">正午</button><button id="dusk">暮光</button><button id="cloud">云中</button><button id="bounce" aria-pressed="true" title="G 键切换">反弹光</button><button id="reset">复位</button></nav><p>拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染</p></div>
 <div id="meta">自由航览 · 光照与植被为示意 · 非历史航迹<br><a href="source.json" target="_blank">地形来源</a>　Tilezen / ESA WorldCover 2021<br><a id="quality"></a></div></footer>
 <div id="routesBackdrop" hidden><section id="routesPanel" role="dialog" aria-modal="true" aria-label="迁徙路线选择">
 <div class="routesHead"><div><small>地球 / 路线总览</small><h2>迁徙路线</h2></div><button id="routesClose">关闭</button></div>
 <figure class="routeOverview"><canvas id="globeCanvas" width="720" height="500" role="img" aria-label="地球总览示意图：正射投影地球与 3104 示意路线弧，起点芬兰草甸（S1 示意），终点卡累利阿湖区（示意段）。示意路线，非 3104 真实轨迹、非跨洲航线全程。"></canvas>
 <figcaption class="globeNote">地球总览 · 示意路线：芬兰草甸（S1 示意）→ 卡累利阿湖区（示意段）。非 3104 真实轨迹、非跨洲航线全程，私有轨迹不入公开仓。从总览选择一条路线，进入第三人称伴飞。</figcaption></figure>
+<section class="chapRail" aria-labelledby="chapTitle">
+<h3 id="chapTitle">全程章节 S1–S6</h3>
+<p>一条夜航的六章：现在能飞的是 S3，S5→S6 在抵达 S3 终点后继续；S1、S2、S4 待接入。示意段非真实轨迹、非 3104 个体数据、非跨洲航线全程；3104 白额雁是体验首例、非唯一。</p>
+<ol>
+<li><button class="chapBtn" id="chap1" disabled><span class="chapNo">S1</span><span class="chapBody"><span class="chapName">芬兰草甸</span><span class="chapDesc">生态样板场景：芬兰草甸的白颊黑雁与 3104 白额雁夜航不是同一案例。</span></span><span class="chapTag">待接入</span></button></li>
+<li><button class="chapBtn" id="chap2" disabled><span class="chapNo">S2</span><span class="chapBody"><span class="chapName">爬升（示意）</span><span class="chapDesc">起飞不在 3104 记录内，爬升为示意段，非真实轨迹。</span></span><span class="chapTag">待接入</span></button></li>
+<li><button class="chapBtn" id="chap3"><span class="chapNo">S3</span><span class="chapBody"><span class="chapName">黄昏伴飞 3104</span><span class="chapDesc">第三人称伴飞示意段，非真实轨迹回放、非 3104 个体数据。点此直接开始。</span></span><span class="chapTag chapGo">可飞</span></button></li>
+<li><button class="chapBtn" id="chap4" disabled><span class="chapNo">S4</span><span class="chapBody"><span class="chapName">鸟群</span><span class="chapDesc">真实个体与模拟成员分标呈现，模拟成员标「模拟」。</span></span><span class="chapTag">待接入</span></button></li>
+<li><button class="chapBtn" id="chap5" aria-describedby="chapHint"><span class="chapNo">S5</span><span class="chapBody"><span class="chapName">月落后暗夜（示意）</span><span class="chapDesc">同一示意段几何复用，非真实轨迹、非跨洲航线。</span></span><span class="chapTag">抵达后继续</span></button></li>
+<li><button class="chapBtn" id="chap6" aria-describedby="chapHint"><span class="chapNo">S6</span><span class="chapBody"><span class="chapName">黎明降落（示意）</span><span class="chapDesc">落地不在 3104 记录内，降落为示意段，非真实轨迹。</span></span><span class="chapTag">抵达后继续</span></button></li>
+</ol>
+<p id="chapHint" aria-live="polite"></p>
+</section>
 <div class="routeCard"><h3>白额雁 3104<span class="routeTag">首例 · 示意段</span></h3>
 <p>卡累利阿湖区黄昏伴飞（S3）。示意段，非真实轨迹回放；私有轨迹不入公开仓。</p>
 <button id="route3104" class="routeStart">开始伴飞</button></div>
