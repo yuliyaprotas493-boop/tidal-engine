@@ -227,7 +227,7 @@ fn prepare_survey_pass(
     };
     let lut = make("Production sky radiance", 48, 32, 1);
     let atlas = make("Shared surface / cloud atlas", size, size, 11);
-    let mut image = material.to_vec();
+    let mut image = std::borrow::Cow::Borrowed(material);
     let mut len = size;
     for level in 0..11 {
         let mut dest = atlas.as_image_copy();
@@ -266,7 +266,7 @@ fn prepare_survey_pass(
             }
         }
         len = half;
-        image = next;
+        image = std::borrow::Cow::Owned(next);
     }
     if grain.len() != 512 * 512 {
         return Err(err("Unexpected shared world grain"));
@@ -286,7 +286,7 @@ fn prepare_survey_pass(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    let mut a = grain.to_vec();
+    let mut a = std::borrow::Cow::Borrowed(grain);
     let mut side = 512usize;
     for level in 0..10 {
         let mut dst = noise.as_image_copy();
@@ -315,7 +315,7 @@ fn prepare_survey_pass(
             *v = ((a[k] as u16 + a[k + 1] as u16 + a[k + side] as u16 + a[k + side + 1] as u16 + 2)
                 / 4) as u8;
         }
-        a = next;
+        a = std::borrow::Cow::Owned(next);
         side = half;
     }
     let nv = noise.create_view(&Default::default());
