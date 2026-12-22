@@ -194,8 +194,8 @@ pub struct BiomeUniform {
     pub sky_zenith: [f32; 4],
     /// rgb: ground-bounce ambient multiplier; w: sun warmth tint (-0.2..+0.3)
     pub bounce_and_tint: [f32; 4],
-    /// V26 physical-world complexity channels (smoothly interpolated across latitudes):
-    /// x: arid_salt_pan (0..1: dry sabkha cracks, braided sandbars, Nile oasis knife-edge, aeolian glint)
+    /// V27 physical-world complexity channels (smoothly interpolated across latitudes):
+    /// x: arid_salt_pan (0..1: dry sabkha cracks, Nile oasis knife-edge, Sahel braided delta, aeolian glint)
     /// y: ice_aurora    (0..1: Arctic drift-ice floes, Alpine glacial shelf, snow diamond glint, aurora)
     /// z: horizon_ridge (0..1: distant 30-80km horizon mountain/mesa/headland silhouette & strata scale)
     /// w: water_clarity (-1..+1: -1 dendritic Wadden mudflat/marsh tannin, +1 Adriatic crystal caustics)
@@ -975,6 +975,76 @@ pub fn scatter_biome_props(
             yaw_deg,
             scale,
             y_off: -0.06,
+            tint: [1.0, 1.0, 1.0],
+        });
+    }
+
+    // 4. V28: Vast Mid-to-Far 3D Spatial Flight Belt (165-820 m, 96 hero landforms & groves)
+    // Gives unmistakable 3D vertical parallax when soaring, banking & diving across all 8 biomes.
+    let far_count = 96u32;
+    for fi in 0..far_count {
+        let fs = base_seed.wrapping_add(fi.wrapping_mul(193_496_63).wrapping_add(81_919));
+        let ang = (fi as f32 / far_count as f32) * std::f32::consts::TAU * 3.0 + (rand01(fs + 1) - 0.5) * 0.32;
+        let rad = 165.0 + rand01(fs + 2).powf(0.85) * 655.0;
+        let x = ang.cos() * rad;
+        let z = ang.sin() * rad - 20.0;
+        let y = terrain.sample_height(x, z);
+        if y < water_level_m + 0.30 {
+            continue;
+        }
+        let yaw_deg = rand01(fs + 3) * 360.0;
+        let scale = 1.85 + rand01(fs + 4) * 1.65;
+        let pick = fi % 4;
+        let part = match biome {
+            BiomeId::Finland => match pick {
+                0 | 2 => "B11_AlpineCragLarch",
+                1 => "B27_AlpineGlacialMoraineRidge",
+                _ => "B21_FinlandBoardwalkWatchtower",
+            },
+            BiomeId::Tundra => match pick {
+                0 | 2 => "B32_TundraPingosIceLedge",
+                1 => "B27_AlpineGlacialMoraineRidge",
+                _ => "B14_ArcticDriftwoodIce",
+            },
+            BiomeId::Wadden => match pick {
+                0 | 2 => "B29_WaddenTidalCreekSluice",
+                1 => "B09_WaddenGroynesDike",
+                _ => "B10_WaddenWindmillShed",
+            },
+            BiomeId::Alpine => match pick {
+                0 | 2 => "B27_AlpineGlacialMoraineRidge",
+                1 => "B11_AlpineCragLarch",
+                _ => "B25_AlpineValaisStadelBarn",
+            },
+            BiomeId::Adriatic => match pick {
+                0 | 2 => "B28_AdriaticKarstSeaCliffArch",
+                1 => "B03_AdriaticCypress",
+                _ => "B04_AdriaticOliveTerrace",
+            },
+            BiomeId::Levant => match pick {
+                0 | 2 => "B30_EgyptRedSeaCoralHeadland",
+                1 => "B06_LevantAcaciaWadi",
+                _ => "B28_AdriaticKarstSeaCliffArch",
+            },
+            BiomeId::Egypt => match pick {
+                0 | 2 => "B30_EgyptRedSeaCoralHeadland",
+                1 => "B07_EgyptDatePalm",
+                _ => "B20_EgyptDesertDuneShrubs",
+            },
+            BiomeId::Sahel => match pick {
+                0 | 2 => "B31_SahelInselbergGraniteKopje",
+                1 => "B12_SahelBaobab",
+                _ => "B19_SahelTermiteMoundGrass",
+            },
+        };
+        out.push(BiomePlacement {
+            source: BiomeAssetSource::HeroKit,
+            part,
+            x,
+            z,
+            yaw_deg,
+            scale,
+            y_off: -0.25,
             tint: [1.0, 1.0, 1.0],
         });
     }

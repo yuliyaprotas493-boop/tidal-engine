@@ -169,43 +169,56 @@ impl SpatialBody {
         let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
         let fwd_input = if inp.flyway_cruise && inp.forward.abs() < 0.05 { 0.42 } else { inp.forward };
 
-        // Coordinated aerodynamic banking when turning or strafing
-        let bank_input = (inp.strafe * 0.75 - inp.turn * 0.95).clamp(-1.0, 1.0);
-        let target_roll = -bank_input * 0.20;
-        self.roll += (target_roll - self.roll) * (1.0 - (-dt * 5.5).exp());
+        // V28: Visceral aerodynamic banking + gravity-assisted rapid dive & energy swoop
+        let bank_input = (inp.strafe * 0.85 - inp.turn * 1.05).clamp(-1.0, 1.0);
+        let target_roll = -bank_input * 0.34;
+        self.roll += (target_roll - self.roll) * (1.0 - (-dt * 6.5).exp());
 
-        // Energy conservation: diving boosts speed, climbing trades speed smoothly
-        let dive_boost = (-self.pitch - 0.10).max(0.0) * 18.0;
-        let base_speed = if inp.role == 2 { 25.5 } else { 20.5 };
-        let desired_speed = (base_speed + dive_boost).clamp(15.0, 44.0);
+        // True gravity-assisted dive acceleration (up to 92 m/s stoop) & climb energy exchange
+        let dive_ratio = (-self.pitch - 0.08).max(0.0);
+        let climb_ratio = (self.pitch - 0.12).max(0.0);
+        let dive_boost = dive_ratio * 58.0 + dive_ratio * dive_ratio * 24.0;
+        let base_speed = if inp.role == 2 { 30.0 } else { 24.0 };
+        let desired_speed = (base_speed + dive_boost - climb_ratio * 5.0).clamp(16.0, 92.0);
 
         let wind_drift = Vec3::new(inp.wind_xz[0], 0.0, inp.wind_xz[1]) * (inp.wind_strength * 1.4);
-        let target_vel = (forward_3d * fwd_input + right * inp.strafe) * desired_speed + wind_drift * 0.25;
-        let k_vel = 1.0 - (-dt * 5.2).exp();
+        // Active gravity plunge vector when pitching steeply down even with light forward input
+        let gravity_plunge = if self.pitch < -0.22 {
+            Vec3::new(0.0, -((-self.pitch - 0.22) * 32.0), 0.0)
+        } else {
+            Vec3::ZERO
+        };
+        let target_vel = (forward_3d * fwd_input + right * inp.strafe) * desired_speed
+            + wind_drift * 0.25
+            + gravity_plunge;
+        let k_vel = 1.0 - (-dt * 4.8).exp();
         self.velocity += (target_vel - self.velocity) * k_vel;
 
-        let limit = inp.world_half_m * 0.42;
-        let mut nx = (self.position.x + self.velocity.x * dt).clamp(-limit, limit);
-        let mut nz = (self.position.z + self.velocity.z * dt).clamp(-limit, limit);
-        if inp.flyway_cruise && (nx.abs() > 140.0 || nz < -150.0 || nz > 90.0) {
+        // V28: Zero invisible walls — seamless wide-horizon toroidal wrap at ±78% of tile half-extent
+        let wrap_half = (inp.world_half_m * 0.78).max(1200.0);
+        let mut nx = self.position.x + self.velocity.x * dt;
+        let mut nz = self.position.z + self.velocity.z * dt;
+        if nx > wrap_half { nx -= wrap_half * 2.0; } else if nx < -wrap_half { nx += wrap_half * 2.0; }
+        if nz > wrap_half { nz -= wrap_half * 2.0; } else if nz < -wrap_half { nz += wrap_half * 2.0; }
+        if inp.flyway_cruise && (nx.abs() > 420.0 || nz < -450.0 || nz > 260.0) {
             nx = 0.0;
             nz = 24.0;
         }
 
         // Thermal updraft pockets over warm sunlit slopes/meadows
         let thermal_wave = ((nx * 0.035).sin() * (nz * 0.035).cos()).max(0.0);
-        let thermal_lift = if thermal_wave > 0.60 { (thermal_wave - 0.60) * 12.0 } else { 0.0 };
+        let thermal_lift = if thermal_wave > 0.60 { (thermal_wave - 0.60) * 14.0 } else { 0.0 };
         self.in_thermal = thermal_lift > 0.1;
 
-        // Vertical motion follows 3D aim ray (velocity.y) + Space/Shift override + thermal lift
-        let vertical_vel = self.velocity.y + inp.vertical * 15.0 + thermal_lift;
-        let ground = ground_y(nx, nz).max(inp.water_level_m);
+        // Vertical motion follows 3D aim ray + Space/Shift rapid climb/dive + thermal lift (ceiling 1450 m)
+        let vertical_vel = self.velocity.y + inp.vertical * 26.0 + thermal_lift;
+        let _ground = ground_y(nx, nz).max(inp.water_level_m);
         let (rx, rz) = push_out_obstacles(nx, nz, self.position.y + vertical_vel * dt, 1.4, obstacles);
         let final_g = ground_y(rx, rz).max(inp.water_level_m);
-        let next_y = (self.position.y + vertical_vel * dt).clamp(final_g + 2.2, final_g + 135.0);
+        let next_y = (self.position.y + vertical_vel * dt).clamp(final_g + 1.8, final_g + 1450.0);
 
         self.position = Vec3::new(rx, next_y, rz);
-        self.soaring_alt_m = (self.position.y - final_g).clamp(2.2, 135.0);
+        self.soaring_alt_m = (self.position.y - final_g).clamp(1.8, 1450.0);
         self.airspeed_mps = self.velocity.length();
         self.agl_m = self.soaring_alt_m;
         self.wading = false;

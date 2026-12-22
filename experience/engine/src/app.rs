@@ -1488,7 +1488,14 @@ impl Engine {
             _ => Mat4::look_at_rh(self.position, target, cam_up),
         };
         let zoom = if self.scope && !self.replay_follow { 3.0 } else { 1.0 };
-        let fov = 2.0 * (34f32.to_radians().tan() / zoom).atan();
+        // V28: Dynamic aerodynamic FOV widens smoothly during high-speed dives & swoops (68° -> 88°)
+        let speed_fov_deg = if self.soaring_mode && !self.replay_follow && !self.scope {
+            let sp_t = ((self.spatial.airspeed_mps - 22.0) / 62.0).clamp(0.0, 1.0);
+            34.0 + sp_t * 10.0
+        } else {
+            34.0
+        };
+        let fov = 2.0 * (speed_fov_deg.to_radians().tan() / zoom).atan();
         // Higher near plane improves Depth32Float far-field precision by up to 8.5x, eliminating distant Z-fighting.
         let near_m = if self.soaring_mode { 0.85 } else { 0.25 };
         let projection = Mat4::perspective_rh(fov, width / height, near_m, 20_000.0);
