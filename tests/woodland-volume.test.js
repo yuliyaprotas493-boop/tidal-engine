@@ -2,7 +2,9 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const {readFileSync}=require('node:fs')
 const {resolve}=require('node:path')
-const woodlandModule=import('data:text/javascript;base64,'+readFileSync(resolve(__dirname,'../experience/web/passage-woodland.js')).toString('base64'))
+const source=readFileSync(resolve(__dirname,'../experience/web/passage-woodland.js'),'utf8')
+const site='data:text/javascript;base64,'+readFileSync(resolve(__dirname,'../experience/web/tree-sites.mjs')).toString('base64')
+const woodlandModule=import('data:text/javascript;base64,'+Buffer.from(source.replace('./tree-sites.mjs',site)).toString('base64'))
 class Attribute{
  constructor(a,n){this.array=a;this.itemSize=n}
  setUsage(){}
@@ -18,7 +20,7 @@ class Geometry{
 const T={InstancedBufferAttribute:Attribute,Float32BufferAttribute:Attribute,InstancedBufferGeometry:Geometry}
 test('林地近远分配逐株守恒，地面接触影仍保留全体，进入高空后无近切片',async()=>{
  const layers=[],{drawWoodland}=await woodlandModule
- const {positions,update}=drawWoodland(T,g=>layers.push(g),2000)
+ const {positions,update}=drawWoodland(T,g=>layers.push(g),2000,false,{grain:new Uint8Array(512*512),meta:new Uint8Array(416*2*4),floor:()=>0,eye:()=>0,cover:()=>0})
  const far=layers.find(g=>g.attr.cell),near=layers.find(g=>g.attr.grove)
  const src=new Float32Array(800*2)
  for(let i=0;i<800;i++){src[i*2]=.5+((i%29)-14)*.00002;src[i*2+1]=.5+(Math.floor(i/29)-14)*.000021}
@@ -43,6 +45,6 @@ test('林冠是无损 WebP，尺寸含紧裁标记行，且体积不超过替换
  assert.equal(a.toString('ascii',8,16),'WEBPVP8L')
  assert.equal(a[20],0x2f)
  const size=a.readUInt32LE(21)
- assert.equal((size&0x3fff)+1,768);assert.equal(((size>>>14)&0x3fff)+1,641)
+ assert.equal((size&0x3fff)+1,768);assert.equal(((size>>>14)&0x3fff)+1,834)
  assert.ok(a.length<=225118)
 })

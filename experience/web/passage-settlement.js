@@ -1,11 +1,12 @@
-import {roofIndex} from './passage-roofs.mjs'
+import {readWoodMask} from './wood-roof-mask.mjs'
+import {roofIndex,visibleSiteIndices} from './passage-roofs.mjs'
 import * as T from 'three'
 import {GLTFLoader} from '../flight-studio/lib/GLTFLoader.js'
 const west=25.84,east=26.075,south=58.92,north=59.05
 const inside=(lon,lat)=>lon>west+.0006&&lon<east-.0006&&lat>south+.0004&&lat<north-.0004
 const nx=(east-west)*111320*Math.cos((south+north)*Math.PI/360), nz=(north-south)*111320
 export function settlements(scene,uniforms,common,canvas,enabled){
- let collision=null
+ let collision=null,writeVisibility=null,woodSource=null,woodMeta=null
  const unusedCast=uniforms.siteCast?.value;
  let caster=null
  function solarFootprint(renderer,p){
@@ -150,11 +151,25 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
  }`})
+ // Missing, stale and offline-mismatched assets never erase a yard tree: a
+ // slow exact query against the actual loaded roof is the fallback.
+ async function loadWoodMask(buf,meta,id){
+  try{
+   const [response,sha]=await Promise.all([fetch(globalThis.maps?.woodRoof||new URL('koeru-wood-roofs.bin.gz',import.meta.url),{signal:abort.signal}),crypto.subtle.digest('SHA-256',buf)])
+   if(!response.ok||!response.body||disposed||id!==epoch)return null
+   const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+   return readWoodMask(data,sha,meta)
+  }catch{return null}
+ }
  async function load(id){
   const response=await fetch(globalThis.maps?.village||new URL('tutorial-villages.glb.gz',import.meta.url),{signal:abort.signal});
   if(!response.ok||!response.body)throw Error('unavailable geometry');if(disposed||id!==epoch)return
   const buf=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   if(disposed||id!==epoch)return
+  // Do not hold the first visible roof for the woodland look-up. Only this
+  // publicly loaded teaching town ever requests the optional, revision-bound mask.
+  let maskJob=null
+  if(woodMeta)maskJob=loadWoodMask(buf,woodMeta,id)
   const loaded=await new GLTFLoader().parseAsync(buf,'')
   const cells=[],chunks=[];let vertices=0,faces=0
   loaded.scene.traverse(m=>{
@@ -180,7 +195,11 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   g.setAttribute('position',new T.BufferAttribute(coords,3,true));g.setAttribute('uv',new T.BufferAttribute(anchors,2,true))
   active=new T.BufferAttribute(new Uint32Array(faces),1);active.setUsage(T.DynamicDrawUsage);g.setIndex(active);g.setDrawRange(0,0)
   model=new T.Mesh(g,material);model.frustumCulled=false;model.renderOrder=-1;scene.add(model)
-  groups=cells;bank=indices;collision=roofIndex(coords,anchors,bank,groups);canvas.dataset.village='ready'
+  groups=cells;bank=indices;writeVisibility=visibleSiteIndices(groups,bank,active);collision=roofIndex(coords,anchors,bank,groups);
+  const source=collision,zero=()=>0;
+  woodSource={near:(u,v)=>u>(west-.001-15)/18&&u<(east+.001-15)/18&&v>(south-.001-51)/9&&v<(north+.001-51)/9,contains:(u,v)=>source(u,v,zero)!==null}
+  if(maskJob)maskJob.then(mask=>{if(mask&&!disposed&&id===epoch&&collision===source){woodSource={mask};canvas.dataset.woodRoof='baked'}})
+  canvas.dataset.village='ready'
  }
  function update(lon,lat,yaw){
   if(!enabled||disposed)return
@@ -192,20 +211,14 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   const key=Math.floor(x/125)+'/'+Math.floor(z/125)+'/'+Math.round(yaw*12);
   if(key===last)return
   last=key
-  let end=0;const ex=Math.sin(yaw),ez=-Math.cos(yaw)
-  for(const t of groups){
-   const dx=t.x-x,dz=t.z-z,depth=dx*ex+dz*ez,cross=dx*ez-dz*ex;
-   if(depth< -900||dx*dx+dz*dz>3900*3900||Math.abs(cross)>1500+Math.max(0,depth)*1.05)continue
-   active.array.set(bank.subarray(t.start,t.start+t.count),end);end+=t.count
-  }
-  active.clearUpdateRanges();active.addUpdateRange(0,end);active.needsUpdate=true;model.geometry.setDrawRange(0,end);model.visible=end>0
+  const end=writeVisibility(x,z,yaw);model.geometry.setDrawRange(0,end);model.visible=end>0
   canvas.dataset.siteTriangles=String(end/3)
  }
  function unload(){
-  ++epoch;collision=null;if(caster){caster.g.dispose();caster.mat.dispose();caster.target.dispose();caster=null;uniforms.siteCast.value=unusedCast;uniforms.siteCastPower.value=0;delete canvas.dataset.shadowBuilds}abort?.abort();abort=null;asked=false;retry=0;bank=active=null;groups=[];last='';
+  ++epoch;writeVisibility=null;collision=woodSource=null;delete canvas.dataset.woodRoof;if(caster){caster.g.dispose();caster.mat.dispose();caster.target.dispose();caster=null;uniforms.siteCast.value=unusedCast;uniforms.siteCastPower.value=0;delete canvas.dataset.shadowBuilds}abort?.abort();abort=null;asked=false;retry=0;bank=active=null;groups=[];last='';
   if(model){scene.remove(model);model.geometry.dispose();model=null}
   delete canvas.dataset.village;delete canvas.dataset.siteTriangles;
  }
- return {update,solarFootprint,objectAt,unload,roofAt:(u,v,ground)=>collision?.(u,v,ground)??null,roofCeiling:(u0,v0,u1,v1,ground)=>collision?.upperBound(u0,v0,u1,v1,ground)??-Infinity,hasRoofs:()=>collision!==null,dispose(){disposed=true;unload();material.dispose()}}
+ return {update,solarFootprint,objectAt,unload,woodFootprints:(meta)=>{woodMeta=meta;return woodSource},roofAt:(u,v,ground)=>collision?.(u,v,ground)??null,roofCeiling:(u0,v0,u1,v1,ground)=>collision?.upperBound(u0,v0,u1,v1,ground)??-Infinity,hasRoofs:()=>collision!==null,dispose(){disposed=true;unload();material.dispose()}}
 }
 
