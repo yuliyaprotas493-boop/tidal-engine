@@ -56,6 +56,20 @@ export function treeField(options){
  }
  // The root centre matters. A crown can grow naturally across a roof edge.
  // The returned 26-bit mask is the single renderer + collision contract.
+ let fineRevision=null
+ const habitatMasks=new Map()
+ function habitatMask(U,V,i=Math.floor(U*C),j=Math.floor(V*D)){
+  // Root locations are procedural. Only place them in surveyed tree-cover cells;
+  // a canopy at the water margin can still overhang the shore.
+  const f=options.habitat?.()
+  if(f!==fineRevision){habitatMasks.clear();fineRevision=f}
+  if(!f||!f(U,V))return 0
+  const key=i+':'+j;if(habitatMasks.has(key))return habitatMasks.get(key)
+  let bits=0
+  for(const tree of cached(i,j,U,V)){const k=f(tree.u,tree.v);if(k&&k!==10)bits|=1<<tree.k}
+  if(habitatMasks.size>=512)habitatMasks.delete(habitatMasks.keys().next().value)
+  habitatMasks.set(key,bits);return bits
+ }
  let lastFootprints=null
  function excluded(U,V,i=Math.floor(U*C),j=Math.floor(V*D)){
   const f=options.footprints?.();if(!f)return 0
@@ -73,11 +87,11 @@ export function treeField(options){
   for(let j=cy-dy;j<=cy+dy;j++)for(let i=cx-dx;i<=cx+dx;i++){
    const [U,V]=seedCell(i,j,alpine),key=i+':'+j
    if(((U-u)*wx)**2+((V-v)*wy)**2>radius**2||cover(U,V)!==10)continue
-   const stems=cached(i,j,U,V),omitted=excluded(U,V,i,j)
+   const stems=cached(i,j,U,V),omitted=excluded(U,V,i,j)|habitatMask(U,V,i,j)
    for(const s of stems){if((omitted>>>s.k)&1)continue;const x=(s.u-u)*wx,z=(v-s.v)*wy;if(x*x+z*z<=(reach+2)**2)out.push({s,x,z})}
   }return out
  }
- return {around,excluded,clear(){cache.clear();masks.clear()}}
+ return {around,excluded,habitatMask,clear(){cache.clear();masks.clear();habitatMasks.clear()}}
 }
 // The four (eight/nine-sided) trunk ring centres/radii match the geometry
 // generated in youngWood, rotated by each actual stem phase. Tapered collision

@@ -9,6 +9,8 @@ import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
+import {riisaStudyCover} from './study-cover.mjs'
+import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {makeChaseArm,projectWorldOffset} from './passage-camera.js'
@@ -114,11 +116,11 @@ vec3 throughDeck(vec3 direction,float distKm,vec3 terrain){
 
 `
 const sky=`
-varying vec3 skyRay;
+varying vec3 skyRay; flat varying vec3 fixedZenith,fixedHaze; flat varying vec2 solarBearing; flat varying vec4 deckFrame,sunFrame;
 void main(){
  vec3 d=normalize(skyRay);
  float h=max(.001,d.y);
- vec3 zenith=skyBase(vec3(0.,1.,0.));
+ vec3 zenith=fixedZenith;
  vec3 col=skyBase(d);
  vec2 bearing=world(vec2(d.x,-d.z));
  // 恒星取样球面方向，随时间绕天极旋转。云层投影到地理坐标。
@@ -126,7 +128,7 @@ void main(){
  if(daylight<1.){
  vec3 ray=vec3(bearing.x,d.y,bearing.y);
  vec3 pole=normalize(vec3(0.,.83,.56));
- vec3 q=ray*cos(sidereal)+cross(pole,ray)*sin(sidereal)+pole*dot(pole,ray)*(1.-cos(sidereal));
+ vec3 q=ray*sunFrame.y+cross(pole,ray)*sunFrame.x+pole*dot(pole,ray)*(1.-sunFrame.y);
  vec2 grid=vec2(atan(q.x,q.z),asin(clamp(q.y,-1.,1.)))*108.;
  float seed=rnd(floor(grid));
  float radius=length(fract(grid)-.2-.6*vec2(rnd(floor(grid)+4.),rnd(floor(grid)+9.)));
@@ -140,23 +142,23 @@ void main(){
  vec2 slope=bearing/(.074+h);
  vec2 p=base+slope*(cloudLevel()-eye*.001)+wind;
  float cloud=clouds(p);
- vec2 lightDir=world(vec2(sun.x,-sun.z));
+ vec2 lightDir=solarBearing;
  float edge=cloud-clouds(p+lightDir*2.35);
  float veil=clouds(base+slope*(7.-eye*.001)+wind*.53);
  float high=smoothstep(.32+.12*(.55-weatherAir.x)*weatherAir.w,.72+.12*(.55-weatherAir.x)*weatherAir.w,veil)*smoothstep(.006,.11,h);
  // The last bank recedes by optical path, not a horizontal clipping band.
  float distant=mix(smoothstep(.008,.075,h),1.-exp(-h*(10.+10.*cloud)),weatherAir.w);
- float below=mix(1.,1.-smoothstep(cloudLevel()-.08,cloudLevel()+.15,eye*.001),weatherAir.w);
+ float below=deckFrame.x;
  // Fractional broken-cloud field: a dry open sector should be clear blue
  // with isolated veils, not a second low grey deck painted across all bearings.
- float overcast=mix(1.,smoothstep(.06,.46,weatherAir.x),weatherAir.w);
- high*=mix(1.,.14+.86*smoothstep(.14,.80,weatherAir.x),weatherAir.w);
+ float overcast=deckFrame.y;
+ high*=deckFrame.z;
  float low=cloudDeck(cloud)*distant*below*overcast;
  vec3 silver=mix(vec3(.033,.046,.069),vec3(.74,.79,.82),daylight);
  float facing=max(0.,dot(d,sun));
  // High veils keep light slightly longer. A low opaque deck cannot self-light
  // at nautical night, nor can it glow equally in all azimuths.
- float solarBand=smoothstep(-.125,-.008,sun.y)*(1.-smoothstep(.045,.31,sun.y));
+ float solarBand=deckFrame.w;
  vec3 ember=solarBand*vec3(.61,.205,.061)*exp(-5.6*h)*(.05+1.23*facing*facing);
  col=mix(col,silver*.59+ember,high*.73);
  float sunward=facing;
@@ -164,12 +166,12 @@ void main(){
  vapour+=ember*(.32+sunward)*(.76+edge);
  vapour*=.76+.45*smoothstep(-.09,.12,edge);
  float angular=length(d-sun),disk=1.-smoothstep(.0035,.0065,angular);
- col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),smoothstep(.02,.37,sun.y))*
-   (disk*1.2+.38*exp(-21.*angular))*smoothstep(-.007,.009,sun.y);
+ col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),sunFrame.z)*
+   (disk*1.2+.38*exp(-21.*angular))*sunFrame.w;
  float rain=clamp(weatherAir.z/4.8,0.,1.)*weatherAir.w;
  vapour*=1.-.23*rain;
  col=mix(col,vapour,low*.98);
- col=mix(col,skyBase(vec3(0.,.10,-1.))*(.80+.15*daylight),
+ col=mix(col,fixedHaze*(.80+.15*daylight),
           rain*.32*(1.-smoothstep(.02,.34,h)));
  col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y)*overcast;
  col+=airglow(d)+stars*(1.-low)*(1.-high);
@@ -231,6 +233,7 @@ void main(){
 }`
 
 const ground=`
+${studyHabitatGLSL}
 uniform sampler2D landmarks,siteRoad;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
 void main(){
@@ -254,6 +257,7 @@ void main(){
   (1.-smoothstep(4.4,5.1,dist))*smoothstep(.02,.24,patchData.a);
  layers=mix(layers,vec4(patchData.rgb,smoothstep(.52,.91,patchData.a)),blend);
  wet=mix(wet,1.-smoothstep(.26,.49,patchData.a),blend);
+ float observedBog;float habitatMix=studyHabitat(uv0,dist,layers,wet,observedBog);
  // A small public vector survey, not an aerial photograph or a flight record.
  // Attribute only the categories covered by the source; outside it preserve
  // the regional teaching palette and all real land-cover observations.
@@ -300,6 +304,10 @@ void main(){
  c=mix(c,canopy,forest);
  // Different physical parcels, woodland margins, roads and drainage lines
  // share the same location as the terrain. Do not paint source photo lighting.
+ // Off-survey the parcel, stream and road weights are exactly zero. Keep the
+ // generic town colour without running that entire material on regional ground.
+ float visualWet=0.,verge=0.,roughness=.5,aggregate=0.,closeRoad=0.,road=0.;
+ if(localMap>0.){
  float farm=localMap*smoothstep(.035,.30,marks.g);
  float parcel=clamp((marks.g-.34)*1.57,0.,1.);
  vec2 cropAxis=vec2(cos(parcel*5.4),sin(parcel*5.4));
@@ -309,8 +317,8 @@ void main(){
              .083*(fieldGrain-.5)*(1.-smoothstep(.0015,.015,footprintKm));
  c=mix(c,cropColour,farm*.77);
  c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
- float visualWet=0.,verge=0.,roughness=.5,aggregate=0.,closeRoad=0.;
- float road=localMap*smoothstep(.03,.64,marks.b);
+
+ road=localMap*smoothstep(.03,.64,marks.b);
  // Wide-area 9m markings remain the fallback. The optional current teaching geometry
  // resolves the same road corridors down to 1.875 m/texel without sharpening or widening roads.
  vec2 laneUV=(uv0-roadRect.xy)*roadRect.zw;
@@ -358,6 +366,7 @@ void main(){
  roadTone*=1.-visualWet*.22*closeRoad;
  c=mix(c,mix(mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),roadTone,detailRoad),road*(1.-water)*mix(.91,.97,detailRoad));
  c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
+ }else c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
 
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
@@ -398,6 +407,8 @@ void main(){
  float road=lane*(1.-smoothstep(.18,.73,length(footprint)));
  float district=rnd(floor(streets/6.));
  c*=1.-town*(1.-localMap)*(road*.48+.24*(1.-district));
+ // At full daylight the night term contributes exactly zero.
+ if(daylight<1.){
  float lamps=smoothstep(.74,.91,textureLod(grainMap,(p*44.+.5)/512.,0.).r)*grain+.058*(1.-grain);
  lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,log2(max(1.,footprintKm*6.))).r);
  // 居住区内的光点按像素足迹展宽。远处只保留微光。
@@ -409,6 +420,7 @@ void main(){
  // 单像素覆盖整条街区时切换到平均亮度，避免窗口随镜头跳闪。
  float windows=mix(core*step(.51,rnd(lampCell+19.)),.032,smoothstep(.025,.089,footprintKm));
  c+=vec3(1.,.45,.13)*(lamps*.18+windows*.83+road*(.046+.14*district))*town*(1.-daylight);
+ }
  }
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
@@ -461,7 +473,13 @@ void main(){
   c=mix(c,lake,water);
   // 积水与草甸交错，避免把一整格湿地画成水塘。
   float pools=smoothstep(.35,.75,.48*textureFine+.36*grove+.16*coarse);
-  c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83);
+  c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83*(1.-observedBog));
+  // Sphagnum / graminoid colour is illustrative; only the habitat polygon is data.
+  // It is not a 2014 observation, a species inventory or a record of a pool.
+  vec3 bog=mix(vec3(.073,.072,.030),vec3(.170,.132,.060),.55*grove+.45*textureFine);
+  bog*=.80+.25*coarse+.13*textureFine;
+  c=mix(c,bog,observedBog*(1.-water));
+
  }
  c=mix(vec3(.027,.045,.064)*(.45+daylight),c,smoothstep(.01,.19,mask));
  // Shared, periodically rebuilt footprint from the actual local roof and wall triangles.
@@ -489,7 +507,8 @@ void main(){
  float pocket=min(depth,12.)*mistPocket*belowLayer*(.009+.055*dawn);
  vec3 lowAir=horizon(d)+airglow(d);
  vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket));
- panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
+ // No second sky lookup before the far blend; downward rays reuse the horizon.
+ if(dist>35.)panorama=mix(panorama,d.y<=0.?lowAir:skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
  gl_FragColor=vec4(throughDeck(d,dist,panorama),1.);
  #include <colorspace_fragment>
 }`
@@ -735,14 +754,17 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  grainMap.wrapS=grainMap.wrapT=T.RepeatWrapping
  grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
- const nearby=localGround(T,canvas)
+ const nearby=localGround(T,canvas);
+ const study=riisaStudyCover(T,publicTeaching&&!alpine);
+ const studyAt=(u,v)=>study.sample(15+18*u,51+9*v);
+ const mappedCover=(u,v)=>studyAt(u,v)||nearby.objectAt(u,v);
  const marks=new Uint8Array(512*512)
  const contact=new T.DataTexture(marks,512,512,T.RedFormat)
  contact.minFilter=contact.magFilter=T.LinearFilter
  contact.needsUpdate=true
  const contactOrigin=new T.Vector2()
  const updateContact=contactShadows(marks)
- const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
+ const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
@@ -801,14 +823,22 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   mesh.frustumCulled=false;mesh.renderOrder=order;layer.scene.add(mesh)
  }
  surface(new T.PlaneGeometry(2,2),// 相机旋转是线性变换。四个顶点只做一次，片元内再将插值视线归一化。
-  `varying vec3 skyRay;
+  `varying vec3 skyRay; flat varying vec3 fixedZenith,fixedHaze; flat varying vec2 solarBearing; flat varying vec4 deckFrame,sunFrame;
    uniform vec2 optics;
    uniform float pitch,roll;
    void main(){
     vec3 d=vec3(position.xy*optics,-1.);
     d.xy=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*d.xy;
     d.yz=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch))*d.yz;
+    // Per-frame coefficients are identical at the four sky vertices.
+    // Flat interpolation avoids recomputing them at each native-resolution pixel.
+    deckFrame=vec4(mix(1.,1.-smoothstep(cloudLevel()-.08,cloudLevel()+.15,eye*.001),weatherAir.w),
+       mix(1.,smoothstep(.06,.46,weatherAir.x),weatherAir.w),mix(1.,.14+.86*smoothstep(.14,.80,weatherAir.x),weatherAir.w),
+       smoothstep(-.125,-.008,sun.y)*(1.-smoothstep(.045,.31,sun.y)));
+    sunFrame=vec4(sin(sidereal),cos(sidereal),smoothstep(.02,.37,sun.y),smoothstep(-.007,.009,sun.y));
     skyRay=d;
+    fixedZenith=skyBase(vec3(0.,1.,0.));fixedHaze=skyBase(vec3(0.,.10,-1.));
+    solarBearing=world(vec2(sun.x,-sun.z));
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
  surface(new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132),`
@@ -827,8 +857,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
  const stemMetadata=readStemRows(woodland.image)
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,footprints:()=>village.woodFootprints(stemMetadata),floor:sampleFloor,eye:()=>un.eye.value,
-    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&nearby.objectAt(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints:()=>village.woodFootprints(stemMetadata),floor:sampleFloor,eye:()=>un.eye.value,
+    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&mappedCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
  const forest=forestSafety(trees.field,sampleFloor,alpine)
  trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
@@ -1047,8 +1077,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
   if(publicTeaching&&!alpine)nearby.update(u,v,dt)
+  if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:nearby.objectAt,alpine)
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:mappedCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
   const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h)
   if(nearCount!==lastNear){
@@ -1074,7 +1105,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    }
   }else un.lowPass.value=0
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
-  return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
+  return (!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
@@ -1082,7 +1113,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   treeSweep:trees.sweep,
   dispose(){
   disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  contact.dispose();street.dispose();nearby.dispose()
+  contact.dispose();street.dispose();nearby.dispose();study.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()

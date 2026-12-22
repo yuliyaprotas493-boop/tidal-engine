@@ -18,3 +18,5 @@ pub mod flock_lifecycle;
 pub mod culling;
 pub mod microclimate;
 pub mod spatial_physics;
+
+pub mod geo_surface;
