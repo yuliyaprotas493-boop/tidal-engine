@@ -1,11 +1,15 @@
 import {voyageLog,mapView} from './passage-log.js'
-import {passage,readPassage,fieldNotes,teachingRoute,flightProfile} from './passage.mjs'
+import {passage,readPassage,fieldNotes,teachingRoute,flightProfile,flightClock,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  let view=screen
  let demo=false,points,log
- let notes=[],running=false,render=null,route,ms,start,end,last=0,frame=0,pitch=-.18,drag,loading=false
+ let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
  const status=$('passageStatus'),slider=$('passageRange'),toggle=$('passageToggle')
+ const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
+ const steady=matchMedia('(prefers-reduced-motion: reduce)')
+ let cameraTime=0,preset=0
+ speed.onchange=()=>clock.rate(+speed.value,performance.now())
  let record=null,world=null
  const clean=$('viewOnly')
  function scenery(on){
@@ -23,11 +27,12 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  $('passageExit').onclick=leave
  box.oncancel=e=>{e.preventDefault();leave()}
- function play(on){last=0;running=on;toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){clock.reset();clock.rate(+speed.value,performance.now());running=on;toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
-  const dt=last&&!document.hidden?Math.max(0,(now-last)/1000):0
-  last=now
-  if(running)ms=Math.min(end,ms+dt*1000*Number($('passageSpeed').value))
+  const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
+  ms=Math.min(end,ms+step.travel)
+  const moving=rig.step(cameraTime?Math.max(0,(now-cameraTime)/1000):0,steady.matches||!!drag)
+  cameraTime=now
   if(ms===end){play(false);scenery(false)}
   clean.hidden=ms===end
   const stamp=Math.round(ms),p=route.at(stamp)
@@ -35,7 +40,10 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(p){p.ms=stamp;p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
   if(p){
-   const cover=render(p,running?Math.min(.09,dt):0,0,pitch,running?dt:0)
+   const {pitch,side,range}=rig.camera
+   p.side=side;p.range=range
+   const cover=render(p,step.seconds,0,pitch,step.seconds)
+   if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
    status.textContent=label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
    $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
@@ -44,23 +52,44 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   $('passageNote').textContent=p&&encounter&&ms-encounter.ms<1500000?new Date(encounter.ms).toISOString().slice(11,16)+' UTC · '+encounter.note:''
   slider.value=ms-start
   $('passageTime').textContent=new Date(ms).toISOString().slice(5,19).replace('T',' ')+' UTC'
-  if(running)frame=requestAnimationFrame(draw)
+  if(running||moving)frame=requestAnimationFrame(draw)
  }
  function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
  toggle.onclick=()=>{if(ms===end)ms=start;play(!running);redraw()}
  slider.oninput=()=>{play(false);ms=start+Number(slider.value);redraw()}
- document.addEventListener('visibilitychange',()=>{last=0})
+ document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0})
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
- screen.onpointerdown=e=>{drag=e.clientY;screen.setPointerCapture(e.pointerId)}
- screen.onpointerup=screen.onpointercancel=()=>drag=null
- screen.onpointermove=e=>{
-  if(drag==null)return
-  pitch=Math.max(-.39,Math.min(.03,pitch+(e.clientY-drag)*.002));drag=e.clientY
+ const shot=$('passageShot')
+ const shots=[[0,-.18,1],[1.26,-.135,.76],[-1.26,-.135,.76],[0,-.21,.68]]
+ const titles=['跟飞','右侧','左侧','近景']
+ shot.onclick=()=>{
+  preset=(preset+1)%shots.length
+  rig.aim(...shots[preset]);shot.textContent=titles[preset]
+  cameraTime=performance.now();view.focus();redraw()
+ }
+ function custom(){
+  preset=-1;shot.textContent='复位'
+  cameraTime=performance.now()
   if(!running)redraw()
+ }
+ screen.onpointerdown=e=>{
+  if(!e.isPrimary)return
+  drag={x:e.clientX,y:e.clientY};screen.setPointerCapture(e.pointerId)
+ }
+ screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{if(e.isPrimary)drag=null}
+ screen.onpointermove=e=>{
+  if(!drag||!e.isPrimary)return
+  rig.drag((e.clientX-drag.x)*3/innerWidth,(e.clientY-drag.y)*.65/innerHeight)
+  drag={x:e.clientX,y:e.clientY};custom()
+ }
+ screen.onwheel=e=>{
+  e.preventDefault()
+  rig.zoom(Math.exp(Math.sign(e.deltaY)*.1));custom()
  }
  box.onkeydown=e=>{
   e.stopPropagation()
   if(!render||e.repeat)return
+  if(e.code==='KeyC'&&view===screen&&!e.ctrlKey&&!e.metaKey)shot.click()
   if(e.code==='KeyH'&&!clean.hidden&&!e.ctrlKey&&!e.metaKey)clean.click()
   if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
   if(e.key==='Escape'&&box.classList.contains('view-only')){e.preventDefault();scenery(false)}
@@ -119,6 +148,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
     $('passageID').textContent+=' · 航图'
     $('passageCredits').textContent='航图模式 · 线条为定位之间的估算路径 · ESA WorldCover 2021 © ESA'
    }
+   shot.hidden=view!==screen
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false

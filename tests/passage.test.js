@@ -72,3 +72,29 @@ test('地形和分类图使用独立分辨率，单通道数据可供着色器�
   assert.equal(bytes[25],0)
  }
 })
+
+test('帧间换速只影响切换后航程，振翅不跟随倍率',async()=>{
+ const {flightClock}=await api
+ const clock=flightClock(180)
+ assert.deepEqual(clock.read(1000),{travel:0,seconds:0})
+ clock.rate(1,1100)
+ clock.rate(60,1200)
+ const step=clock.read(1500)
+ assert.equal(step.travel,36100)
+ assert.equal(step.seconds,.5)
+ clock.reset()
+ assert.deepEqual(clock.read(90000),{travel:0,seconds:0})
+ assert.deepEqual(clock.read(90500),{travel:30000,seconds:.5})
+})
+test('跟拍平滑过渡，环视和缩放有边界，减少动态直接到位',async()=>{
+ const {escortCamera}=await api
+ const r=escortCamera()
+ r.aim(1.26,-.135,.76)
+ assert.ok(r.step(.05,false))
+ assert.ok(r.camera.side>0&&r.camera.side<1.26)
+ r.drag(9,-9);r.zoom(.01)
+ assert.equal(r.step(0,true),false)
+ assert.deepEqual(r.camera,{side:1.55,pitch:-.38,range:.66})
+ r.drag(-9,9);r.zoom(10);r.step(0,true)
+ assert.deepEqual(r.camera,{side:-1.55,pitch:.015,range:1.65})
+})

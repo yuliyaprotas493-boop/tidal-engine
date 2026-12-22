@@ -17,6 +17,15 @@ with sync_playwright() as pw:
     page.click('#passageToggle')
     page.wait_for_function("()=>passageToggle.textContent==='继续'")
     stamp = page.input_value('#passageRange')
+    sample=page.get_attribute('#passageCanvas','data-sample')
+    page.click('#passageShot')
+    page.wait_for_function("()=>passageCanvas.dataset.camera.startsWith('1.260,')")
+    page.keyboard.press('c')
+    page.wait_for_function("()=>passageCanvas.dataset.camera.startsWith('-1.260,')")
+    page.keyboard.press('c')
+    page.wait_for_function("()=>passageCanvas.dataset.camera.endsWith(',0.680')")
+    assert page.get_attribute('#passageCanvas','data-sample')==sample
+    assert page.input_value('#passageRange')==stamp
     page.click('#viewOnly')
     assert page.is_hidden('#passageControls') and page.is_visible('#passageID')
     page.keyboard.press('Escape')
@@ -24,7 +33,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width': 390, 'height': 844})
     page.wait_for_function("()=>passageCanvas.height>passageCanvas.width")
     assert page.input_value('#passageRange') == stamp
-    assert page.evaluate("()=>passageSpeed.getBoundingClientRect().right<viewOnly.getBoundingClientRect().left")
+    assert page.evaluate("()=>passageShot.getBoundingClientRect().right<viewOnly.getBoundingClientRect().left")
     page.keyboard.press('h')
     assert page.is_hidden('#passageControls')
     page.eval_on_selector('#passageRange',"el=>{el.value=el.max;el.dispatchEvent(new Event('input'))}")

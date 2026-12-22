@@ -96,3 +96,55 @@ export function flightProfile(arr,ms){
  const t=(ms-a.time)/(b.time-a.time)
  return a.height+(b.height-a.height)*t*t*(3-2*t)
 }
+
+// 记录时间按倍速推进，鸟的骨骼使用真实经过的秒数。拖动和后台恢复不补帧。
+export function flightClock(rate){
+ let last=null,travel=0,seconds=0
+ function advance(now){
+  if(last!==null){
+   const elapsed=Math.max(0,now-last)
+   travel+=elapsed*rate
+   seconds+=elapsed/1000
+  }
+  last=Math.max(last??now,now)
+ }
+ return {
+  rate(value,now){
+   if(last!==null)advance(now)
+   rate=value
+  },
+  reset(){last=null;travel=seconds=0},
+  read(now){
+   advance(now)
+   const step={travel,seconds:Math.min(seconds,1)}
+   travel=seconds=0
+   return step
+  }
+ }
+}
+
+// 相对镜头朝向，左右转动不会改写航点或航速。
+export function escortCamera(){
+ const camera={side:0,pitch:-.18,range:1}
+ const goal={...camera}
+ const limit=(v,a,b)=>Math.min(b,Math.max(a,v))
+ return {
+  camera,
+  aim(side,pitch,range){Object.assign(goal,{side,pitch,range})},
+  drag(dx,dy){
+   goal.side=limit(goal.side+dx,-1.55,1.55)
+   goal.pitch=limit(goal.pitch+dy,-.38,.015)
+  },
+  zoom(factor){goal.range=limit(goal.range*factor,.66,1.65)},
+  step(dt,snap){
+   const f=snap?1:1-Math.exp(-8*dt)
+   let moving=false
+   for(const k of Object.keys(camera)){
+    camera[k]+=(goal[k]-camera[k])*f
+    if(Math.abs(camera[k]-goal[k])<.0001)camera[k]=goal[k]
+    else moving=true
+   }
+   return moving
+  }
+ }
+}

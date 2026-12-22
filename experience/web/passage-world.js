@@ -253,7 +253,7 @@ export async function makeWorld(canvas){
   previousStamp=p.ms
   const follow=steady?0:lag*.075
   const roll=steady?0:-lag*.057
-  const heading=p.yaw-follow
+  const heading=p.yaw-follow+p.side
   un.roll.value=roll
   const w=Math.round(quality*Math.min(1600,innerWidth*devicePixelRatio,Math.sqrt(1300000*innerWidth/innerHeight))),h=Math.round(w*innerHeight/innerWidth)
   const u=(p.lon-15)/18,v=(p.lat-51)/9
@@ -271,7 +271,7 @@ export async function makeWorld(canvas){
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
-  layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll})
+  layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
   return coverAt(p)
  }
  return {render,coverAt}

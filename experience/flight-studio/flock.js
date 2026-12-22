@@ -65,13 +65,13 @@ export class FlightLayer{
   }
   this.canvas.dataset.ready=id;this.canvas.hidden=false
  }
- draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,follow=0,roll=0}){
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,follow=0,roll=0,side=0,rangeScale=1}){
   const flock=this.flock;if(!flock)return
   if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
   const cam=this.camera
   cam.aspect=w/h;cam.fov=(.66+.10*clamp((950-alt)/650,0,1))*180/Math.PI
   cam.updateProjectionMatrix();cam.rotation.set(pitch,-look,roll,'YXZ')
-  const range=(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
+  const range=rangeScale*(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
   const sunHour=(hour-12)*Math.PI/12
   this.sun.position.set(-Math.sin(sunHour),.15+.46*Math.cos(sunHour),.86*Math.cos(sunHour)-.08).applyAxisAngle(new T.Vector3(0,1,0),yaw)
   if(solar)this.sun.position.copy(solar)
@@ -94,7 +94,7 @@ export class FlightLayer{
    p.mixer.update(dt)
    const bob=.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
    p.root.position.set(p.x+range*follow,p.y-range*.128+bob,p.z-range)
-   p.root.rotation.set(lift*.14-(coast?.08:0),-follow-p.vx*.12,-flock.bank*.47-p.vx*.09,'YXZ')
+   p.root.rotation.set(lift*.14-(coast?.08:0),side-follow-p.vx*.12,-flock.bank*.47-p.vx*.09,'YXZ')
   }
   this.r.render(this.scene,cam)
   this.canvas.dataset.sample=[flock.members.length,flock.time.toFixed(3),flock.members[0].beat.time.toFixed(4),flock.bank.toFixed(3)].join(',')
