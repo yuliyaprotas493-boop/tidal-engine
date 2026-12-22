@@ -1,8 +1,10 @@
+import {cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
+import {roadDetail} from './passage-streets.js'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
-import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
@@ -16,15 +18,19 @@ async function wingmateIndices(){
  if(!r.ok)throw Error('wingmate index unavailable')
  return r.arrayBuffer()
 }
-function lazyWingmates(layer){
+// Cross network latency beside the hero when the launch already needs a flock.
+function wingmatePacket(){return Promise.all([import('./wingmates.js'),wingmateIndices()]).catch(()=>null)}
+function lazyWingmates(layer,early){
  let near=null,pending=false,dead=false,retryAfter=0
  return {
   draw(q,point,attitude,time,dt,pixels,inView){
    if(near)return near.draw(q,point,attitude,time,dt,pixels,inView)
    if(!dead&&!pending&&inView&&pixels>16&&(!retryAfter||performance.now()>=retryAfter)){
     pending=true
-    Promise.all([import('./wingmates.js'),wingmateIndices()])
-     .then(([m,b])=>{if(!dead)near=m.nearWingmates(layer,b,companionDither)}).catch(()=>{retryAfter=performance.now()+30000}).finally(()=>{pending=false})
+    const packet=early||wingmatePacket();early=null
+    // Build only after this first visible frame yields; do not put another
+    // skeleton/shader batch on the critical first world draw.
+    packet.then(pair=>{if(!pair)throw Error('wingmate detail unavailable');if(!dead)near=pair[0].nearWingmates(layer,pair[1],companionDither)}).catch(()=>{retryAfter=performance.now()+30000}).finally(()=>{pending=false})
    }return 0
   },
   hide(){near?.hide()},dispose(){dead=true;near?.dispose()}
@@ -34,6 +40,7 @@ const common=`
 uniform vec2 origin,scaleUV,heading;
 uniform vec4 detailBounds,detailWeights;
 uniform vec2 tileGrid;
+uniform sampler2D siteCast;uniform vec4 siteCastRect;uniform float siteCastPower;
 uniform sampler2D contact;
 uniform vec2 contactOrigin;
 uniform float lowPass;
@@ -218,7 +225,7 @@ void main(){
 }`
 
 const ground=`
-uniform sampler2D landmarks;uniform float landmarkReady;
+uniform sampler2D landmarks,siteRoad;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
 void main(){
  vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
@@ -297,8 +304,20 @@ void main(){
  c=mix(c,cropColour,farm*.77);
  c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
  float road=localMap*smoothstep(.03,.64,marks.b);
+ // Wide-area 9m markings remain the fallback. The optional current teaching geometry
+ // resolves the same road corridors down to 1.875 m/texel without sharpening or widening roads.
+ vec2 laneUV=(uv0-roadRect.xy)*roadRect.zw;
+ float detailRoad=0.,major=smoothstep(.61,.83,marks.b);
+ if(roadRect.z>0.&&localMap>.0&&dist<1.5&&all(greaterThan(laneUV,vec2(0.)))&&all(lessThan(laneUV,vec2(1.)))){
+  vec2 edges=min(laneUV,1.-laneUV);detailRoad=smoothstep(.012,.085,min(edges.x,edges.y))*(1.-smoothstep(.8,1.5,dist));
+  vec2 sampleRoad=texture2D(siteRoad,laneUV).rg;
+  float nearEdge=1.-smoothstep(.00045,.0024,footprintKm);
+  float coverage=mix(sampleRoad.r,smoothstep(.13,.87,sampleRoad.r),.77*nearEdge);
+  road=mix(road,localMap*coverage,detailRoad);
+  major=mix(major,smoothstep(.31,.66,sampleRoad.g/max(.009,sampleRoad.r)),detailRoad);
+ }
  float stream=localMap*smoothstep(.525,.83,marks.a);
- c=mix(c,mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),road*(1.-water)*.91);
+ c=mix(c,mix(mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),mix(vec3(.29,.242,.179),vec3(.129,.133,.126),major)*(.78+.25*fine),detailRoad),road*(1.-water)*mix(.91,.97,detailRoad));
  c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
 
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
@@ -399,6 +418,12 @@ void main(){
   c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83);
  }
  c=mix(vec3(.027,.045,.064)*(.45+daylight),c,smoothstep(.01,.19,mask));
+ // Shared, periodically rebuilt footprint from the actual local roof and wall triangles.
+ if(siteCastPower>.002&&localMap>.0&&dist<1.20){
+  vec2 shadowUV=(uv0-siteCastRect.xy)*siteCastRect.zw+.5;
+  float edge=min(min(shadowUV.x,shadowUV.y),min(1.-shadowUV.x,1.-shadowUV.y));
+  if(edge>.0)c*=1.-siteCastPower*texture2D(siteCast,shadowUV).r*smoothstep(0.,.10,edge);
+ }
  // 局部遮蔽贴合树根、墙脚。固定地面网格避免随镜头滑动。
  if(lowPass>0.&&dist<1.2){
   vec2 contactUV=(uv0-contactOrigin)*vec2(1120.,1000.)/2.56+.5;
@@ -552,7 +577,7 @@ function escortMesh(scene,un,detail){
  }
 }
 
-export async function makeWorld(canvas,alpine=false,publicTeaching=false){
+export async function makeWorld(canvas,alpine=false,publicTeaching=false,startInFlock=false){
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
@@ -561,6 +586,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  // land or high-altitude play if a shoreline module is absent or late.
  let seaReady=null,disposed=false
  const sea=alpine?null:import('./passage-sea.js').then(m=>seaReady=m,()=>null)
+ const wingStart=publicTeaching&&startInFlock?wingmatePacket():null
  const [,maps]=await Promise.all([
   layer.load('white-fronted-goose',true,1),
   Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href))),
@@ -665,23 +691,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  contact.minFilter=contact.magFilter=T.LinearFilter
  contact.needsUpdate=true
  const contactOrigin=new T.Vector2()
- function imprint(points,n,stride){
-  const sx=1/1120,sy=1/1000
-  for(let k=0;k<n*stride;k+=stride){
-   const x=256+Math.round((points[k]-contactOrigin.x)/sx*200)
-   const y=256+Math.round((points[k+1]-contactOrigin.y)/sy*200)
-   if(x<5||y<5||x>=507||y>=507)continue
-   const width=stride===2?1:.54+.23*points[k+2]
-   for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
-    const index=(y+j)*512+x+i
-    const z=Math.max(0,1-(i*i/width+j*j)/18)
-    marks[index]=Math.max(marks[index],235*z*z)
-   }
-  }
- }
+ const updateContact=contactShadows(marks)
  const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
+ un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
@@ -717,10 +731,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  dome.minFilter=dome.magFilter=T.LinearFilter;dome.generateMipmaps=false;dome.needsUpdate=true
  un.skyRadiance={value:dome}
  const updateDome=skyView(skyPixels)
+ un.siteRoad={value:contact};un.roadRect={value:new T.Vector4()};
+ const street=roadDetail(T,un,canvas,publicTeaching&&!alpine);
  const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
  const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
  const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
- const detail=lazyWingmates(layer),escort=escortMesh(layer.scene,un,detail)
+ const detail=lazyWingmates(layer,wingStart),escort=escortMesh(layer.scene,un,detail)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
@@ -846,7 +862,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
-  requestSite(p.lon,p.lat)
+  requestSite(p.lon,p.lat);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -952,7 +968,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
-  village.update(p.lon,p.lat,heading)
+  village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,p)
   if(alpine)canvas.dataset.houses='0'
   else{
    houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
@@ -967,17 +983,16 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
   if(un.lowPass.value>.01){
    const sx=1/1120,sy=1/1000
    contactOrigin.set(Math.round(u/sx*200)*sx/200,Math.round(v/sy*200)*sy/200)
-   marks.fill(0)
-   imprint(cells.array,groveCount,2)
-   imprint(lots.array,houses.instanceCount,4)
-   contact.needsUpdate=true
+   if(updateContact(contactOrigin.x,contactOrigin.y,cells.array,groveCount,lots.array,houses.instanceCount)){
+    contact.needsUpdate=true
+   }
   }else un.lowPass.value=0
-  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range})
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
   disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  contact.dispose();nearby.dispose()
+  contact.dispose();street.dispose();nearby.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
