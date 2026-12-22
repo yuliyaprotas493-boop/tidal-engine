@@ -79,3 +79,17 @@ test('verified point bird guides a gentle turn with lag; a sudden peel-away rest
  p.yaw+=1.6;r=simulate(w,p,1.5);assert.equal(r.role,'solo');assert(!r.guiding)
  r=simulate(w,p,16);assert(Math.abs(r.course-r.baseCourse)<influenced*.15)
 })
+
+test('an established point bird can guide a modest bend in either direction without drifting off a parallel lane',()=>{
+ for(const side of [-1,1]){
+  const p=home();p.speed=20;p.yaw=-2.599;const f=createWildFlock(p);let s=simulate(f,p,2)
+  p.speed=25;while(s.forward<1.4){move(p,1/60);s=f.step(p,1/60)}
+  p.speed=20.65;s=simulate(f,p,1.4);assert.equal(s.role,'leader')
+  const yaw=p.yaw,course=s.course
+  for(let i=0;i<360;i++){
+   p.yaw=yaw+side*17*deg*Math.min(1,(i+1)/55)
+   move(p,1/60);s=f.step(p,1/60);assert.equal(s.role,'leader');assert(Math.abs(s.turnRate)<=.18)
+  }
+  assert(Math.abs(s.lateral)<3);assert(side*(s.course-course)>12*deg)
+ }
+})

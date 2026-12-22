@@ -30,8 +30,11 @@ export function createWildFlock(start){
   const guides=leading&&snap.forward>-.7&&snap.forward<18&&
    Math.abs(snap.lateral)<7&&snap.distance<18&&Math.abs(error)<.70&&
    Math.abs(p.speed-travelSpeed)<Math.max(4,cruise*.28)&&Math.abs(p.altitude-h0)<7
-  const targetRate=clamp(guides?.86*error:-.24*wrap(trim),-.18,.18)
-  turnRate+=(targetRate-turnRate)*(-Math.expm1(-dt/.82))
+  // Recover the leader's line as well as their heading. With heading alone a
+  // moderate bend leaves the flock on a parallel line outside joining range.
+  const intercept=guides?clamp(snap.lateral/30,-.22,.22):0
+  const targetRate=clamp(guides ? 1.3*(error+intercept) : -.24*wrap(trim),-.18,.18)
+  turnRate+=(targetRate-turnRate)*(-Math.expm1(-dt/(guides ? .42 : .82)))
   const oldTrim=trim
   trim=wrap(trim+turnRate*dt)
   if(!guides&&Math.abs(trim)<1e-7&&Math.abs(turnRate)<1e-7){trim=0;turnRate=0}
