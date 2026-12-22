@@ -81,7 +81,8 @@ fn shadow_factor(wp: vec3<f32>, ndotl: f32) -> f32 {
 // 0..0.5 m darkens 45% -> 0. Disabled together with shadows (G key).
 fn contact_ao(aux: f32) -> f32 {
     if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
-    return mix(0.55, 1.0, smoothstep(0.0, 0.5, aux));
+    if (aux < 0.0) { return 1.0; }
+    return mix(0.46, 1.0, smoothstep(0.0, 0.72, aux));
 }
 
 // ---- Linear pipeline helpers (item 1: sun/ambient/fog from SceneUniform) ----
@@ -217,10 +218,31 @@ fn value_noise(p: vec2<f32>) -> f32 {
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
-    output.clip_position = camera.view_proj * vec4<f32>(input.position, 1.0);
+    var pos = input.position;
+    // V49: Organic canopy wind sway + leaf-cluster flutter synced 1:1 to V48 traveling wind-gust fronts.
+    // Strictly gated to foliage crowns (aux < -0.01) so birds, barn/post, boulders, and rigid trunks stay stationary.
+    let wind_strength = scene.time_params.w;
+    if (input.aux < -0.01 && input.color.r >= -0.45 && wind_strength > 0.0001) {
+        let t = scene.time_params.x;
+        let raw_w = vec2<f32>(scene.flow_dir.z, scene.flow_dir.w);
+        let w_dir = raw_w / max(length(raw_w), 0.0001);
+        let w_perp = vec2<f32>(-w_dir.y, w_dir.x);
+        let front_phase = dot(pos.xz, w_dir) * 0.14 - t * 2.05 + value_noise(pos.xz * 0.042) * 3.1;
+        let gust_front = 0.5 + 0.5 * sin(front_phase);
+        let crown_phase = t * 1.45 + dot(pos.xz, vec2<f32>(0.18, 0.13));
+        let sway = sin(crown_phase) * 0.55 + sin(crown_phase * 1.63 + 1.1) * 0.22 + gust_front * 0.65;
+        let side = cos(crown_phase * 0.85 + dot(pos.xz, vec2<f32>(0.11, -0.17))) * 0.30;
+        let amp = clamp(wind_strength, 0.0, 2.2) * 0.095 * (1.0 + 0.50 * gust_front);
+        let disp = w_dir * (sway * amp) + w_perp * (side * amp);
+        let flutter = sin(t * 4.3 + dot(pos, vec3<f32>(1.7, 2.3, 1.9))) * 0.022 * clamp(wind_strength, 0.0, 1.8);
+        pos.x += disp.x + w_perp.x * flutter;
+        pos.z += disp.y + w_perp.y * flutter;
+        pos.y += flutter * 0.35 - min(length(disp) * 0.14, 0.035);
+    }
+    output.clip_position = camera.view_proj * vec4<f32>(pos, 1.0);
     output.normal = input.normal;
     output.color = input.color;
-    output.world_position = input.position;
+    output.world_position = pos;
     output.aux = input.aux;
     output.uv = input.uv;
     return output;
@@ -283,9 +305,31 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         albedo = input.color * grain;
     }
 
-    // V25: Real-world prop-to-terrain cohesion (world weathering + upward snow/dust/salt coat + biome ground bounce)
+    // V25+V49: Real-world prop-to-terrain cohesion (trunk-base moss/soil grounding, foliage seasonal hue, weathering)
+    let is_foliage = input.aux < -0.01 || foliage_sss > 0.25;
+    let is_barn = abs(wp.x) < 3.0 && wp.z > 0.45 && wp.z < 4.9;
     let macro_var = 0.90 + 0.20 * value_noise(wp.xz * 0.085);
     albedo *= macro_var;
+    // V49: Trunk-base & boulder ground-contact moss/soil/dust skirt so 3D props sit physically rooted in V47/V48 terrain
+    if (!is_foliage && !is_barn && input.aux >= 0.0 && input.aux < 1.25) {
+        let base_g = 1.0 - smoothstep(0.0, 1.15, input.aux);
+        let streak = value_noise(vec2<f32>(wp.x * 2.4 + wp.z * 2.4, wp.y * 1.65));
+        let ground_skirt = mix(biome.ground_main.rgb * 0.72, biome.ground_low.rgb * 0.88, biome.biome_fx.x);
+        let moss_mask = base_g * (0.34 + 0.44 * streak) * (1.0 - smoothstep(0.75, 0.96, n_eff.y) * 0.5);
+        albedo = mix(albedo, ground_skirt, clamp(moss_mask, 0.0, 0.62));
+        rough = mix(rough, 0.94, base_g * 0.5);
+    }
+    // V49: Photographic botanical crown hue richness (golden-amber birch / alpine larch accents synced with V40/V48 groves)
+    if (is_foliage) {
+        let tree_id = value_noise(wp.xz * 0.068 + vec2<f32>(7.3, -4.1));
+        let boreal_w = (1.0 - biome.biome_fx.x * 0.90) * (1.0 - smoothstep(0.82, 0.98, biome.biome_fx.y) * 0.55);
+        let autumn_accent = smoothstep(0.58, 0.86, tree_id) * boreal_w * 0.46;
+        let birch_gold = srgb_to_linear(vec3<f32>(0.68, 0.50, 0.15));
+        let deep_needle = srgb_to_linear(vec3<f32>(0.11, 0.21, 0.10));
+        let crown_depth = smoothstep(-0.35, 0.65, n_eff.y);
+        albedo = mix(albedo * mix(vec3<f32>(0.84, 0.90, 0.88), vec3<f32>(1.08, 1.05, 0.96), crown_depth), birch_gold, autumn_accent);
+        albedo = mix(albedo, deep_needle, (1.0 - tree_id) * 0.18 * boreal_w * (1.0 - crown_depth));
+    }
     let up_coat = smoothstep(0.58, 0.94, n_eff.y) * (1.0 - step(0.25, foliage_sss));
     let snow_coat = biome.biome_fx.y * up_coat * 0.48;
     let dust_coat = biome.biome_fx.x * up_coat * 0.30;
@@ -321,14 +365,34 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let golden_a = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
     let rim_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.72, 0.38)) * 1.35, golden_a * 0.68);
     let rim_factor = fresnel_rim(n_eff, view_dir, RIM_STRENGTH * (1.0 + golden_a * 0.85)) * (0.3 + 0.7 * ndotl) * a_cloud_shad;
-    var lit = albedo * (hemi * contact_ao(input.aux) + direct)
+    // V49: 3D botanical crown self-occlusion + dappled sunlight filtering inside foliage canopies
+    var occ = contact_ao(input.aux);
+    var dapple = 1.0;
+    if (is_foliage) {
+        let crown_var = value_noise(wp.xz * 1.35 + vec2<f32>(wp.y * 0.85, -wp.y * 0.65));
+        occ = mix(0.56, 1.04, smoothstep(-0.45, 0.72, n_eff.y) * (0.76 + 0.24 * crown_var));
+        dapple = 0.78 + 0.30 * crown_var;
+    }
+    // V49: Nocturnal silver-blue moonlight + boreal aurora bounce synced 1:1 with V46 sky & alpine terrain
+    let night_a = 1.0 - smoothstep(-0.04, 0.12, sun_dir.y);
+    var night_fill_a = vec3<f32>(0.0);
+    if (night_a > 0.01) {
+        let moon_dir_a = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
+        let m_ndotl = max(dot(n_eff, moon_dir_a), 0.0);
+        let m_rim = fresnel_rim(n_eff, view_dir, 0.14) * (0.35 + 0.65 * m_ndotl);
+        let moon_lit = srgb_to_linear(vec3<f32>(0.34, 0.48, 0.74)) * (m_ndotl * (0.28 + 0.34 * snow_coat) + m_rim);
+        let aur_a = smoothstep(0.06, 0.42, max(biome.biome_fx.y, biome.biome_fx.z * 0.65)) * (1.0 - biome.biome_fx.x * 0.92);
+        let aur_bounce = srgb_to_linear(vec3<f32>(0.06, 0.34, 0.24)) * (0.35 + 0.65 * clamp(n_eff.y * 0.6 + 0.4, 0.0, 1.0)) * aur_a * (0.14 + 0.16 * snow_coat);
+        night_fill_a = (moon_lit + aur_bounce) * night_a * occ;
+    }
+    var lit = albedo * (hemi * occ + direct * dapple + night_fill_a)
         + scene.sun_color_intensity.rgb * (spec * scene.sun_color_intensity.w) + rim_tint * rim_factor;
-    if (input.aux < 0.0 || foliage_sss > 0.25) {
+    if (is_foliage) {
         let through = pow(max(dot(view_dir, -sun_dir), 0.0), 2.6);
         let sss_w = max(foliage_sss, 0.60);
         let leaf_glow = mix(vec3<f32>(1.04, 1.02, 0.68), vec3<f32>(1.28, 0.84, 0.38), golden_a * 0.70);
         lit += albedo * leaf_glow * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w
-            * (through * 0.78 + 0.14 * (1.0 - ndotl)) * sss_w * shad;
+            * (through * 0.78 + 0.14 * (1.0 - ndotl)) * sss_w * shad * dapple;
     }
     let dist = length(wp - cam_pos);
     if (!has_pbr) {

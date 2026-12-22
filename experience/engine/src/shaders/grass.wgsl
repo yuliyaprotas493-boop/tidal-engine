@@ -295,7 +295,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let gust_wave = sin(dot(wp.xz, wf_dir) * 0.14 - scene.time_params.x * 2.05 + noise2(wp.xz * 0.042) * 3.1);
     let gust_shimmer = 1.0 + (0.14 * gust_wave + 0.12 * smoothstep(0.35, 0.92, gust_wave)) * tip * tip;
     let sss_tint = mix(vec3<f32>(1.08, 1.02, 0.48), vec3<f32>(1.32, 0.86, 0.34), golden_g * 0.72);
-    var lit = albedo * vec3<f32>(0.90, 0.88, 0.76) * (hemi + sun_direct(ndotl) * 1.12 * shad) * back_shade * root_shade * gust_shimmer;
+    // V49: Nocturnal silver-blue moonlight + boreal aurora dew sheen on meadow blades (synced with V46/V49)
+    let night_g = 1.0 - smoothstep(-0.04, 0.12, sun_dir.y);
+    var night_fill_g = vec3<f32>(0.0);
+    if (night_g > 0.01) {
+        let moon_dir_g = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
+        let m_ndotl = max(dot(n, moon_dir_g), 0.0);
+        let aur_g = smoothstep(0.06, 0.42, max(biome.biome_fx.y, biome.biome_fx.z * 0.65)) * (1.0 - biome.biome_fx.x * 0.92);
+        let moon_dew = srgb_to_linear(vec3<f32>(0.34, 0.48, 0.74)) * (0.14 + 0.26 * m_ndotl * tip);
+        let aur_dew = srgb_to_linear(vec3<f32>(0.06, 0.34, 0.24)) * aur_g * (0.12 + 0.14 * tip);
+        night_fill_g = (moon_dew + aur_dew) * night_g;
+    }
+    var lit = albedo * vec3<f32>(0.90, 0.88, 0.76) * (hemi + sun_direct(ndotl) * 1.12 * shad + night_fill_g) * back_shade * root_shade * gust_shimmer;
     lit += albedo * sss_tint * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w * through * 0.72 * shad;
     lit = apply_fog(lit, wp);
     return output_color(lit);
