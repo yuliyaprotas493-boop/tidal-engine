@@ -50,3 +50,12 @@ export function riisaLesson(wet=false){
  return [[0,58.488100,24.987600],[19,58.489000,24.982333],[35,58.4900,24.980330],
   [54,58.492333,24.976333],[75,58.494200,24.972500]].map(([sec,lat,lon])=>({time:new Date(t+sec*1000),lat,lon,height:null}));
 }
+
+// Direct sunlight available to objects below the public lesson's cloud deck.
+// Same areal cover/rain response as woodland; not a per-cloud shadow or an observation.
+export function cloudDirectRatio(weather,altM){
+ if(weather?.source!=='teaching-simulation'||!Number.isFinite(altM)||!Number.isFinite(weather.cloudBaseM)||!Number.isFinite(weather.cloudCover)||!Number.isFinite(weather.rainMmH))return 1
+ const cover=smooth(.37,.90,weather.cloudCover)*(.89+.11*clamp(weather.rainMmH/4.8,0,1))
+ const below=1-smooth(weather.cloudBaseM-80,weather.cloudBaseM+150,altM)
+ return 1-.88*cover*below
+}
