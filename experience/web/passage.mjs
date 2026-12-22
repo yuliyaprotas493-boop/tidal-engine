@@ -264,23 +264,31 @@ export function tourShot(progress){
 // 短窗口识别持续卡顿。慢速恢复，避免单帧抖动引起画布反复分配。
 export function flightBudget(){
  const scales=[1,.84,.7,.58,.46]
- let level=0,count=0,cost=0,fast=0
+ let level=0,count=0,total=0,fast=0,slow=0,credit=0,wait=3,trial=0,lastHeavy=false
  return seconds=>{
-  if(!(seconds>0)){
-   count=cost=fast=0
+  if(!(seconds>0&&Number.isFinite(seconds))){
+   count=total=fast=slow=credit=trial=0;lastHeavy=false
    return scales[level]
   }
-  cost+=Math.min(.14,seconds)
-  fast=seconds<.025?fast+seconds:0
+  total+=Math.min(.14,seconds)
+  fast+=seconds<.025;slow+=seconds>.04
   if(++count===8){
-   if(cost>.32){
-    level=Math.min(scales.length-1,level+(cost>.72?2:1))
-    fast=0
-   }else if(fast>3){
-    level=Math.max(0,level-1)
-    fast=0
+   const heavy=total>.32
+   if(heavy&&(slow>=3||lastHeavy)){
+    // Consecutive expensive frames warrant an immediate downshift. A failed
+    // upshift backs off rather than resizing the canvas every three seconds.
+    if(trial>0)wait=Math.min(12,wait*2)
+    level=Math.min(scales.length-1,level+(total>.72?2:1))
+    trial=credit=0
+   }else{
+    if(trial>0&&(trial-=total)<=0)wait=3
+    // A lone shader/streaming hitch is not a sustained GPU limit: count
+    // genuinely fast frames, not the long hitch, towards upshift headroom.
+    if(fast>=7&&total<.24)credit+=Math.min(total,fast*.022)
+    else credit=Math.max(0,credit-total*2)
+    if(level>0&&credit>wait){level--;credit=0;trial=1.2}
    }
-   count=cost=0
+   lastHeavy=heavy;count=total=fast=slow=0
   }
   return scales[level]
  }
