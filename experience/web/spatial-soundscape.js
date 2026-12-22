@@ -439,6 +439,92 @@
         } catch (_) {}
         return;
       }
+      if (kind === 'flock_slipstream') {
+        try {
+          var tf = ctx.currentTime || 0;
+          var fPan = (payload && typeof payload.pan === 'number') ? Math.max(-0.85, Math.min(0.85, payload.pan)) : 0;
+          for (var w = 0; w < 2; w++) {
+            var tw = tf + w * 0.17;
+            var wo = ctx.createOscillator();
+            var wg = ctx.createGain();
+            wo.type = 'triangle';
+            wo.frequency.setValueAtTime(102 + w * 14, tw);
+            wo.frequency.exponentialRampToValueAtTime(48, tw + 0.14);
+            wg.gain.setValueAtTime(0.0008, tw);
+            wg.gain.linearRampToValueAtTime(0.048, tw + 0.025);
+            wg.gain.exponentialRampToValueAtTime(0.0008, tw + 0.16);
+            wo.connect(wg);
+            if (typeof ctx.createStereoPanner === 'function') {
+              var wsp = ctx.createStereoPanner();
+              wsp.pan.value = fPan;
+              wg.connect(wsp); wsp.connect(masterFilter);
+            } else {
+              wg.connect(masterFilter);
+            }
+            wo.start(tw); wo.stop(tw + 0.18);
+          }
+        } catch (_) {}
+        return;
+      }
+      if (kind === 'cascade_rush') {
+        try {
+          var tc = ctx.currentTime || 0;
+          var intens = Math.max(0.05, Math.min(1, (payload && typeof payload.intensity === 'number') ? payload.intensity : 0.5));
+          var ice = !!(payload && payload.icefall);
+          var cPan = (payload && typeof payload.pan === 'number') ? Math.max(-0.85, Math.min(0.85, payload.pan)) : 0;
+          var dur = ice ? 0.55 : 0.95;
+          var bufLen = Math.max(1024, Math.floor((ctx.sampleRate || 44100) * dur));
+          var nBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate || 44100);
+          var ch = nBuf.getChannelData(0);
+          for (var i = 0; i < bufLen; i++) ch[i] = (Math.random() * 2 - 1) * 0.45;
+          var src = ctx.createBufferSource();
+          src.buffer = nBuf;
+          var filt = ctx.createBiquadFilter();
+          filt.type = 'bandpass';
+          filt.frequency.value = ice ? 1480 : 620;
+          filt.Q.value = ice ? 1.8 : 0.75;
+          var cg = ctx.createGain();
+          var peak = (ice ? 0.022 : 0.068) * intens;
+          cg.gain.setValueAtTime(0.0008, tc);
+          cg.gain.linearRampToValueAtTime(peak, tc + 0.16);
+          cg.gain.exponentialRampToValueAtTime(0.0008, tc + dur);
+          src.connect(filt); filt.connect(cg);
+          if (typeof ctx.createStereoPanner === 'function') {
+            var csp = ctx.createStereoPanner();
+            csp.pan.value = cPan;
+            cg.connect(csp); csp.connect(masterFilter);
+          } else {
+            cg.connect(masterFilter);
+          }
+          src.start(tc); src.stop(tc + dur + 0.04);
+        } catch (_) {}
+        return;
+      }
+      if (kind === 'insect_buzz') {
+        try {
+          var tb = ctx.currentTime || 0;
+          var bo = ctx.createOscillator();
+          var bf = ctx.createBiquadFilter();
+          var bg = ctx.createGain();
+          bo.type = 'sine';
+          bo.frequency.setValueAtTime(2480, tb);
+          bo.frequency.exponentialRampToValueAtTime(2160, tb + 0.22);
+          bf.type = 'bandpass'; bf.frequency.value = 2320; bf.Q.value = 4.5;
+          bg.gain.setValueAtTime(0.0005, tb);
+          bg.gain.linearRampToValueAtTime(0.016, tb + 0.05);
+          bg.gain.exponentialRampToValueAtTime(0.0005, tb + 0.24);
+          bo.connect(bf); bf.connect(bg);
+          if (typeof ctx.createStereoPanner === 'function' && payload && typeof payload.pan === 'number') {
+            var bsp = ctx.createStereoPanner();
+            bsp.pan.value = Math.max(-0.85, Math.min(0.85, payload.pan));
+            bg.connect(bsp); bsp.connect(masterFilter);
+          } else {
+            bg.connect(masterFilter);
+          }
+          bo.start(tb); bo.stop(tb + 0.26);
+        } catch (_) {}
+        return;
+      }
       if (kind !== 'wing_flap') return;
       if (!payload || !Array.isArray(payload.pos) || payload.pos.length !== 3) return;
       try {

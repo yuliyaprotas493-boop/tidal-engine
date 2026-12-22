@@ -27,7 +27,11 @@
     Object.freeze({ id: 'grand-peak',   label: '北主峰',   kind: 'peak', x: 760,  z: -2520, glyph: '△' }),
     Object.freeze({ id: 'west-peak',    label: '西峰',     kind: 'peak', x: -1380, z: -2280, glyph: '△' }),
     Object.freeze({ id: 'east-peak',    label: '东峰',     kind: 'peak', x: 2450, z: -2750, glyph: '△' }),
-    Object.freeze({ id: 'south-peak',   label: '南脊峰',   kind: 'peak', x: -620, z: 2650,  glyph: '△' })
+    Object.freeze({ id: 'south-peak',   label: '南脊峰',   kind: 'peak',    x: -620, z: 2650,  glyph: '△' }),
+    Object.freeze({ id: 'west-cascade', label: '冰壁融瀑', kind: 'cascade', x: -115, z: -1920, glyph: '≋' }),
+    Object.freeze({ id: 'east-cascade', label: '东谷悬瀑', kind: 'cascade', x: 1465, z: -1900, glyph: '≋' }),
+    Object.freeze({ id: 'nw-tarn',      label: '西北冰斗湖', kind: 'tarn',  x: -260, z: -2380, glyph: '◎' }),
+    Object.freeze({ id: 'east-tarn',    label: '东冰斗湖', kind: 'tarn',    x: 1520, z: -2320, glyph: '◎' })
   ]);
 
   var MOONSET_3104_UTC_MS = Date.UTC(2014, 8, 30, 19, 10, 0);
@@ -66,6 +70,10 @@
       var bx = 0, bz = 0;
       for (var bi = 0; bi < radar.birds.length; bi++) { bx += radar.birds[bi][0]; bz += radar.birds[bi][1]; }
       items.push({ id: 'flock', label: '雁群', kind: 'flock', x: bx / radar.birds.length, z: bz / radar.birds.length, glyph: '›' });
+    }
+    if (radar && Array.isArray(radar.raptor) && radar.raptor.length >= 2) {
+      var diving = !!radar.raptor[2];
+      items.push({ id: 'raptor', label: diving ? '猛禽俯冲' : '猛禽', kind: diving ? 'raptor_dive' : 'raptor', x: radar.raptor[0], z: radar.raptor[1], glyph: '▲' });
     }
     var out = [];
     for (var j = 0; j < items.length; j++) {
@@ -571,7 +579,7 @@
           ctx.beginPath(); ctx.arc(lxy[0], lxy[1], 11, 0, Math.PI * 2); ctx.stroke();
           ctx.beginPath(); ctx.arc(lxy[0], lxy[1], 20, 0, Math.PI * 2); ctx.stroke();
         }
-        ctx.fillStyle = lm.kind === 'pass' ? 'rgba(138, 200, 185, 0.9)' : 'rgba(239, 203, 148, 0.78)';
+        ctx.fillStyle = lm.kind === 'pass' ? 'rgba(138, 200, 185, 0.9)' : (lm.kind === 'cascade' ? 'rgba(148, 228, 248, 0.92)' : (lm.kind === 'tarn' ? 'rgba(98, 212, 224, 0.90)' : 'rgba(239, 203, 148, 0.78)'));
         ctx.font = '600 9px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(lm.glyph, lxy[0], lxy[1] + 3);
@@ -1035,6 +1043,16 @@
       kicker: '迁徙远征 · 跨越三境',
       text: '已连续踏足欧非迁徙带 3 个以上生态区，感受从高纬苔原到温暖湿地的气候梯度。',
       freqHz: 528.0
+    }),
+    meltwater_cascade: Object.freeze({
+      kicker: '自然奇观 · 悬谷融瀑',
+      text: '冰斗湖溢流沿陡崖跌落，背光谷底形成冷湿水雾微气候带，吸引高空越岭鸟类盘旋。',
+      freqHz: 622.25
+    }),
+    cirque_tarn: Object.freeze({
+      kicker: '自然奇观 · 高山冰斗湖',
+      text: '冰川刨蚀洼地蓄积的翠蓝融水湖，是翻越高山屏障途中罕见的高海拔补水点。',
+      freqHz: 554.37
     })
   });
 
@@ -1060,6 +1078,10 @@
         hit = 'ridge_soar';
       } else if (!unlocked.flyway_voyager && Object.keys(visitedBiomes).length >= 3) {
         hit = 'flyway_voyager';
+      } else if (!unlocked.meltwater_cascade && num(ctx.cascadeDistM) !== null && ctx.cascadeDistM <= 260 && ctx.cascadeActive) {
+        hit = 'meltwater_cascade';
+      } else if (!unlocked.cirque_tarn && num(ctx.tarnDistM) !== null && ctx.tarnDistM <= 320 && ctx.cascadeActive) {
+        hit = 'cirque_tarn';
       }
 
       if (hit) {
@@ -1087,15 +1109,104 @@
 
   // Distinct wildlife guilds & flight styles across the 8 Afro-Palearctic biomes
   var BIOME_WILDLIFE_GUILDS = Object.freeze({
-    finland:  Object.freeze({ primary: 'goose',  secondary: 'wader',  skyStyle: 'mixed_flock', labelZh: '白颊黑雁 · 湿地涉禽' }),
-    tundra:   Object.freeze({ primary: 'goose',  secondary: 'raptor', skyStyle: 'v_formation', labelZh: '苔原雁群 · 雪鸮猛禽' }),
-    wadden:   Object.freeze({ primary: 'wader',  secondary: 'goose',  skyStyle: 'darting',     labelZh: '蛎鹬涉禽群 · 滩涂雁群' }),
-    alpine:   Object.freeze({ primary: 'raptor', secondary: 'goose',  skyStyle: 'thermal_circling', labelZh: '高山金雕 · 越岭雁阵' }),
-    adriatic: Object.freeze({ primary: 'wader',  secondary: 'raptor', skyStyle: 'darting',     labelZh: '海鸥剪水鹱 · 崖壁猛禽' }),
-    levant:   Object.freeze({ primary: 'crane',  secondary: 'raptor', skyStyle: 'thermal_circling', labelZh: '白鹳灰鹤群 · 裂谷猛禽' }),
-    egypt:    Object.freeze({ primary: 'crane',  secondary: 'wader',  skyStyle: 'thermal_circling', labelZh: '尼罗河鹭群 · 绿洲水鸟' }),
-    sahel:    Object.freeze({ primary: 'crane',  secondary: 'wader',  skyStyle: 'mixed_flock', labelZh: '冠鹤鸭群 · 泛滥平原水鸟' })
+    finland:  Object.freeze({ primary: 'goose',  secondary: 'wader',  skyStyle: 'mixed_flock',      murmuration: true,  microFauna: 'dragonfly', tint: 'rgba(26,34,38,0.40)',  labelZh: '白颊黑雁 · 湿地涉禽' }),
+    tundra:   Object.freeze({ primary: 'goose',  secondary: 'raptor', skyStyle: 'v_formation',      murmuration: false, microFauna: 'bunting',   tint: 'rgba(34,42,50,0.38)',  labelZh: '苔原雁群 · 雪鸮猛禽' }),
+    wadden:   Object.freeze({ primary: 'wader',  secondary: 'goose',  skyStyle: 'darting',          murmuration: true,  microFauna: 'swallow',   tint: 'rgba(228,236,242,0.52)', labelZh: '蛎鹬涉禽群 · 滩涂雁群' }),
+    alpine:   Object.freeze({ primary: 'raptor', secondary: 'goose',  skyStyle: 'thermal_circling', murmuration: false, microFauna: 'chough',    tint: 'rgba(28,24,20,0.44)',  labelZh: '高山金雕 · 越岭雁阵' }),
+    adriatic: Object.freeze({ primary: 'wader',  secondary: 'raptor', skyStyle: 'darting',          murmuration: false, microFauna: 'swallow',   tint: 'rgba(236,242,248,0.54)', labelZh: '海鸥剪水鹱 · 崖壁猛禽' }),
+    levant:   Object.freeze({ primary: 'crane',  secondary: 'raptor', skyStyle: 'thermal_circling', murmuration: false, microFauna: 'swift',     tint: 'rgba(42,36,28,0.42)',  labelZh: '白鹳灰鹤群 · 裂谷猛禽' }),
+    egypt:    Object.freeze({ primary: 'crane',  secondary: 'wader',  skyStyle: 'thermal_circling', murmuration: false, microFauna: 'dragonfly', tint: 'rgba(232,226,214,0.48)', labelZh: '尼罗河鹭群 · 绿洲水鸟' }),
+    sahel:    Object.freeze({ primary: 'crane',  secondary: 'wader',  skyStyle: 'mixed_flock',      murmuration: true,  microFauna: 'dragonfly', tint: 'rgba(46,38,26,0.42)',  labelZh: '冠鹤鸭群 · 泛滥平原水鸟' })
   });
+
+  // V44/V45 alpine cirque tarns & hanging-valley meltwater cascades proximity (aligned with terrain_material.wgsl)
+  var ARID_NO_CASCADE = Object.freeze({ levant: true, egypt: true, sahel: true });
+  function computeCascadeProximity(camX, camZ, worldY, biomeSlug, season, replayActive) {
+    var empty = {
+      cascadeDistM: null, cascadeIntensity: 0, sprayIntensity: 0,
+      tarnDistM: null, nearCascadeId: null, nearTarnId: null,
+      cascadeActive: false, icefall: false
+    };
+    if (replayActive || num(camX) === null || num(camZ) === null) return empty;
+    var slug = biomeSlug || 'finland';
+    if (ARID_NO_CASCADE[slug]) return empty;
+    var c1 = Math.hypot(camX - (-115), camZ - (-1920));
+    var c2 = Math.hypot(camX - 1465, camZ - (-1900));
+    var cDist = Math.min(c1, c2);
+    var nearCascadeId = c1 <= c2 ? 'west-cascade' : 'east-cascade';
+    var t1 = Math.hypot(camX - (-260), camZ - (-2380));
+    var t2 = Math.hypot(camX - 1520, camZ - (-2320));
+    var tDist = Math.min(t1, t2);
+    var nearTarnId = t1 <= t2 ? 'nw-tarn' : 'east-tarn';
+    var icefall = (season === 'winter' || slug === 'tundra');
+    var cInt = cDist < 540 ? Math.max(0, 1 - cDist / 540) : 0;
+    if (icefall) cInt *= 0.32;
+    var y = num(worldY);
+    var sprayY = (y === null || (y >= 115 && y <= 340)) ? 1 : Math.max(0, 1 - Math.abs(y - 220) / 180);
+    var sprayInt = (!icefall && cDist < 260) ? Math.max(0, (1 - cDist / 260) * sprayY) : 0;
+    return {
+      cascadeDistM: Math.round(cDist),
+      cascadeIntensity: Number(cInt.toFixed(3)),
+      sprayIntensity: Number(sprayInt.toFixed(3)),
+      tarnDistM: Math.round(tDist),
+      nearCascadeId: nearCascadeId,
+      nearTarnId: nearTarnId,
+      cascadeActive: true,
+      icefall: icefall
+    };
+  }
+
+  // Real-time spatial proximity to live 3D flock & raptor + low-altitude micro-fauna gating
+  function computeWildlifeProximity(radar, yawRad, airborne, aglM, replayActive) {
+    var empty = {
+      flockDistM: null, flockPan: 0, draftingFlock: false,
+      raptorDistM: null, raptorPan: 0, raptorNear: false, raptorDiving: false,
+      microFaunaActive: false
+    };
+    if (replayActive) return empty;
+    var agl = num(aglM);
+    var microActive = (agl !== null && agl < 55);
+    if (!radar || !Array.isArray(radar.player) || radar.player.length < 2) {
+      empty.microFaunaActive = microActive;
+      return empty;
+    }
+    var px = radar.player[0], pz = radar.player[1];
+    var heading = headingDegFromYaw(yawRad);
+    function relPan(tx, tz) {
+      if (heading === null) return 0;
+      var brg = ((Math.atan2(tx - px, -(tz - pz)) * 180) / Math.PI + 360) % 360;
+      var diff = ((brg - heading + 540) % 360) - 180;
+      return Number(Math.max(-0.85, Math.min(0.85, Math.sin((diff * Math.PI) / 180) * 0.85)).toFixed(2));
+    }
+    var flockDistM = null, flockPan = 0;
+    if (Array.isArray(radar.birds) && radar.birds.length > 0) {
+      var minD = Infinity, nearX = px, nearZ = pz, airCount = 0;
+      for (var i = 0; i < radar.birds.length; i++) {
+        var b = radar.birds[i];
+        if (!Array.isArray(b) || b.length < 2) continue;
+        if (!b[2]) airCount++;
+        var d = Math.hypot(b[0] - px, b[1] - pz);
+        if (d < minD) { minD = d; nearX = b[0]; nearZ = b[1]; }
+      }
+      if (isFinite(minD)) {
+        flockDistM = Math.round(minD);
+        flockPan = relPan(nearX, nearZ);
+      }
+      var drafting = !!(airborne && airCount > 0 && flockDistM !== null && flockDistM <= 68);
+      empty.flockDistM = flockDistM;
+      empty.flockPan = flockPan;
+      empty.draftingFlock = drafting;
+    }
+    if (Array.isArray(radar.raptor) && radar.raptor.length >= 2) {
+      var rd = Math.round(Math.hypot(radar.raptor[0] - px, radar.raptor[1] - pz));
+      empty.raptorDistM = rd;
+      empty.raptorPan = relPan(radar.raptor[0], radar.raptor[1]);
+      empty.raptorNear = rd <= 85;
+      empty.raptorDiving = !!radar.raptor[2];
+    }
+    empty.microFaunaActive = microActive;
+    return empty;
+  }
 
   // Living multi-species ecological director: reacts immediately to flock panic & raptor dives,
   // and weaves natural biome-specific wildlife calls when flying below 420m AGL.
@@ -1105,6 +1216,9 @@
     var prevPhase = null;
     var prevRaptorDive = false;
     var lastCallMs = -1e9;
+    var lastDraftMs = -1e9;
+    var draftWhispered = false;
+    var lastMicroMs = -1e9;
     var callSeq = 0;
 
     function update(ctx, nowMs) {
@@ -1143,6 +1257,29 @@
       prevPhase = phase;
       prevRaptorDive = raptorDive;
 
+      // 2b. Close-range flock slipstream drafting (airborne within 68m of airborne flock)
+      if (ctx.draftingFlock && (nowMs - lastDraftMs >= 2600)) {
+        lastDraftMs = nowMs;
+        var draftEv = { kind: 'flock_slipstream', payload: { pan: typeof ctx.flockPan === 'number' ? ctx.flockPan : 0 } };
+        if (!draftWhispered) {
+          draftWhispered = true;
+          draftEv.whisper = {
+            kicker: '并翼伴飞 · 编队尾流',
+            text: '贴近雁阵翼尖上升涡流，鸟群借由协同编队可显著降低长途迁徙能耗。'
+          };
+        }
+        events.push(draftEv);
+      }
+
+      // 2c. Low-altitude wetland/meadow micro-fauna hum (< 55m AGL, non-winter/non-tundra)
+      if (ctx.microFaunaActive && guildInfo.microFauna === 'dragonfly' && ctx.season !== 'winter' && (nowMs - lastMicroMs >= 5200)) {
+        lastMicroMs = nowMs;
+        events.push({
+          kind: 'insect_buzz',
+          payload: { pan: Number((Math.sin(nowMs * 0.003) * 0.65).toFixed(2)) }
+        });
+      }
+
       // 3. Organic biome-specific multi-species calls (attenuates cleanly above 420m AGL)
       if ((aglM === null || aglM < 420) && (nowMs - lastCallMs >= minGapMs)) {
         lastCallMs = nowMs;
@@ -1160,7 +1297,7 @@
 
     return {
       update: update,
-      reset: function () { prevPhase = null; prevRaptorDive = false; lastCallMs = -1e9; }
+      reset: function () { prevPhase = null; prevRaptorDive = false; lastCallMs = -1e9; lastDraftMs = -1e9; draftWhispered = false; lastMicroMs = -1e9; }
     };
   }
 
@@ -1185,6 +1322,8 @@
     EXPEDITION_MOMENTS: EXPEDITION_MOMENTS,
     createExpeditionTracker: createExpeditionTracker,
     BIOME_WILDLIFE_GUILDS: BIOME_WILDLIFE_GUILDS,
+    computeCascadeProximity: computeCascadeProximity,
+    computeWildlifeProximity: computeWildlifeProximity,
     createWildlifeChorus: createWildlifeChorus,
     computeFlightKinematics: computeFlightKinematics,
     computeChapterSegments: computeChapterSegments,
