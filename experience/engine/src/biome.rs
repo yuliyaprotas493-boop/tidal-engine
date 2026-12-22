@@ -608,8 +608,14 @@ pub fn scatter_biome_props(
             let yaw_deg = rand01(cell_seed + 29) * 360.0;
             let sc_var = 0.82 + 0.42 * rand01(cell_seed + 31);
 
-            // Thin density naturally so vistas stay open and organic
-            if r_pick > 0.68 {
+            // V24: Organic multi-scale ecological patch clustering (groves + open breathing vistas)
+            // Replaces uniform checkerboard spacing with natural pockets and clearings
+            let grove_wave = 0.5
+                + 0.30 * (x * 0.065 + (biome.index() as f32) * 1.3).sin() * (z * 0.058 - 0.7).cos()
+                + 0.20 * ((x * 0.032 - z * 0.041) + 2.1).cos();
+            let shore_bonus = if haw < 2.8 { 0.16 } else { 0.0 };
+            let local_thresh = (0.42 + grove_wave * 0.36 + shore_bonus).clamp(0.28, 0.82);
+            if r_pick > local_thresh {
                 continue;
             }
 
@@ -862,6 +868,35 @@ pub fn scatter_biome_props(
                 BiomeId::Finland => continue,
             };
             out.push(placement);
+
+            // V24: Natural companion sub-cluster (hero trees/crags/ruins spawn 1-2 smaller understory/rock companions nearby)
+            if placement.source == BiomeAssetSource::HeroKit && rand01(cell_seed + 41) < 0.48 {
+                let comp_ang = rand01(cell_seed + 43) * std::f32::consts::TAU;
+                let comp_rad = 2.4 + rand01(cell_seed + 47) * 2.5;
+                let cx = x + comp_ang.cos() * comp_rad;
+                let cz = z + comp_ang.sin() * comp_rad;
+                let cy = terrain.sample_height(cx, cz);
+                let d2_c = cx * cx + (cz - 3.0) * (cz - 3.0);
+                if cy >= water_level_m + 0.12 && d2_c >= 56.0 {
+                    let (c_src, c_part, c_tint) = if matches!(biome, BiomeId::Egypt | BiomeId::Sahel | BiomeId::Alpine) {
+                        (BiomeAssetSource::ReusedBoulders, rock_part, rock_tint)
+                    } else if rand01(cell_seed + 53) < 0.55 {
+                        (BiomeAssetSource::ReusedFernShrub, "M35_V3_BlueberryShrub", [1.02, 0.94, 0.72])
+                    } else {
+                        (BiomeAssetSource::ReusedBoulders, rock_part, rock_tint)
+                    };
+                    out.push(BiomePlacement {
+                        source: c_src,
+                        part: c_part,
+                        x: cx,
+                        z: cz,
+                        yaw_deg: rand01(cell_seed + 59) * 360.0,
+                        scale: sc_var * (0.48 + 0.28 * rand01(cell_seed + 61)),
+                        y_off: -0.04,
+                        tint: c_tint,
+                    });
+                }
+            }
         }
     }
 
