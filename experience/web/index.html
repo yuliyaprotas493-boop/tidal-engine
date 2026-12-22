@@ -412,13 +412,12 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
   .imm-dock{right:12px;bottom:12px}
 }
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#immDockMoreBtn{display:none}
+#immDockSecondary{display:none}
+#immDockSecondary.open{display:flex}
+.imm-dock{opacity:.34}
 @media(max-width:640px){
   .imm-compass{width:min(240px,54vw);top:10px}
   #ecoMinimap{width:136px;height:82px}
-  #immDockMoreBtn{display:inline-block}
-  #immDockSecondary{display:none}
-  #immDockSecondary.open{display:flex}
 }
 @media(prefers-contrast:more){
   :root{--ink:#ffffff;--line:rgba(242,206,144,.65);--accent:#f5ca82}
@@ -448,7 +447,7 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
     <div class="imm-boot-title" id="immBootTitle">潮汐重影 · 正在初始化 WebGPU 引擎</div>
     <div class="imm-boot-msg" id="immBootMsg">正在加载实测 DEM 与大气渲染管线…</div>
   </div>
-  <div class="imm-launch-hint" id="immLaunchHint" aria-hidden="true">按 F 展翅升空 · K 切换四季 · T 实时天光 · M 迁徙廊道 · ? 操作指南</div>
+  <div class="imm-launch-hint" id="immLaunchHint" aria-hidden="true">按 F 展翅升空 · WASD 飞翔 · E 爬升 / Q 俯冲 · 1–8 跨越欧非</div>
 
   <div id="immSeasonRim" aria-hidden="true"></div>
   <canvas id="immFlightFx" aria-hidden="true"></canvas>
@@ -704,6 +703,10 @@ if (soundscape) {
 
 // Initialize Whisper Director & Chapter Player & Earth Entry
 const whisperDirector = window.TidalImmersionHud ? window.TidalImmersionHud.createWhisperDirector({ cooldownMs: 11000, holdMs: 7800 }) : null;
+const worldDirector = window.TidalImmersionHud && window.TidalImmersionHud.createWorldDirector ? window.TidalImmersionHud.createWorldDirector({ cycleSeconds: 420 }) : null;
+let lastDirectedSun = -1, manualLightOverride = false;
+const expeditionTracker = window.TidalImmersionHud && window.TidalImmersionHud.createExpeditionTracker ? window.TidalImmersionHud.createExpeditionTracker() : null;
+const flightTrail = [];
 const chapterPlayer = window.TidalChapterPlayer ? window.TidalChapterPlayer.createPlayer(window.TidalChapterTable) : null;
 const SEASON_ORDER = ['auto', 'winter', 'autumn', 'spring', 'summer'];
 let currentBiomeIdx = 0, seasonMode = 'auto', activeSeasonProfile = null;
@@ -792,6 +795,7 @@ let timeOfDayIdx = 2; // default golden 16:00
 function applyTimeOfDay(idx, announce){
   const list = window.TidalImmersionHud?.TIME_OF_DAY_PRESETS;
   if (!list || !list.length || flightMode) return;
+  manualLightOverride = true;
   timeOfDayIdx = ((idx % list.length) + list.length) % list.length;
   const p = list[timeOfDayIdx];
   if ($('hudTimeOfDay')) $('hudTimeOfDay').textContent = p.labelZh;
@@ -1290,6 +1294,40 @@ function tick(now){
           }
         }
       }
+      // Automatic Living World Director: seamlessly evolves daylight & atmosphere per biome
+      if (worldDirector && !flightMode && seasonMode === 'auto' && !manualLightOverride) {
+        const dir = worldDirector.update({ biomeSlug: ab?.slug || 'finland', replayActive: flightMode }, now);
+        if (dir) {
+          if (dir.biomeChanged) applySeasonAppearance(dir.biomeSlug, false);
+          if (Math.abs(dir.sunPhase - lastDirectedSun) >= 0.008) {
+            lastDirectedSun = dir.sunPhase;
+            try {
+              engine.set_sun_phase?.(dir.sunPhase);
+              if (dir.biomeChanged) engine.set_mist?.(dir.mist);
+              if ($('sun')) $('sun').value = String(Math.round(dir.sunPhase * 100));
+            } catch (_) {}
+          }
+        }
+      }
+      // Organic Expedition & Flight-Moment Discovery (zero clutter, whisper + harmonic chime)
+      if (expeditionTracker && !document.hidden && !flightMode && lastKinematics) {
+        const disc = expeditionTracker.check({
+          biomeSlug: ab?.slug || 'finland',
+          replayActive: flightMode,
+          airborne: lastKinematics.airborne,
+          aboveClouds: lastKinematics.fx.aboveClouds,
+          worldY: m.y,
+          camX: m.x,
+          camZ: m.z,
+          aglM: lastKinematics.aglM,
+          speedMps: lastKinematics.speedMps,
+          orographicLift: ac ? (ac.orographic_lift || 0) : 0
+        });
+        if (disc) {
+          whisperDirector?.trigger('exp-' + disc.id, `${disc.kicker} (${disc.unlockedCount}/${disc.totalCount})`, disc.text, now, true);
+          soundscape?.emit?.('discovery_chime', { freqHz: disc.freqHz });
+        }
+      }
       // Evaluate breathing scientific whisper
       if (!document.hidden) {
         renderWhisper(now, {
@@ -1387,7 +1425,14 @@ function drawEcoMinimap(r){
     if (c.width !== Math.round(lw * dpr) || c.height !== Math.round(lh * dpr)) { c.width = Math.round(lw * dpr); c.height = Math.round(lh * dpr); }
     const mctx = c.getContext('2d');
     mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    mmInfo = window.TidalImmersionHud.drawRectMinimap(mctx, lw, lh, r, null, { zoomMode: minimapZoomMode, aglM: lastAglM, biomeSlug: activeSlug, wind: window.__weatherState ? window.__weatherState.wind : null });
+    if (Array.isArray(r.player) && r.player.length >= 2) {
+      const lastPt = flightTrail[flightTrail.length - 1];
+      if (!lastPt || Math.hypot(r.player[0] - lastPt[0], r.player[1] - lastPt[1]) >= 4.5) {
+        flightTrail.push([r.player[0], r.player[1]]);
+        if (flightTrail.length > 64) flightTrail.shift();
+      }
+    }
+    mmInfo = window.TidalImmersionHud.drawRectMinimap(mctx, lw, lh, r, null, { zoomMode: minimapZoomMode, aglM: lastAglM, biomeSlug: activeSlug, wind: window.__weatherState ? window.__weatherState.wind : null, trail: flightTrail });
   }
   if($('staminaFill'))$('staminaFill').style.width=Math.round((r.stamina??1)*100)+'%';
   if($('energyTxt'))$('energyTxt').textContent='雁群 '+Math.round((r.energy??0.7)*100)+'%';
@@ -1487,7 +1532,7 @@ function drawEcoMinimap(r){
     if (cw < 10 || ch < 10) return;
     if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; fxCleared = false; }
     const airborne = !!(lastKinematics && lastKinematics.airborne);
-    const hasSeasonMotes = !!(activeSeasonProfile && (seasonMode !== 'auto' || airborne));
+    const hasSeasonMotes = !!activeSeasonProfile;
     if (reducedMotion || document.hidden || flightMode || (!airborne && !hasSeasonMotes)) {
       if (!fxCleared) { ctx.clearRect(0, 0, cw, ch); fxCleared = true; }
       return;
@@ -1609,6 +1654,7 @@ function drawEcoMinimap(r){
 function setRole(roleIdx){
   engine?.set_player_role?.(roleIdx);
   soaring=roleIdx>0;
+  if (soaring) soundscape?.emit?.('wing_flap', { pos: [0, 0, -2] });
   document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.classList.toggle('active',+b.dataset.role===roleIdx));
   const tips=['地面潜行 · 靠近惊飞','白额雁 · E爬升/滑翔回体','毛脚鵟 · 低空掠过惊飞雁群'];
   if($('roleTip'))$('roleTip').textContent=tips[roleIdx]||tips[0];
@@ -1616,6 +1662,7 @@ function setRole(roleIdx){
 function setSoar(on){
   soaring=!!on;if(!soaring)cruising=false;
   engine?.set_soaring_mode?.(soaring);
+  if (soaring) soundscape?.emit?.('wing_flap', { pos: [0, 0, -2] });
   $('soarMode')?.classList.toggle('active',soaring);$('soarMode')?.setAttribute('aria-pressed',String(soaring));
   $('cruiseMode')?.classList.toggle('active',cruising);$('cruiseMode')?.setAttribute('aria-pressed',String(cruising));
   if(!flightMode){$('cameraLabel').textContent=soaring?'Soaring AGL':'Eye height';$('cameraMeasure').textContent=soaring?'22 m · 鸟瞰':'1.62 m'}
@@ -1795,6 +1842,8 @@ async function boot(){
     function updateBiomeUi(i,customLatLabel){
       const b=BIOME_META[i];
       currentBiomeIdx=i;
+      manualLightOverride=false;
+      flightTrail.length=0;
       applySeasonAppearance(b.slug, false);
       syncFlywayStripActive(i);
       document.querySelectorAll('#biomeBar button').forEach(btn=>btn.classList.toggle('active',+btn.dataset.biome===i));

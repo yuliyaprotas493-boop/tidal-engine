@@ -312,6 +312,28 @@
         } catch (_) {}
         return;
       }
+      if (kind === 'discovery_chime') {
+        try {
+          var tc = ctx.currentTime || 0;
+          var baseHz = (payload && typeof payload.freqHz === 'number' && isFinite(payload.freqHz)) ? payload.freqHz : 528;
+          var ratios = [1, 1.5, 2.004];
+          for (var ri = 0; ri < ratios.length; ri++) {
+            var o = ctx.createOscillator();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(baseHz * ratios[ri], tc);
+            var og = ctx.createGain();
+            var peak = ri === 0 ? 0.065 : (ri === 1 ? 0.036 : 0.018);
+            og.gain.setValueAtTime(0.0005, tc);
+            og.gain.linearRampToValueAtTime(peak, tc + 0.09 + ri * 0.03);
+            og.gain.exponentialRampToValueAtTime(0.0005, tc + 1.65 + ri * 0.25);
+            o.connect(og);
+            og.connect(masterFilter);
+            o.start(tc);
+            o.stop(tc + 2.0);
+          }
+        } catch (_) {}
+        return;
+      }
       if (kind !== 'wing_flap') return;
       if (!payload || !Array.isArray(payload.pos) || payload.pos.length !== 3) return;
       try {

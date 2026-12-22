@@ -620,6 +620,22 @@
       }
     }
 
+    // Live fading golden flight breadcrumb trail (last N airborne/explore positions)
+    if (Array.isArray(opts.trail) && opts.trail.length >= 2) {
+      ctx.lineCap = 'round';
+      for (var ti = 1; ti < opts.trail.length; ti++) {
+        var ta = mapPt(opts.trail[ti - 1][0], opts.trail[ti - 1][1]);
+        var tb = mapPt(opts.trail[ti][0], opts.trail[ti][1]);
+        var frac = ti / opts.trail.length;
+        ctx.strokeStyle = 'rgba(242,202,132,' + (0.08 + frac * 0.56).toFixed(3) + ')';
+        ctx.lineWidth = 0.8 + frac * 1.4;
+        ctx.beginPath();
+        ctx.moveTo(ta[0], ta[1]);
+        ctx.lineTo(tb[0], tb[1]);
+        ctx.stroke();
+      }
+    }
+
     // Player heading wedge (same sign convention: forward = [-sin(yaw), -cos(yaw)])
     var fwdX = -Math.sin(pyaw), fwdY = -Math.cos(pyaw);
     var ang = Math.atan2(fwdY, fwdX);
@@ -785,8 +801,11 @@
       }
     }
 
+    var lowSkim = (airborne && aglM !== null && aglM > 2 && aglM < 35 && speedMps !== null && speedMps > 14)
+      ? smoothstep(35, 6, aglM) * smoothstep(14, 26, speedMps) * 0.34
+      : 0;
     var streakIntensity = airborne && speedMps !== null
-      ? Number(clamp01(smoothstep(13, 36, speedMps) * 0.78 + diveWhistle * 0.32).toFixed(3))
+      ? Number(clamp01(smoothstep(13, 36, speedMps) * 0.78 + diveWhistle * 0.32 + lowSkim).toFixed(3))
       : 0;
     var updraftGlow = airborne
       ? Number(clamp01((inThermal ? 0.65 : 0) + orographicLift * 0.35).toFixed(3))
@@ -920,6 +939,128 @@
     Object.freeze({ id: 'starlight',labelZh: '星夜 · 暗夜',  phase: 1.00, night: true  })
   ]);
 
+
+  // Automatic Living World Director ("Just Play"): orchestrates biome-native season,
+  // gentle cinematic daylight drift & mist automatically with zero manual switches required.
+  function createWorldDirector(opts) {
+    opts = opts || {};
+    var cycleSeconds = (typeof opts.cycleSeconds === 'number' && opts.cycleSeconds > 10) ? opts.cycleSeconds : 420;
+    var lastBiome = null;
+    var baseSun = 0.76;
+    var startMs = null;
+
+    function update(ctx, nowMs) {
+      ctx = ctx || {};
+      if (ctx.replayActive) return null; // Never interfere with 3104 historical night replay
+      var slug = ctx.biomeSlug || 'finland';
+      var prof = resolveSeasonProfile('auto', slug);
+      var biomeChanged = slug !== lastBiome;
+      if (biomeChanged) {
+        lastBiome = slug;
+        baseSun = typeof prof.sunPhase === 'number' ? prof.sunPhase : 0.76;
+        startMs = typeof nowMs === 'number' ? nowMs : 0;
+      }
+      if (startMs === null) startMs = typeof nowMs === 'number' ? nowMs : 0;
+      var elapsedS = Math.max(0, ((typeof nowMs === 'number' ? nowMs : startMs) - startMs) / 1000);
+      // Gentle +/-0.09 cinematic solar drift around the biome's signature light
+      var drift = Math.sin((elapsedS / cycleSeconds) * Math.PI * 2) * 0.13;
+      var sunPhase = Math.max(0.12, Math.min(0.96, baseSun + drift));
+      return {
+        biomeSlug: slug,
+        biomeChanged: biomeChanged,
+        season: prof,
+        sunPhase: Number(sunPhase.toFixed(3)),
+        mist: !!prof.mistHint
+      };
+    }
+
+    return {
+      update: update,
+      reset: function () { lastBiome = null; startMs = null; }
+    };
+  }
+
+
+  // Organic Expedition & Flight-Moment Discovery Tracker (zero UI clutter, triggers poetic whisper + harmonic chime)
+  var EXPEDITION_MOMENTS = Object.freeze({
+    cloud_pierce: Object.freeze({
+      kicker: '航迹发现 · 冲破云海',
+      text: '已跃出 720 m 积云顶，上方进入高空稀薄平流视野，阳光与远山余晖无遮挡展开。',
+      freqHz: 587.33
+    }),
+    water_skim: Object.freeze({
+      kicker: '航迹发现 · 贴水疾掠',
+      text: '低空贴近湖面高速滑翔可借地面效应降低诱导阻力，是水鸟长途省力的经典姿态。',
+      freqHz: 493.88
+    }),
+    ridge_soar: Object.freeze({
+      kicker: '航迹发现 · 借风盘升',
+      text: '成功切入山脊迎风坡动力气流：大型迁徙猛禽与雁群常借山坡上升流无振翅爬高。',
+      freqHz: 523.25
+    }),
+    glacial_pass: Object.freeze({
+      kicker: '地标抵达 · 冰川垭口',
+      text: '穿越北境冰川垭口：山脉隘口天然汇聚风道，是跨洲候鸟越岭的关键通道。',
+      freqHz: 659.25
+    }),
+    high_summit: Object.freeze({
+      kicker: '航迹发现 · 千米云巅',
+      text: '突破 1,100 m 高空巡航层：部分白额雁实测椭球高亦可达 1,600 m 以上。',
+      freqHz: 698.46
+    }),
+    flyway_voyager: Object.freeze({
+      kicker: '迁徙远征 · 跨越三境',
+      text: '已连续踏足欧非迁徙带 3 个以上生态区，感受从高纬苔原到温暖湿地的气候梯度。',
+      freqHz: 528.0
+    })
+  });
+
+  function createExpeditionTracker() {
+    var unlocked = Object.create(null);
+    var visitedBiomes = Object.create(null);
+
+    function check(ctx) {
+      ctx = ctx || {};
+      if (ctx.replayActive) return null;
+      if (ctx.biomeSlug) visitedBiomes[ctx.biomeSlug] = true;
+
+      var hit = null;
+      if (!unlocked.cloud_pierce && ctx.aboveClouds) {
+        hit = 'cloud_pierce';
+      } else if (!unlocked.high_summit && num(ctx.worldY) !== null && ctx.worldY >= 1100) {
+        hit = 'high_summit';
+      } else if (!unlocked.glacial_pass && num(ctx.camX) !== null && num(ctx.camZ) !== null && Math.hypot(ctx.camX - (-280), ctx.camZ - (-2480)) < 460) {
+        hit = 'glacial_pass';
+      } else if (!unlocked.water_skim && ctx.airborne && num(ctx.aglM) !== null && ctx.aglM > 1.8 && ctx.aglM < 22 && num(ctx.speedMps) !== null && ctx.speedMps >= 18) {
+        hit = 'water_skim';
+      } else if (!unlocked.ridge_soar && ctx.airborne && ctx.orographicLift > 0.5) {
+        hit = 'ridge_soar';
+      } else if (!unlocked.flyway_voyager && Object.keys(visitedBiomes).length >= 3) {
+        hit = 'flyway_voyager';
+      }
+
+      if (hit) {
+        unlocked[hit] = true;
+        var m = EXPEDITION_MOMENTS[hit];
+        return {
+          id: hit,
+          kicker: m.kicker,
+          text: m.text,
+          freqHz: m.freqHz,
+          unlockedCount: Object.keys(unlocked).length,
+          totalCount: Object.keys(EXPEDITION_MOMENTS).length
+        };
+      }
+      return null;
+    }
+
+    return {
+      check: check,
+      get unlockedIds() { return Object.keys(unlocked); },
+      get count() { return Object.keys(unlocked).length; }
+    };
+  }
+
   var api = {
     MINIMAP_RECT: MINIMAP_RECT,
     BIOME_WHISPERS: BIOME_WHISPERS,
@@ -937,6 +1078,9 @@
     TIME_OF_DAY_PRESETS: TIME_OF_DAY_PRESETS,
     SEASON_PROFILES: SEASON_PROFILES,
     resolveSeasonProfile: resolveSeasonProfile,
+    createWorldDirector: createWorldDirector,
+    EXPEDITION_MOMENTS: EXPEDITION_MOMENTS,
+    createExpeditionTracker: createExpeditionTracker,
     computeFlightKinematics: computeFlightKinematics,
     computeChapterSegments: computeChapterSegments,
     formatChapterCaption: formatChapterCaption,
