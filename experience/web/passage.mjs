@@ -148,3 +148,44 @@ export function escortCamera(){
   }
  }
 }
+
+// 在地理网格内给每簇树固定位置。先剔除不可见区域，再上传实例坐标。
+export const groveCapacity=161*161
+function jitter(x,y){
+ let n=Math.imul(x,0x1f123bb5)^Math.imul(y,0x5f356495)
+ n=Math.imul(n^(n>>>16),0x45d9f3b)
+ // 给单精度坐标留出边界，避免在显卡上取整到相邻格。
+ return .005+.99*((n^(n>>>16))>>>0)/4294967296
+}
+export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,aspect,eye){
+ const east=Math.sin(yaw),north=Math.cos(yaw)
+ const cp=Math.cos(pitch),sp=Math.sin(pitch)
+ const cr=Math.cos(roll),sr=Math.sin(roll)
+ const f=Math.tan(.33),fx=f*aspect
+ const cx=Math.floor(u*31000),cy=Math.floor(v*28000)
+ let n=0
+ // 高程在 0–510 米之间。预留树冠宽度、曲率和滚转引起的投影偏差。
+ const below=eye*.001-.55
+ const zMax=2.57*cp+Math.max(0,-sp)*(eye*.001+.02)
+ if(below*cp+sp*2.57>zMax*f+.04+2.57*Math.abs(sr))return 0
+ for(let i=cx-80;i<=cx+80;i++){
+  const dx0=(i/31000-u)/sx
+  if(Math.abs(dx0)>2.62)continue
+  for(let j=cy-80;j<=cy+80;j++){
+   const dy0=(j/28000-v)/sy
+   if(dx0*dx0+dy0*dy0>7.01||dx0*east+dy0*north<-.07)continue
+   const a=(i+jitter(i,j))/31000,b=(j+jitter(i+8,j+8))/28000
+   const dx=(a-u)/sx,dy=(b-v)/sy
+   const front=dx*east+dy*north
+   if(front<0||dx*dx+dy*dy>6.61)continue
+   const right=dx*north-dy*east
+   const depth=front*cp+Math.max(0,-sp)*(eye*.001+.02)
+   const low=below*cp+front*sp
+   if(low*cr+right*sr>depth*f+.04)continue
+   if(Math.abs(right*cr)>depth*fx+.04+Math.abs(sr)*(eye*.001+front*Math.abs(sp)))continue
+   if(codes[Math.floor((1-b)*height)*width+Math.floor(a*width)]!==10)continue
+   out[2*n]=a;out[2*n+1]=b;n++
+  }
+ }
+ return n
+}

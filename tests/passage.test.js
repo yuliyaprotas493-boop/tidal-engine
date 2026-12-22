@@ -98,3 +98,39 @@ test('跟拍平滑过渡，环视和缩放有边界，减少动态直接到位',
  r.drag(-9,9);r.zoom(10);r.step(0,true)
  assert.deepEqual(r.camera,{side:-1.55,pitch:.015,range:1.65})
 })
+
+test('树丛筛选保留横竖屏及转弯时视野内的网格，排除水面',async()=>{
+ const {visibleGroves,groveCapacity}=await api
+ const out=new Float32Array(groveCapacity*2),codes=new Uint8Array(256)
+ const sx=1/1120,sy=1/1000
+ const count=(yaw,pitch,roll,aspect,eye)=>
+  visibleGroves(out,codes,16,16,.5,.5,sx,sy,yaw,pitch,roll,aspect,eye)
+ codes.fill(80)
+ assert.equal(count(0,-.38,0,1.6,560),0)
+ codes.fill(10)
+ for(const [yaw,pitch,roll,aspect,eye] of [[0,-.18,0,1.6,560],[1.2,-.38,.057,.46,820],[-2.8,-.34,-.057,2,1450]]){
+  const n=count(yaw,pitch,roll,aspect,eye)
+  assert.ok(n>0&&n<groveCapacity/3)
+  const cells=new Set()
+  for(let k=0;k<n;k++){
+   const a=out[k*2],b=out[k*2+1]
+   cells.add((Math.floor(a*31000)-15500)+','+(Math.floor(b*28000)-14000))
+  }
+  // 独立投影网格中心，避开网格抖动和树梢可能跨越的视野边缘。
+  let verified=0
+  for(let i=-80;i<=80;i++)for(let j=-80;j<=80;j++){
+   const x=(i+.5)/31000/sx,y=(j+.5)/28000/sy
+   if(x*x+y*y>2.48**2)continue
+   const f=x*Math.sin(yaw)+y*Math.cos(yaw),r=x*Math.cos(yaw)-y*Math.sin(yaw)
+   const down=(eye-180)/1000
+   const depth=f*Math.cos(pitch)-down*Math.sin(pitch)
+   const up=-down*Math.cos(pitch)-f*Math.sin(pitch)
+   const half=depth*Math.tan(.33)
+   if(Math.abs(r*Math.cos(roll)+up*Math.sin(roll))+.07>half*aspect)continue
+   if(Math.abs(up*Math.cos(roll)-r*Math.sin(roll))+.07>half)continue
+   assert.ok(cells.has(i+','+j),'可见格丢失 '+[i,j])
+   verified++
+  }
+  assert.ok(verified>10)
+ }
+})

@@ -1,3 +1,4 @@
+import {visibleGroves,groveCapacity} from './passage.mjs'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
@@ -178,17 +179,17 @@ export async function makeWorld(canvas){
  un.sun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density','detail'])un[key]={value:0}
  function surface(geometry,vertex,fragment,order){
-  const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==-3,side:T.DoubleSide})
+  const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
   mesh.frustumCulled=false;mesh.renderOrder=order;layer.scene.add(mesh)
  }
- surface(new T.PlaneGeometry(2,2),'varying vec2 st;void main(){st=position.xy;gl_Position=vec4(st,.999,1.);}',sky,-3)
- surface(new T.PlaneGeometry(1,1,168,192),`
+ surface(new T.PlaneGeometry(2,2),'varying vec2 st;void main(){st=position.xy;gl_Position=vec4(st,1.,1.);}',sky,1)
+ surface(new T.PlaneGeometry(1,1,96,132),`
  varying vec3 v;
  uniform vec2 optics;
  void main(){
   float r=.02+uv.y*uv.y*53.;
-  vec2 p=vec2((uv.x-.5)*r*max(3.5,optics.x*3.2),r);
+  vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+.95,r*.45),r);
   float h=groundHeight(mapUV(p),p)*.001;
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
@@ -200,21 +201,19 @@ export async function makeWorld(canvas){
   crown.push(x-w,0,0,x+w,0,0,x,h,0)
  }
  trees.setAttribute('position',new T.Float32BufferAttribute(crown,3))
- const offsets=[]
- for(let i=-80;i<=80;i++)for(let j=-80;j<=80;j++)offsets.push(i,j)
- trees.setAttribute('cell',new T.InstancedBufferAttribute(new Float32Array(offsets),2))
+ const cells=new T.InstancedBufferAttribute(new Float32Array(2*groveCapacity),2)
+ cells.setUsage(T.DynamicDrawUsage)
+ trees.setAttribute('cell',cells)
  surface(trees,`
  attribute vec2 cell;
  uniform float density;
  varying float shade;
  void main(){
-  vec2 unit=vec2(31000.,28000.);
-  vec2 key=floor(origin*unit)+cell;
+  vec2 st=cell;
+  vec2 key=floor(st*vec2(31000.,28000.));
   shade=rnd(key);
-  vec2 st=(key+vec2(shade,rnd(key+8.)))/unit;
   vec2 offset=(st-origin)/scaleUV;
   vec2 p=vec2(dot(offset,vec2(heading.y,-heading.x)),dot(offset,heading));
-  if(p.y<0.||dot(offset,offset)>6.61||abs(texture2D(cover,st).r*255.-10.)>.1){gl_Position=vec4(2.,2.,2.,1.);return;}
   float y=groundHeight(st,p)-eye;
   float extent=(1.-smoothstep(1.3,2.57,length(offset)))*density;
   // 不同地块的树高和受光变化，避免整片林地像复制出来的同一排树。
@@ -245,7 +244,6 @@ export async function makeWorld(canvas){
   density=T.MathUtils.damp(density,quality<.65?0:1,4,dt)
   un.density.value=density
   un.detail.value=quality
-  trees.instanceCount=density<.015?0:offsets.length/2
   // 航向只改变镜头和模型的相对位置，不写入历史定位。
   const bank=T.MathUtils.clamp(p.bank,-1,1)
   if(dt)lag=T.MathUtils.damp(lag,bank,3.6,dt)
@@ -271,6 +269,13 @@ export async function makeWorld(canvas){
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
+  trees.instanceCount=density<.015?0:visibleGroves(cells.array,codes,width,height,u,v,
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value)
+  if(trees.instanceCount){
+   cells.clearUpdateRanges()
+   cells.addUpdateRange(0,trees.instanceCount*2)
+   cells.needsUpdate=true
+  }
   layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
   return coverAt(p)
  }
