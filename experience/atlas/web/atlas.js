@@ -1,4 +1,4 @@
-import {WindowGrid} from './stream.js';
+import {WindowGrid,decodeB64} from './stream.js';
 import init,{open_atlas} from './tidal_atlas.js';
 const el=id=>document.getElementById(id), canvas=el('view'), status=el('status');
 const qParam=new URLSearchParams(location.search).get('q');
@@ -573,12 +573,6 @@ canvas.onpointermove=e=>{
  }
  touch.set(e.pointerId,e);dirty=true;
 };
-function decodeB64(text){
- const b=atob(text.replace(/\s/g,''));
- const a=new Uint8Array(b.length);
- for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);
- return a;
-}
 async function loadMap(name){
  const r=await fetch('maps/'+name+'.bin.gz.b64');
  if(!r.ok)throw Error('静态光照图加载失败 '+name);
@@ -612,9 +606,16 @@ async function run(){
  if([6,7].includes(saved.length)&&saved.every(Number.isFinite)&&Math.abs(saved[0])<=28500&&Math.abs(saved[1])<=28500&&Math.abs(saved[3])<1e5){
   pose(saved);altitude(1);h=targetHeight;pitch=clamp(pitch,-1.55,.24);day=clamp(saved[5],0,24);elapsed=clamp(saved[6]||0,0,1e6);
  }
- const atlas=await open_atlas(canvas,lite,horizonMap,lightMap,bounceMap,impAlb,impNrm,gndAlb,gndNrm,cloudVol);
- const grid=new WindowGrid(atlas,meta);
- const api=await import('../../flight-studio/ecology.mjs').catch(()=>null)
+ // Begin the first *verified* tile batch while the GPU pipelines are compiling.
+ // No tile reaches the GPU until the usual atomic update inside frame().
+ const grid=new WindowGrid(null,meta);
+ const gpu=open_atlas(canvas,lite,horizonMap,lightMap,bounceMap,impAlb,impNrm,gndAlb,gndNrm,cloudVol);
+ const ecology=import('../../flight-studio/ecology.mjs').catch(()=>null);
+ grid.update(x,z);
+ try { grid.atlas=await gpu; }
+ catch(e){ for(const tile of grid.pending?.tiles??[])tile.controller.abort(); throw e; }
+ const atlas=grid.atlas;
+ const api=await ecology
  if(api){eco=api;grid.sampleLand=eco.sampleTile}
  if(new URLSearchParams(location.search).has('flock'))startWild()
 
