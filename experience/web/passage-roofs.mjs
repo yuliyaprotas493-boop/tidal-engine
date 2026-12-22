@@ -42,3 +42,26 @@ export function roofIndex(xyz,anchors,index,groups){
  }
 }
 
+// Stable source chunks in fixed draw order; a view turn often leaves most of
+// the destination index buffer intact. Cache *where each visible chunk was*,
+// not the pose: the old visibility predicate is still evaluated verbatim.
+export function visibleSiteIndices(groups,bank,active){
+ const offsets=new Int32Array(groups.length).fill(-1)
+ return (x,z,yaw)=>{
+  let end=0,dirtyStart=Infinity,dirtyEnd=0
+  const ex=Math.sin(yaw),ez=-Math.cos(yaw)
+  for(let i=0;i<groups.length;i++){
+   const t=groups[i],dx=t.x-x,dz=t.z-z,depth=dx*ex+dz*ez,cross=dx*ez-dz*ex
+   if(depth< -900||dx*dx+dz*dz>3900*3900||Math.abs(cross)>1500+Math.max(0,depth)*1.05){offsets[i]=-1;continue}
+   if(offsets[i]!==end){
+    active.array.set(bank.subarray(t.start,t.start+t.count),end)
+    dirtyStart=Math.min(dirtyStart,end);dirtyEnd=end+t.count;offsets[i]=end
+   }
+   end+=t.count
+  }
+  // Accumulate pending ranges if the renderer has not consumed the last one
+  // yet (e.g. between renders). Never clear a still-needed submission.
+  if(dirtyEnd>dirtyStart){active.addUpdateRange(dirtyStart,dirtyEnd-dirtyStart);active.needsUpdate=true}
+  return end
+ }
+}
