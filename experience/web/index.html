@@ -760,6 +760,21 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #passageNote{color:#ffdbab}
 @media(max-height:590px){#journeyPlot,#passageControls small{display:none}#journeyReport{top:43%;max-height:42dvh}#passageIntro{margin:18vh 7vw 0}#passageIntro p{margin:12px 0}}
 @media(max-width:540px){#journeyReport{top:39%;max-height:43dvh}#journeyMoments button{font-size:12px;padding:4px}#journey small{font-size:10px}#journey header,#journey footer{padding:12px 4vw}#passageIntro label{display:inline-block}}
+#journey #viewOnly{position:absolute;right:5vw;bottom:3vh;z-index:2;min-height:36px;color:#f2eada;border-color:#ffffff35;background:#09111ca6}
+#journey.view-only #passageControls,#journey.view-only #passageExit,#journey.view-only #passageStatus{display:none}
+#journey.view-only header{background:none;font-size:11px;opacity:.85}
+#journey.view-only #viewOnly{opacity:.62;font-size:12px}
+#journey.view-only #viewOnly:is(:hover,:focus){opacity:1}
+#journey #passageControls{padding-bottom:calc(3vh + 44px)}
+#journey #passageCredits{position:absolute;left:5vw;bottom:3vh;max-width:calc(90vw - 120px);line-height:1.4}
+#journey #passageToggle,#journey #passageSpeed{min-height:36px}
+@media(max-height:600px),(max-width:600px){
+ #journey #passageControls{padding-bottom:12px}
+ #journey #passageCredits{display:none}
+ #journey #viewOnly{bottom:12px;right:4vw;padding:5px 11px}
+ #journey #journeyPlot{display:none}
+ #journey #passageSpeed,#journey #passageToggle{padding:6px 10px}
+}
 </style>
 <dialog id="journey" aria-label="3104 连续夜航">
 <canvas id="mapCanvas" hidden tabindex="0"></canvas><canvas id="passageCanvas" tabindex="0"></canvas>
@@ -769,6 +784,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
 <div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。模拟航线为独立教学路线。</small></section>
 <section id="journeyReport" hidden><strong>飞行手记　/　UTC</strong><h2 id="journeyEnd"></h2><div id="journeyTotal"></div><small>点选时间重看这一段。地表和日照为估算。</small><div id="journeyMoments"></div></section>
+<button id="viewOnly" hidden aria-pressed="false" title="H 键切换观景">观景</button>
 <footer id="passageControls" hidden><canvas id="journeyPlot" width="388" height="112" aria-label="航点椭球高变化"></canvas><div id="journeyFix"></div><div id="passageNote"></div><span id="passageTime"></span><span id="passageDistance"></span>
 <input type="range" id="passageRange" min="0" step="1" aria-label="航程时间">
 <button id="passageToggle">暂停</button> <select id="passageSpeed" aria-label="时间倍率"><option value="1">实时</option><option value="60">60 倍</option><option value="180" selected>180 倍</option><option value="720">720 倍</option><option value="1440">1440 倍</option></select>

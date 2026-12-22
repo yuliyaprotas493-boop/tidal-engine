@@ -2,60 +2,104 @@ import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
 uniform vec2 origin,scaleUV,heading;
-uniform sampler2D cover,relief;
+uniform sampler2D cover,relief,biomes,grainMap;
+uniform vec2 wind;
+uniform float sidereal,detail;
 uniform float daylight,twilight,eye;
 uniform vec3 sun;
 vec2 world(vec2 p){return vec2(dot(p,heading.yx),dot(p,vec2(-heading.x,heading.y)));}
 vec2 mapUV(vec2 p){return origin+world(p)*scaleUV;}
 float rnd(vec2 p){vec3 v=fract(p.xyx*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
-float noise(vec2 p){
- vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- return mix(mix(rnd(i),rnd(i+vec2(1,0)),f.x),mix(rnd(i+vec2(0,1)),rnd(i+1.),f.x),f.y);
-}
+// 在重复纹理中做双线性过滤，缩小时由显卡选取预滤波层。
+float noise(vec2 p){return texture2D(grainMap,(p+.5)/512.).r;}
 vec3 horizon(vec3 dir){
- float glow=pow(max(0.,dot(dir,sun)),6.);
- return mix(vec3(.048,.089,.16),vec3(.59,.71,.76),daylight)+twilight*vec3(.84,.33,.095)*(.2+glow);
+ float glow=pow(max(0.,dot(dir,sun)),5.);
+ vec3 mist=mix(vec3(.024,.047,.092),vec3(.51,.65,.76),daylight);
+ return mist+twilight*(vec3(.21,.065,.039)+vec3(.90,.29,.069)*glow);
 }
+float clouds(vec2 p){
+ vec2 a=mat2(.064,-.026,.019,.128)*p;
+ float base=noise(a)*.53+noise(a*2.25)*.27;
+ if(detail<.55)return base+.10;
+ return base+noise(a*5.4)*.14+noise(a*13.)*.06;
+}
+vec2 groundKm(vec2 st){return st*vec2(1120.,1000.);}
 `
 const sky=`
 varying vec2 st;
 uniform vec2 optics;
-uniform float pitch;
+uniform float pitch,roll;
 void main(){
  vec3 d=normalize(vec3(st*optics,-1.));
+ d.xy=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*d.xy;
  d.yz=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch))*d.yz;
  float h=max(.001,d.y);
- vec3 col=mix(horizon(d),mix(vec3(.005,.012,.038),vec3(.085,.25,.51),daylight),smoothstep(0.,.37,h));
- vec2 p=world(vec2(d.x,-d.z))/h;
- vec2 s=floor(p*54.);
- col+=step(.998,rnd(s))*smoothstep(.03,.22,h)*(1.-daylight)*.65;
- float cloud=noise(p*1.4)*.6+noise(p*4.)*.26+noise(p*12.)*.14;
- col=mix(col,horizon(d)*.78,smoothstep(.48,.72,cloud)*smoothstep(.01,.16,h)*.63);
- col+=vec3(1.,.72,.39)*pow(max(0.,dot(d,sun)),890.);
+ vec3 rim=horizon(d);
+ vec3 zenith=mix(vec3(.002,.006,.019),vec3(.056,.174,.39),daylight);
+ vec3 col=mix(rim,zenith,1.-exp(-5.7*h));
+ vec2 bearing=world(vec2(d.x,-d.z));
+ // 恒星取样球面方向，随时间绕天极旋转。云层投影到地理坐标。
+ vec3 ray=vec3(bearing.x,d.y,bearing.y);
+ vec3 pole=normalize(vec3(0.,.83,.56));
+ vec3 q=ray*cos(sidereal)+cross(pole,ray)*sin(sidereal)+pole*dot(pole,ray)*(1.-cos(sidereal));
+ vec2 grid=vec2(atan(q.x,q.z),asin(clamp(q.y,-1.,1.)))*108.;
+ float seed=rnd(floor(grid));
+ float radius=length(fract(grid)-.2-.6*vec2(rnd(floor(grid)+4.),rnd(floor(grid)+9.)));
+ float aa=clamp(fwidth(grid.y),.035,.27);
+ float stars=step(.95,seed)*(1.-smoothstep(.015,.065+aa,radius))*.09/aa;
+ col+=stars*smoothstep(.025,.23,h)*(1.-daylight)*(.3+.4*seed);
+ vec2 p=groundKm(origin)+bearing*(3.4-eye*.001)/max(.035,h)+wind;
+ float cloud=clouds(p);
+ float sunward=max(0.,dot(d,sun));
+ float edge=detail<.55?0.:cloud-clouds(p+world(vec2(sun.x,-sun.z))*1.4);
+ vec3 vapour=mix(zenith,rim,.59-.26*cloud)+vec3(1.,.61,.38)*twilight*(.18+sunward)*(.19+edge);
+ col+=vec3(1.,.61,.29)*(pow(sunward,95.)*.27+pow(sunward,3200.));
+ col=mix(col,vapour,smoothstep(.405,.72,cloud)*smoothstep(.01,.145,h)*.92);
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
 const ground=`
 varying vec3 v;
 void main(){
- vec2 uv0=mapUV(vec2(v.x,-v.z)),p=uv0*vec2(1110.,1000.);
+ vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
  vec3 d=normalize(v);
- float k=floor(texture2D(cover,uv0).r*255.+.5);
- float fine=noise(p*43.),coarse=noise(p*1.3);
- float fieldTone=rnd(floor(mat2(.84,.54,-.54,.84)*p*vec2(3.,5.)));
- vec3 c=vec3(.16,.22,.095);
- if(k==10.)c=mix(vec3(.019,.066,.051),vec3(.098,.17,.084),fine);
- if(k==40.)c=mix(vec3(.076,.13,.054),vec3(.39,.28,.13),fieldTone);
- if(k==50.)c=vec3(.23,.19,.165)*(.6+fine);
- if(k==60.)c=vec3(.33,.29,.2);
- if(k==90.)c=vec3(.079,.13,.098);
- float slope=texture2D(relief,uv0+vec2(.00065,0.)).r-texture2D(relief,uv0-vec2(.00065,0.)).r;
- c*=clamp(.62+.56*coarse+.21*fine-2.*slope,.38,1.48)*(.25+.83*daylight);
- if(k==50.)c+=vec3(1.,.49,.13)*smoothstep(.67,.85,fine)*(1.-daylight);
- if(k==80.)c=horizon(d)*(.32+.18*fine)+vec3(.016,.033,.048)+twilight*pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),65.)*.65;
- if(k==0.)c=vec3(.045,.063,.08);
- float fog=1.-exp(-.047*length(v));
- gl_FragColor=vec4(mix(c,horizon(d),smoothstep(.0,.88,fog)),1.);
+ float dist=length(v);
+ float grain=1.-smoothstep(.008,.09,length(fwidth(p)));
+ float fine=mix(.5,noise(p*32.),grain),coarse=noise(p*.91);
+ vec2 bend=vec2(noise(p*4.),noise(p*6.+7.))-.5;
+ vec2 warped=uv0+(bend*.16+.05*(fine-.5))/vec2(1120.,1000.);
+ vec4 layers=texture2D(biomes,warped);
+ float code=floor(texture2D(cover,uv0).r*255.+.5);
+ float forest=smoothstep(.18,.83,layers.r),water=smoothstep(.28,.72,layers.g);
+ float town=smoothstep(.19,.94,layers.b);
+ vec2 field=mat2(2.65,.83,-.48,4.6)*p+coarse*.66;
+ vec2 cell=floor(field);
+ float tone=rnd(cell);
+ vec2 borders=abs(fract(field)-.5);
+ float hedge=smoothstep(.445,.5,max(borders.x,borders.y))*grain;
+ vec3 fieldColor=mix(vec3(.072,.109,.052),vec3(.324,.228,.113),tone);
+ fieldColor*=1.-.42*hedge;
+ vec3 c=mix(vec3(.128,.181,.087),fieldColor,smoothstep(.1,.87,layers.a));
+ vec3 canopy=mix(vec3(.013,.044,.039),vec3(.083,.146,.073),fine*.68+.32*coarse);
+ c=mix(c,canopy,forest);
+ c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
+ vec3 normal=normalize(cross(dFdx(v),dFdy(v)));
+ if(normal.y<0.)normal=-normal;
+ float shade=1.-.38*smoothstep(.44,.75,clouds(p+wind));
+ float diffuse=clamp(dot(normal,sun)-sun.y,-.19,.19);
+ vec3 light=mix(vec3(.085,.143,.233),vec3(1.03,.99,.93),daylight);
+ c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
+ // 城市灯群只出现在建成区，远处按像素足迹衰减。
+ float lamps=smoothstep(.58,.79,noise(p*16.))*grain+.088*(1.-grain);
+ c+=vec3(.88,.37,.085)*lamps*town*(1.-daylight);
+ vec3 refl=reflect(d,normalize(vec3(.024*bend.x,1.,.025*bend.y)));
+ vec3 lake=mix(vec3(.009,.027,.036),horizon(refl),.21+.63*pow(1.+d.y,4.));
+ lake+=vec3(1.,.67,.35)*pow(max(0.,dot(refl,sun)),220.)*.75;
+ c=mix(c,lake,water);
+ if(code==0.)c=vec3(.027,.045,.064)*(.45+daylight);
+ if(code==90.)c=mix(c,lake,.36);
+ float fog=1.-exp(-(.055+.012*coarse)*dist);
+ gl_FragColor=vec4(mix(c,horizon(d),smoothstep(.0,.91,fog)),1.);
  #include <colorspace_fragment>
 }`
 export async function makeWorld(canvas){
@@ -69,10 +113,34 @@ export async function makeWorld(canvas){
  const layer=new FlightLayer(canvas)
  await layer.load('white-fronted-goose',true,1)
  layer.camera.far=90000
- const un={cover:{value:land},relief:{value:dem}}
- for(const key of ['origin','scaleUV','heading','optics'])un[key]={value:new T.Vector2()}
+ // 保留分类原值供手记查表。独立通道做缩小过滤，避免把不同类别的编号取平均。
+ const pixels=ctx.getImageData(0,0,raster.width,raster.height).data
+ const codes=new Uint8Array(raster.width*raster.height)
+ for(let i=0;i<codes.length;i++){
+  const j=i*4,k=codes[i]=pixels[j]
+  pixels[j]=k===10?255:0
+  pixels[j+1]=k===80?255:0
+  pixels[j+2]=k===50?255:0
+  pixels[j+3]=k===40?255:0
+ }
+ const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),raster.width,raster.height)
+ biomes.flipY=true;biomes.generateMipmaps=true;biomes.needsUpdate=true
+ biomes.magFilter=T.LinearFilter;biomes.minFilter=T.LinearMipmapLinearFilter
+ raster.width=raster.height=1
+ const grain=new Uint8Array(512*512)
+ let seed=3104
+ for(let j=0;j<grain.length;j++){
+  seed=(Math.imul(1664525,seed)+1013904223)>>>0
+  grain[j]=seed>>>24
+ }
+ const grainMap=new T.DataTexture(grain,512,512,T.RedFormat)
+ grainMap.wrapS=grainMap.wrapT=T.RepeatWrapping
+ grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
+ grainMap.generateMipmaps=true;grainMap.needsUpdate=true
+ const un={grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:land},relief:{value:dem}}
+ for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.sun={value:new T.Vector3()}
- for(const key of ['daylight','twilight','pitch','eye'])un[key]={value:0}
+ for(const key of ['daylight','twilight','pitch','eye','sidereal','roll','density','detail'])un[key]={value:0}
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==-3,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
@@ -81,21 +149,27 @@ export async function makeWorld(canvas){
  surface(new T.PlaneGeometry(2,2),'varying vec2 st;void main(){st=position.xy;gl_Position=vec4(st,.999,1.);}',sky,-3)
  surface(new T.PlaneGeometry(1,1,168,192),`
  varying vec3 v;
+ uniform vec2 optics;
  void main(){
   float r=.02+uv.y*uv.y*53.;
-  vec2 p=vec2((uv.x-.5)*r*3.5,r);
+  vec2 p=vec2((uv.x-.5)*r*max(3.5,optics.x*3.2),r);
   float h=texture2D(relief,mapUV(p)).r*.51;
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,ground,-2)
- // 林冠锚定地理网格，视角变化不会带走树木。每个三角形表示一小簇树冠。
+ // 林冠锚定地理网格，视角变化不会带走树木。每簇采用多个错落的树梢，随距离平滑收拢。
  const trees=new T.InstancedBufferGeometry()
- trees.setAttribute('position',new T.Float32BufferAttribute([-1,0,0,1,0,0,0,1,0],3))
+ const crown=[]
+ for(const [x,h,w] of [[-.58,.69,.55],[.53,.78,.51],[0,1,.64]]){
+  crown.push(x-w,0,0,x+w,0,0,x,h,0)
+ }
+ trees.setAttribute('position',new T.Float32BufferAttribute(crown,3))
  const offsets=[]
  for(let i=-80;i<=80;i++)for(let j=-80;j<=80;j++)offsets.push(i,j)
  trees.setAttribute('cell',new T.InstancedBufferAttribute(new Float32Array(offsets),2))
  surface(trees,`
  attribute vec2 cell;
+ uniform float density;
  varying float shade;
  void main(){
   vec2 unit=vec2(31000.,28000.);
@@ -105,39 +179,60 @@ export async function makeWorld(canvas){
   vec2 offset=(st-origin)/scaleUV;
   vec2 p=vec2(dot(offset,vec2(heading.y,-heading.x)),dot(offset,heading));
   if(p.y<0.||abs(texture2D(cover,st).r*255.-10.)>.1){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float y=texture2D(relief,st).r*510.-eye;;
-  gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*17.,y-3.+position.y*(18.+shade*12.),-p.y*1000.,1.);
+  float y=texture2D(relief,st).r*510.-eye;
+  float extent=(1.-smoothstep(1.3,2.57,length(offset)))*density;
+  float width=extent*(10.+shade*8.);
+  float crownH=position.y*extent*(16.+rnd(key+4.)*13.);
+  shade=(.55+.35*position.y+.2*shade)*(.78+.22*rnd(key+5.));
+  gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*width,y-3.+crownH,-p.y*1000.,1.);
  }`,`varying float shade;void main(){
-  gl_FragColor=vec4(vec3(.027,.079,.059)*(.5+shade*.6)*(.36+daylight),1.);
+  gl_FragColor=vec4(vec3(.034,.092,.061)*shade*mix(vec3(.095,.15,.25),vec3(1.12,1.,.96),daylight),1.);
   #include <colorspace_fragment>
  }`,-1)
- const pixels=ctx.getImageData(0,0,raster.width,raster.height).data
+
+ const width=land.image.width,height=land.image.height
  const names={10:'森林',20:'灌丛',30:'草地',40:'农田',50:'建成区',60:'裸地',80:'水面',90:'湿地'}
  function coverAt(p){
-  const x=Math.floor((p.lon-15)/18*raster.width),y=Math.floor((60-p.lat)/9*raster.height)
-  return names[pixels[4*(y*raster.width+x)]]||'地表未知'
+  const x=Math.floor((p.lon-15)/18*width),y=Math.floor((60-p.lat)/9*height)
+  return names[codes[y*width+x]]||'地表未知'
  }
- let quality=1,slow=0,fast=0
+ let quality=1,slow=0,fast=0,density=1,lag=0,previousStamp=null
+ const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
   // 连续慢帧才降低内部像素数，界面与定位时钟保持原精度。
   slow=elapsed>.048?slow+1:0
   fast=elapsed>0&&elapsed<.024?fast+1:0
   if(slow>=8){quality=Math.max(.52,quality*.78);slow=0}
   if(fast>=150){quality=Math.min(1,quality+.08);fast=0}
-  trees.instanceCount=quality<.65?0:offsets.length/2
+  density=T.MathUtils.damp(density,quality<.65?0:1,4,dt)
+  un.density.value=density
+  un.detail.value=quality
+  trees.instanceCount=density<.015?0:offsets.length/2
+  // 航向只改变镜头和模型的相对位置，不写入历史定位。
+  const bank=T.MathUtils.clamp(p.bank,-1,1)
+  if(dt)lag=T.MathUtils.damp(lag,bank,3.6,dt)
+  else if(previousStamp!==p.ms)lag=bank
+  previousStamp=p.ms
+  const follow=steady?0:lag*.075
+  const roll=steady?0:-lag*.057
+  const heading=p.yaw-follow
+  un.roll.value=roll
   const w=Math.round(quality*Math.min(1600,innerWidth*devicePixelRatio,Math.sqrt(1300000*innerWidth/innerHeight))),h=Math.round(w*innerHeight/innerWidth)
   const u=(p.lon-15)/18,v=(p.lat-51)/9
   un.origin.value.set(u,v);un.scaleUV.value.set(1/(2001.51*Math.cos(p.lat*Math.PI/180)),1/1000.755)
-  un.heading.value.set(Math.sin(p.yaw),Math.cos(p.yaw))
-  const up=p.sun.up,az=p.sun.az-p.yaw
+  un.heading.value.set(Math.sin(heading),Math.cos(heading))
+  const up=p.sun.up,az=p.sun.az-heading
   const day=T.MathUtils.smoothstep(up,-.16,.18)
   un.daylight.value=day;un.twilight.value=Math.exp(-((up+.035)**2)/.007)
   un.sun.value.set(Math.sin(az)*Math.sqrt(1-up*up),up,-Math.cos(az)*Math.sqrt(1-up*up))
   un.eye.value=Math.max(560,p.cameraHeight??1140)
+  const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
+  un.wind.value.set(-hours*3.8,hours*1.2)
+  un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
-  layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value})
+  layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll})
   return coverAt(p)
  }
  return {render,coverAt}

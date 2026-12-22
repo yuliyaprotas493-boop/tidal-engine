@@ -65,18 +65,26 @@ export class FlightLayer{
   }
   this.canvas.dataset.ready=id;this.canvas.hidden=false
  }
- draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar}){
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,follow=0,roll=0}){
   const flock=this.flock;if(!flock)return
   if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
   const cam=this.camera
   cam.aspect=w/h;cam.fov=(.66+.10*clamp((950-alt)/650,0,1))*180/Math.PI
-  cam.updateProjectionMatrix();cam.rotation.set(pitch,-look,0,'YXZ')
+  cam.updateProjectionMatrix();cam.rotation.set(pitch,-look,roll,'YXZ')
   const range=(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
   const sunHour=(hour-12)*Math.PI/12
   this.sun.position.set(-Math.sin(sunHour),.15+.46*Math.cos(sunHour),.86*Math.cos(sunHour)-.08).applyAxisAngle(new T.Vector3(0,1,0),yaw)
   if(solar)this.sun.position.copy(solar)
   this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)
   this.sky.intensity=.26+clamp((this.sun.position.y+.12)*3,0,1.38)
+  if(solar){
+   const light=clamp((solar.y+.16)/.34,0,1)
+   const dusk=Math.exp(-((solar.y+.035)**2)/.007)
+   this.sky.color.setRGB(.29+.48*light+.19*dusk,.44+.41*light,.73+.22*light)
+   this.sky.groundColor.setRGB(.16+.36*light,.17+.28*light,.22+.13*light)
+   this.sky.intensity=.51+light*.92
+   this.sun.color.setRGB(1,.86-.4*dusk,.7-.51*dusk)
+  }
   flock.step(dt,steer,lift,coast)
   for(const p of flock.members){
    const hold=p.hover&&hover?1:0
@@ -85,8 +93,8 @@ export class FlightLayer{
    p.beat.weight=(1-p.glide)*flight;p.glideClip.weight=p.glide*flight
    p.mixer.update(dt)
    const bob=.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
-   p.root.position.set(p.x,p.y-range*.128+bob,p.z-range)
-   p.root.rotation.set(lift*.14-(coast?.08:0),-p.vx*.12,-flock.bank*.47-p.vx*.09,'YXZ')
+   p.root.position.set(p.x+range*follow,p.y-range*.128+bob,p.z-range)
+   p.root.rotation.set(lift*.14-(coast?.08:0),-follow-p.vx*.12,-flock.bank*.47-p.vx*.09,'YXZ')
   }
   this.r.render(this.scene,cam)
   this.canvas.dataset.sample=[flock.members.length,flock.time.toFixed(3),flock.members[0].beat.time.toFixed(4),flock.bank.toFixed(3)].join(',')

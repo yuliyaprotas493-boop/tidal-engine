@@ -7,9 +7,17 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  let notes=[],running=false,render=null,route,ms,start,end,last=0,frame=0,pitch=-.18,drag,loading=false
  const status=$('passageStatus'),slider=$('passageRange'),toggle=$('passageToggle')
  let record=null,world=null
+ const clean=$('viewOnly')
+ function scenery(on){
+  box.classList.toggle('view-only',on)
+  clean.textContent=on?'显示仪表':'观景'
+  clean.setAttribute('aria-pressed',String(on))
+ }
+ clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
+ screen.ondblclick=()=>clean.click()
  function leave(){
   if(loading)return
-  cancelAnimationFrame(frame);play(false);box.close()
+  cancelAnimationFrame(frame);play(false);scenery(false);clean.hidden=true;box.close()
   if(localFile)return location.reload()
   boot(render?record:null,Math.round(ms))
  }
@@ -20,7 +28,8 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   const dt=last&&!document.hidden?Math.max(0,(now-last)/1000):0
   last=now
   if(running)ms=Math.min(end,ms+dt*1000*Number($('passageSpeed').value))
-  if(ms===end)play(false)
+  if(ms===end){play(false);scenery(false)}
+  clean.hidden=ms===end
   const stamp=Math.round(ms),p=route.at(stamp)
   log(stamp)
   if(p){p.ms=stamp;p.cameraHeight=flightProfile(points,stamp)}
@@ -49,7 +58,13 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   pitch=Math.max(-.39,Math.min(.03,pitch+(e.clientY-drag)*.002));drag=e.clientY
   if(!running)redraw()
  }
- box.onkeydown=e=>{e.stopPropagation();if(render&&e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}}
+ box.onkeydown=e=>{
+  e.stopPropagation()
+  if(!render||e.repeat)return
+  if(e.code==='KeyH'&&!clean.hidden&&!e.ctrlKey&&!e.metaKey)clean.click()
+  if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
+  if(e.key==='Escape'&&box.classList.contains('view-only')){e.preventDefault();scenery(false)}
+ }
  const input=$('passageFile')
  input.onchange=()=>{if(input.files[0])launch(input.files[0])}
  $('passageDemo').onclick=()=>launch(localFile)
