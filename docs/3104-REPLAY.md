@@ -34,7 +34,8 @@
 - 只加载一只白额雁。镜头按相邻点的椭球高平滑变化，示意最低值 560 米，缺高时使用 1140 米，模型随镜头近景显示，振翅用独立时钟。太阳方位按 UTC、坐标及年内日序近似计算。无历史风场、降水、捕食或生理数据。航程提示每模拟分钟取样一次，受分辨率及采样误差影响。
 - 两张离线地图覆盖东经 15–33 度、北纬 51–60 度，按北向上经纬网采样。公开地图不含鸟的定位。林冠簇、田块细节、灯光与云均为视觉模拟。未知分类保留未知。
 - land.png 来自 [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221)，© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。从公开 S3 v200/2021/map 的 18 张分幅读取 2250 × 2250 分类概览，最近邻降采样至每幅 600 × 1000，再拼接为 3600 × 3000。时间晚于本次飞行七年。
-- relief.png 来自 [Mapzen Terrain Tiles 托管于 AWS](https://registry.opendata.aws/terrain-tiles/)，[高程数据来源与署名](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)。Terrarium 第 7 级，横向 69–75，纵向 37–42。解码整米高程，重投影至 1536 × 1280 经纬网，裁剪到 0–510 米，量化为 2 米一级，3 × 3 中值滤波。仅用于远景起伏。
+- relief.png 来自 [Mapzen Terrain Tiles 托管于 AWS](https://registry.opendata.aws/terrain-tiles/)，[高程数据来源与署名](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)。Terrarium 第 8 级，横向 138–151，纵向 74–85。共 168 张。解码三通道后，仅以邻域中值替换偏差超过 65 米的点，双线性重投影至 3072 × 2560 经纬网，裁剪到 0–510 米，量化为 2 米一级。海底负值压平到零。仅供画面使用，不可计算鸟的真实离地高度。
+- 重建工具使用 Python、NumPy、Pillow 和 SciPy。执行 `python experience/web/build_relief.py <本地瓦片缓存目录> <新的输出.png>`。仅按上述固定区域访问公开瓦片，无需鸟的坐标。缓存存在时复用。
 - 验收使用 `node --test tests/*.test.js` 及 `python experience/web/check_passage.py http://127.0.0.1:8000 /path/to/front.csv`。后一项需 Chromium 和 Playwright。禁止提交原始档案或含坐标的测试输出。
 
 ### 两种入口和回看
