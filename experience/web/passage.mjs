@@ -288,12 +288,21 @@ export function townLots(out,codes,w,h,u,v,sx,sy,heading,aspect,radius,sample){
   const front=dx*east+dy*north,right=dx*north-dy*east
   if(front<-.25||Math.abs(right)>.75+Math.max(0,front)*aspect*.42||dx*dx+dy*dy>(radius+.28)**2)return
   const dense=town&&x>0&&x<w-1&&(codes[y*w+x-1]===50||codes[y*w+x+1]===50)
+  // 同一地块共享巷道走向，沿巷留出间距，村落比城区更疏。
+  const vertical=jitter(x,y)>.5
+  const lane=2+Math.floor(jitter(x+31,y)*2)
+  const scatter=dense ? .12 : .27
   for(let k=0;k<36&&count*4<out.length;k++){
+   const col=k%6,row=Math.floor(k/6)
+   const cross=vertical?col:row
    const seed=jitter(x*36+k,y)
    if(seed>(dense ? .84 : .43))continue
    const i=count*4
-   out[i]=(x+(k%6+.48+.22*(seed-.5))/6)/w
-   out[i+1]=1-(y+(Math.floor(k/6)+.5)/6)/h
+   const setback=cross===lane?-.12:cross===lane+1 ? .12 : 0
+   const dx=scatter*(jitter(x*36+k,y+81)-.5)+(vertical?setback:0)
+   const dy=scatter*(jitter(x*36+k,y+53)-.5)+(vertical?0:setback)
+   out[i]=(x+(col+.5+dx)/6)/w
+   out[i+1]=1-(y+(row+.5+dy)/6)/h
    if((sample?.(out[i],out[i+1])||codes[y*w+x])!==50)continue
    count++
    out[i+2]=jitter(y*36+k,x)

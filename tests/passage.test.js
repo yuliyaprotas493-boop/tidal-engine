@@ -302,3 +302,20 @@ test('地表渐入有界且窗口移动后源块仍对齐',async()=>{
   assert.equal(tile.y,next.y)
  }
 })
+
+test('住宅沿巷道错落布置，转向后同一街区不重排',async()=>{
+ const {townLots}=await api
+ const w=3600,h=3000,codes=new Uint8Array(w*h)
+ codes[1498*w+1800]=50
+ const lots=new Float32Array(36*4)
+ function layout(angle){
+  const n=townLots(lots,codes,w,h,.5,.5,1/1120,1/1000,angle,1.6,4)
+  return Array.from({length:n},(_,i)=>[lots[i*4]*w-1800,(1-lots[4*i+1])*h-1498])
+ }
+ const points=layout(0)
+ assert.ok(points.length>5)
+ assert.deepEqual(points,layout(.3))
+ assert.equal(new Set(points.map(([x,y])=>Math.floor(x*6)+6*Math.floor(y*6))).size,points.length)
+ for(const [x,y] of points)assert.ok(x>0&&y>0&&x<1&&y<1)
+ assert.ok(new Set(points.map(([,y])=>y)).size>6)
+})

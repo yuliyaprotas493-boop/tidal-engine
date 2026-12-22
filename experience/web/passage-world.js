@@ -479,12 +479,11 @@ export async function makeWorld(canvas,alpine=false){
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- // 林冠锚定地理网格，视角变化不会带走树木。每簇采用多个错落的树梢，随距离平滑收拢。
+ // 折面林冠，两侧向后收，低空俯视时保留纵深。
  const trees=new T.InstancedBufferGeometry()
- // 实例共享林缘剪影，不再为每个树梢绘制重复的圆锥或圆顶。
  trees.setAttribute('position',new T.Float32BufferAttribute([
-  -1,0,0,1,0,0,1,1,0,-1,1,0],3))
- trees.setIndex([0,1,2,0,2,3])
+  -1,0,.24,0,0,-.38,1,0,.24,-1,1,.24,0,1,-.38,1,1,.24],3))
+ trees.setIndex([0,1,4,0,4,3,1,2,5,1,5,4])
  const cells=new T.InstancedBufferAttribute(new Float32Array(2*groveCapacity),2)
  cells.setUsage(T.DynamicDrawUsage)
  trees.setAttribute('cell',cells)
@@ -513,10 +512,13 @@ export async function makeWorld(canvas,alpine=false){
   float crownH=position.y*extent*(12.+stand*12.+rnd(key+4.)*18.);
   vec2 index=floor(4.*vec2(shade,rnd(key+5.)));
   atlasUV=(index+vec2(.5+.493*position.x,.012+.976*position.y))*.25;
+  float relief=width*(1.-smoothstep(.45,1.45,length(offset)));
+  float depth=relief*(position.z+.35*position.y);
   shade=.65+.24*stand+.32*rnd(key+7.)+.21*position.x*sun.x;
-  shade*=.66+.4*position.y;
+  shade*=.59+.47*position.y+.12*(.24-position.z);
+  shade*=1.+.08*daylight*sun.x*position.x;
   haze=smoothstep(.55,2.58,length(offset));
-  gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*width,y-2.+crownH,-p.y*1000.,1.);
+  gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*width,y-2.+crownH,-p.y*1000.-depth,1.);
  }`,`varying float shade;
  varying vec2 atlasUV;
  varying float haze;
@@ -531,22 +533,32 @@ export async function makeWorld(canvas,alpine=false){
   #include <colorspace_fragment>
  }`,-1)
 
- // 每栋楼共用带屋脊的轮廓，墙面明暗由朝向决定。
+ // 屋脊收短形成四坡顶。烟囱和高楼设备间共用顶部网格。
  const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
  const houses=new T.InstancedBufferGeometry()
  lots.setUsage(T.DynamicDrawUsage)
  houses.setAttribute('lot',lots)
- houses.setAttribute('position',new T.Float32BufferAttribute([
-  -1,0,-1,1,0,-1,1,0,1,-1,0,1,
-  -1,1,-1,1,1,-1,1,1,1,-1,1,1,0,2,-1,0,2,1],3))
- houses.setIndex([0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7,
-  4,5,8,7,6,9,4,8,9,4,9,7,8,5,6,8,6,9])
+ const shell=[],faces=[]
+ for(const level of [0,1,3,4]){
+  const i=shell.length/3
+  for(const [x,z] of [[-1,-1],[1,-1],[1,1],[-1,1]])shell.push(x,level,z)
+  if(level===1||level===4)for(let j=0;j<4;j++){
+   const a=i+j,b=i+(j+1)%4
+   faces.push(a-4,b-4,b,a-4,b,a)
+  }
+ }
+ const chimney=faces.splice(24)
+ shell.push(0,2,-1,0,2,1)
+ faces.push(4,5,16,7,6,17,4,16,17,4,17,7,16,5,6,16,6,17)
+ const shellCount=faces.length
+ faces.push(...chimney,12,13,14,12,14,15)
+ houses.setAttribute('position',new T.Float32BufferAttribute(shell,3))
+ houses.setIndex(faces)
  if(!alpine)surface(houses,`
  attribute vec4 lot;
  uniform float density;
- varying vec3 local;
- varying float style,fade;
- varying vec3 point;
+ varying vec3 local,point;
+ varying float style,fade,annex,wall;
  void main(){
   vec2 q=(lot.xy-origin)/scaleUV;
   vec2 p=vec2(dot(q,vec2(heading.y,-heading.x)),dot(q,heading));
@@ -554,29 +566,51 @@ export async function makeWorld(canvas,alpine=false){
   fade=1.-smoothstep(1.6+density,2.5+1.8*density,r);
   style=lot.z;
   float tower=lot.w*smoothstep(.72,.98,style);
-  float height=6.+style*6.+tower*29.;
-  vec2 corner=position.xz*vec2(6.+6.*style,9.+9.*fract(style*17.));
-  float angle=.7*(rnd(floor(lot.xy*vec2(3600.,3000.)))-.5);
+  wall=3.2*(1.+floor(1.+style*2.+tower*9.));
+  vec2 span=vec2(5.+6.*style,8.+10.*fract(style*17.));
+  float rise=(2.6+2.8*fract(style*11.))*(1.-smoothstep(.12,.55,tower));
+  vec2 corner=position.xz*span;
+  float y=position.y==0.?-5.:wall;
+  annex=step(3.,position.y);
+  if(position.y==2.){
+   corner.y*=1.-.52*smoothstep(.36,.54,fract(style*7.));
+   y+=rise;
+  }else if(annex>.5){
+   float nearView=(1.-smoothstep(.75,1.85,r))*smoothstep(.05,.5,lowPass);
+   corner=span*vec2(.16,.24)+position.xz*mix(vec2(.58),vec2(3.,3.6),tower)*nearView;
+   y+=position.y==3.?-.3:rise+nearView*(1.36+2.*tower);
+  }
+  local=vec3(corner.x,y,corner.y);
+  vec2 block=floor(lot.xy*vec2(3600.,3000.));
+  float angle=.7*(rnd(block)-.5)+1.570796*step(.72,fract(style*23.));
   corner=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*corner;
   vec2 d=vec2(dot(corner,vec2(heading.y,-heading.x)),dot(corner,heading));
-  float y=position.y==0.?-5.:height+(position.y-1.)*4.*(1.-tower);
-  local=vec3(corner.x,y,corner.y);
   point=vec3(p.x*1000.+d.x,groundHeight(lot.xy,p)-eye+y*fade,-p.y*1000.-d.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
  }`,`
  varying vec3 local,point;
- varying float style,fade;
+ varying float style,fade,annex,wall;
  void main(){
   vec3 n=normalize(cross(dFdx(point),dFdy(point)));
-  bool roof=abs(n.y)>.45;
-  vec3 tile=mix(vec3(.11,.122,.13),vec3(.31,.105,.047),style);
-  vec3 c=(roof?tile:vec3(.34,.31,.26))*(vec3(.094,.14,.22)+daylight*.55+twilight*.13);
-  c*=.69+.52*abs(dot(n,sun));
-  vec2 grid=vec2(local.x+local.z,local.y)*.29;
+  if(dot(n,point)>0.)n=-n;
+  bool roof=n.y>.45;
+  float palette=fract(style*31.);
+  vec3 tile=mix(vec3(.085,.107,.12),vec3(.33,.096,.046),smoothstep(.44,.65,palette));
+  tile=mix(tile,vec3(.235,.24,.227),smoothstep(12.,19.,wall));
+  vec3 plaster=mix(vec3(.255,.182,.135),vec3(.53,.5,.407),fract(style*13.));
+  vec2 grid=vec2((local.x+local.z)*.32,local.y/3.2);
+  float footprint=length(fwidth(grid));
   vec2 pane=abs(fract(grid)-.5);
   float lit=step(.68,rnd(floor(grid)+style*59.));
-  float windows=mix(lit*(1.-smoothstep(.19,.32,max(pane.x,pane.y))),.08,smoothstep(.5,1.35,length(fwidth(grid))));
-  if(!roof)c+=vec3(1.,.47,.14)*windows*(1.-daylight)*.63;
+  float window=1.-smoothstep(.15,.28,max(pane.x,pane.y));
+  float detail=1.-smoothstep(.36,1.25,footprint);
+  float windows=mix(.18,window,detail)*step(local.y,wall)*step(0.,local.y);
+  vec3 facade=mix(plaster,vec3(.046,.08,.11),windows);
+  facade*=.69+.31*smoothstep(0.,2.,local.y);
+  facade*=1.-.29*detail*smoothstep(wall-.75,wall,local.y);
+  vec3 base=annex>.5?vec3(.146,.137,.123):(roof?tile:facade);
+  vec3 c=base*(vec3(.054,.09,.16)+daylight*(.32+.58*max(0.,dot(n,sun)))+twilight*.13);
+  if(!roof&&annex<.5)c+=vec3(1.,.47,.14)*windows*mix(.32,lit,detail)*(1.-daylight)*.63;
   gl_FragColor=vec4(mix(vec3(.034,.042,.056),c,fade),1.);
   #include <colorspace_fragment>
  }`,-1)
@@ -649,6 +683,7 @@ export async function makeWorld(canvas,alpine=false){
   }
   if(alpine)canvas.dataset.houses='0'
   else{
+   houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
    houses.instanceCount=townLots(lots.array,codes,width,height,un.origin.value.x,un.origin.value.y,
     un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density,nearby.objectAt)
    if(houses.instanceCount){
