@@ -43,3 +43,32 @@ test('负坐标取地块末格，缺块不推断生境',async()=>{
  assert.equal(groundAt(grid,-1,-1),90)
  assert.equal(groundAt(grid,0,0),0)
 })
+
+test('停歇地排除积水、狭小和高干扰区域，无合适地点时不指定落点',async()=>{
+ const {chooseSite}=await import('../experience/flight-studio/circuit.mjs')
+ const a={cover:'草地',radius:4,grass:.9,disturbance:.1}
+ const b={...a,grass:.8}
+ assert.equal(chooseSite([{...a,cover:'水面'},{...a,radius:1},{...a,disturbance:.9}]),null)
+ assert.equal(chooseSite([a,b],a),b)
+})
+
+test('七雁跨草地往返，航迹连续、保持间距并轮值警戒',async()=>{
+ const {pose,period}=await import('../experience/flight-studio/circuit.mjs')
+ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
+ const stages=new Set()
+ let prev
+ for(let k=0;k<=period*200;k++){
+  const flock=Array.from({length:7},(_,i)=>pose(k/100,i))
+  stages.add(flock[0].stage)
+  if(flock[0].stage==='草地停歇')assert.equal(flock[flock[0].watch].action,0)
+  for(const [i,p] of flock.entries()){
+   assert.ok(p.y>=0)
+   if(prev)assert.ok(dist(prev[i],p)<.1)
+   for(let j=0;j<i;j++)assert.ok(dist(flock[j],p)>1)
+  }
+  prev=flock
+ }
+ assert.equal(stages.size,7)
+ assert.equal(pose(period,0).z-pose(0,0).z,8)
+ assert.deepEqual(prev.map(p=>p.y),Array(7).fill(0))
+})

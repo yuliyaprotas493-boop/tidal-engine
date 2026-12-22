@@ -1,3 +1,4 @@
+import {pose} from './circuit.mjs'
 import * as T from 'three'
 import {copyRig} from './flock.js'
 
@@ -5,15 +6,14 @@ import {copyRig} from './flock.js'
 export function stopover(scene,asset){
  const root=new T.Group(),birds=[]
  scene.add(root)
- const sites=[[-1.14,.18],[-.23,.57],[.81,.31],[1.38,-.36],[-.62,-.55],[.21,-.46],[-1.58,-.66]]
- const soil=new T.Mesh(new T.CircleGeometry(4.8,96),new T.MeshStandardMaterial({color:0x69704a,roughness:1}))
- soil.rotation.x=-Math.PI/2;root.add(soil)
+ const soil=new T.Mesh(new T.CircleGeometry(54,96),new T.MeshStandardMaterial({color:0x69704a,roughness:1}))
+ soil.position.z=-14;soil.rotation.x=-Math.PI/2;root.add(soil)
  const vertices=[],color=[]
  let seed=919
  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
  for(let j=0;j<19000;j++){
-  const x=random()*8-4,z=random()*6-3
-  if(x*x+z*z>21)continue
+  let x=random()*10-5,z=random()*7-3.5
+  z+=j%2?4:-4
   const h=.018+.053*random(),tone=.63+.37*random()
   vertices.push(x-.006,0,z,x+.005,0,z,x+.013,h,z+.009)
   color.push(.048,.062,.022,.048,.062,.022,.32*tone,.35*tone,.106*tone)
@@ -23,44 +23,50 @@ export function stopover(scene,asset){
  const blades=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}))
  root.add(blades)
  const shade=new T.Mesh(new T.CircleGeometry(1,32),new T.MeshBasicMaterial({color:0x202312,transparent:true,opacity:.34,depthWrite:false}))
- for(const [i,[x,z]] of sites.entries()){
+ for(let i=0;i<7;i++){
   const body=copyRig(asset.scene),m=new T.AnimationMixer(body),group=new T.Group()
   group.add(body);root.add(group)
-  const clips=['Stand','Graze','WalkGround'].map(k=>m.clipAction(asset.animations.find(c=>c.name===k)))
+  const clips=['Stand','Graze','WalkGround','FlightBeat','FlightGlide'].map(k=>m.clipAction(asset.animations.find(c=>c.name===k)))
   clips[0].play();m.update(0)
-  body.position.y-=new T.Box3().setFromObject(body,true).min.y
-  group.position.set(x,0,z)
-  const shadow=shade.clone();shadow.rotation.x=-Math.PI/2;shadow.scale.set(.245,.106,1);shadow.position.y=.003;group.add(shadow)
-  birds.push({group,m,clips,last:0,i,x,z})
+  body.position.y+=.006-new T.Box3().setFromObject(body,true).min.y
+  const {x,z}=pose(0,i);group.position.set(x,0,z)
+  const shadow=shade.clone();shadow.rotation.x=-Math.PI/2;shadow.scale.set(.245,.106,1);shadow.position.y=.003;root.add(shadow)
+  birds.push({group,m,clips,last:0,i,shadow,offset:0})
  }
+ const target=new T.Vector3()
  let time=0
  return {
+  target,wide:0,
   update(dt){
    time+=dt
-   const watch=Math.floor(time/3.4)%birds.length
-   let feed=0,walk=0
+   target.set(0,0,0)
+   let feed=0,walk=0,aloft=0
+   const lead=pose(time,0)
    for(const p of birds){
-    const {i,group,m,clips}=p
-    const phase=(time+i*3.72)%14
-    const next=i===watch?0:phase<8?1:phase<10.6?2:0
+    const {i,group,m,clips,shadow}=p
+    const q=pose(time,i),next=q.action
     if(next!==p.last){
-     clips[p.last].fadeOut(.38)
-     clips[next].reset().fadeIn(.38).play()
+     clips[p.last].fadeOut(.3)
+     clips[next].reset().fadeIn(.3).play()
      p.last=next
     }
     if(next===1)feed++
-    const angle=(i%3===1?Math.PI:0)+.37*Math.sin(.36*time+i*3)
-    group.rotation.y=angle
-    if(next===2){
-     walk++
-     group.position.x+=dt*.115*Math.cos(angle)
-     group.position.z-=dt*.115*Math.sin(angle)
-    }
-    group.position.x+=(p.x-group.position.x)*dt*.32
-    group.position.z+=(p.z-group.position.z)*dt*.32
+    if(next===2)walk++
+    if(q.air>.1)aloft++
+    p.offset+=(next===2&&lead.stage==='草地停歇' ? .11:0)*dt
+    p.offset*=Math.exp(-dt*(lead.stage==='草地停歇' ? .4:2))
+    group.position.set(q.x+p.offset,q.y,q.z)
+    group.rotation.set(q.bank,q.yaw,0,'YXZ')
+    shadow.position.set(group.position.x,.003,q.z)
+    shadow.rotation.z=q.yaw
+    shadow.scale.set(.245+.08*q.air,.106+.19*q.air,1)
+    target.add(group.position)
     m.update(dt*(.87+.041*i))
    }
-   return '停歇行为示意 · '+feed+' 只啄草 · '+walk+' 只移步 · '+(birds.length-feed-walk)+' 只抬头'
+   target.multiplyScalar(1/birds.length)
+   this.wide=Math.max(...birds.map(p=>p.group.position.distanceTo(target)))
+   shade.material.opacity=.34/(1+target.y*2)
+   return '行为模拟 · '+lead.stage+' · '+(aloft?aloft+' 只在空中':feed+' 只啄草 · '+walk+' 只移步 · '+(7-feed-walk)+' 只抬头')
   },
   dispose(){
    scene.remove(root)

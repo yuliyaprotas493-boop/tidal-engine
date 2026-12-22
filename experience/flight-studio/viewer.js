@@ -8,7 +8,7 @@ const el=id=>document.getElementById(id), list=[
 ['white-stork','白鹳'],['caspian-tern','红嘴巨燕鸥'],['wood-stork','美洲木鹳'],
 ['rough-legged-hawk','毛脚鵟'],['red-kite','红鸢'],['short-toed-eagle','短趾雕'],['long-legged-buzzard','棕尾鵟']]
 const labels={Graze:'啄草',WalkGround:'行走',Stand:'站立',BankTurn:'原转弯',Flap:'原振翅',Glide:'原滑翔',Bank:'原转弯',Wingbeat:'原振翅',Alert:'警戒',Forage:'觅食',TactileSweep:'触探',Plunge:'俯冲',ThermalSoar:'热气流盘旋',SettleToAlert:'收翼警戒',FormationCompanion_Bank:'原转弯',FormationCompanion_Glide:'原滑翔',NightFlight_Wingbeat:'原振翅',FlightBeat:'振翅',FlightGlide:'滑翔',FlightBank:'转弯',TailRudder:'尾舵',Hover:'悬停',WindHover:'迎风悬停'}
-const scene=new T.Scene(),cam=new T.PerspectiveCamera(31,1,.01,60),r=new T.WebGLRenderer({antialias:true,alpha:true})
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(31,1,.01,220),r=new T.WebGLRenderer({antialias:true,alpha:true})
 r.toneMapping=T.AgXToneMapping;r.toneMappingExposure=1.15;document.body.prepend(r.domElement)
 function resize(){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();r.setPixelRatio(Math.min(devicePixelRatio,1.75));r.setSize(innerWidth,innerHeight)}
 resize();window.onresize=resize
@@ -80,7 +80,8 @@ function draw(){
  if(!playing&&!dirty)return
  if(rest){el('tag').textContent=rest.update(playing?dt*+el('rate').value:0)}
  else if(playing&&anim){mix.update(dt*+el('rate').value);el('phase').value=anim.time/anim.getClip().duration*1000}
- cam.position.setFromSphericalCoords((rest?4.6:3.25)*zoom/Math.min(1,cam.aspect*.74),Math.PI/2-pitch,rest?angle-.46:angle);cam.lookAt(0,rest?.23:0,0)
+ cam.position.setFromSphericalCoords((rest?Math.max(5,rest.wide*2.35):3.25)*zoom/Math.min(1,cam.aspect*.74),Math.PI/2-pitch,rest?angle-.46:angle);if(rest)cam.position.add(rest.target)
+ cam.lookAt(rest?.target.x||0,(rest?.target.y||0)+(rest?.23:0),rest?.target.z||0)
  r.render(scene,cam);dirty=false
 }
 window.addEventListener('resize',()=>dirty=true)
