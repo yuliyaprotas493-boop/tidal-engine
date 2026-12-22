@@ -1,7 +1,17 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>潮汐重影 · Tidal Ghosts</title>
+<template id="stationPreloads">
 <link rel="modulepreload" href="./pkg/tidal_engine.js">
 <link rel="preload" as="fetch" type="application/wasm" crossorigin href="./pkg/tidal_engine_bg.wasm">
+</template>
+<script>
+const startsInPassage = !location.search || new URLSearchParams(location.search).has('journey');
+function preloadStation(){
+  const t=document.getElementById('stationPreloads');
+  if(t)t.replaceWith(t.content);
+}
+if(!startsInPassage)preloadStation();
+</script>
 <style>
 :root{
   color-scheme:dark;
@@ -2540,6 +2550,7 @@ async function returnToStation(record,at){
     loadGeneration++
     pending=record
   }
+  if(!station)preloadStation()
   station??=boot()
   await station
   if(!record||pending!==record||!engine)return
@@ -2561,7 +2572,7 @@ async function enterPassage(){
   openPassage=startPassage({parseTrack,greatCircle,GAP,boot:returnToStation,initial:pending,position:validated?utc:undefined})
 }
 $('panelJourney').onclick=$('followJourney').onclick=enterPassage
-if(!location.search||new URLSearchParams(location.search).has('journey'))enterPassage()
+if(startsInPassage)enterPassage()
 else returnToStation()
 </script>
 </body></html>
