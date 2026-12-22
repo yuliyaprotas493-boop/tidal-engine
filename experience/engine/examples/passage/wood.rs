@@ -40,7 +40,7 @@ impl Wood {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let mut p = pixels.to_vec();
+        let mut p = std::borrow::Cow::Borrowed(pixels);
         for l in 0..10 {
             let mut dest = tex.as_image_copy();
             dest.mip_level = l;
@@ -79,7 +79,7 @@ impl Wood {
                     }
                 }
             }
-            p = next;
+            p = std::borrow::Cow::Owned(next);
             w = a;
             h = b;
         }
