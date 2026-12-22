@@ -377,9 +377,20 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // 3. Dual-lobe sun sparkle + V33 backlit wave-crest subsurface scattering (turquoise/emerald glow)
     let half_v = normalize(sun_dir + view_dir);
     let ndoth = max(dot(n, half_v), 0.0);
-    let glint_tight = pow(ndoth, 280.0) * 1.15;
-    let glint_broad = pow(ndoth, 28.0) * 0.12;
-    water_color += scene.sun_color_intensity.rgb * (glint_tight + glint_broad) * scene.sun_color_intensity.w * shad;
+    // V43: Molten-gold sunset glitter path + silver-blue nocturnal moonpath shimmer across capillary ripples
+    let sunset_w = (1.0 - smoothstep(0.02, 0.30, sun_dir.y)) * smoothstep(-0.08, 0.04, sun_dir.y);
+    let glint_tight = pow(ndoth, 280.0) * (1.18 + sunset_w * 0.65);
+    let glint_broad = pow(ndoth, 26.0) * (0.14 + sunset_w * 0.26);
+    let glint_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.00, 0.64, 0.28)) * 1.25, sunset_w * 0.68);
+    water_color += glint_tint * (glint_tight + glint_broad) * scene.sun_color_intensity.w * shad;
+    let night_w = 1.0 - smoothstep(-0.04, 0.14, sun_dir.y);
+    if (night_w > 0.01) {
+        let moon_dir_w = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
+        let half_m = normalize(moon_dir_w + view_dir);
+        let ndoth_m = max(dot(n, half_m), 0.0);
+        let moon_glint = pow(ndoth_m, 160.0) * 0.58 + pow(ndoth_m, 24.0) * 0.09;
+        water_color += srgb_to_linear(vec3<f32>(0.76, 0.86, 1.00)) * moon_glint * night_w * w_cloud_shad;
+    }
     let back_scatter = pow(max(dot(view_dir, -sun_dir), 0.0), 4.0) * smoothstep(0.45, 0.82, h0) * (1.0 - arid_w * 0.85);
     let sss_tint = mix(shallow_lin * 1.45, srgb_to_linear(vec3<f32>(0.10, 0.52, 0.48)), 0.45);
     water_color += sss_tint * back_scatter * 0.42 * clamp(scene.sun_color_intensity.w, 0.2, 1.3) * shad * aa;

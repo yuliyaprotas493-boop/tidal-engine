@@ -298,9 +298,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let mid_lin = mix(hor_lin, zen_deep, 0.64);
     let sky_lo = mix(hor_lin, mid_lin, smoothstep(0.0, 0.20, elev));
     var col = mix(sky_lo, zen_deep, pow(elev, 0.52));
-    // Warm horizon Mie forward scattering toward the sun
+    // V43: Full daylight-cycle Mie horizon scattering + fiery sunset/dawn glow + crisp twilight/night moon disc
+    let sunset_w = (1.0 - smoothstep(0.02, 0.30, sun_dir.y)) * smoothstep(-0.10, 0.04, sun_dir.y);
     let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
-    col += scene.sun_color_intensity.rgb * mie_band * 0.18;
+    let sunset_glow = srgb_to_linear(vec3<f32>(1.00, 0.44, 0.16)) * pow(1.0 - elev, 3.6) * (0.35 + 0.95 * pow(sun_cos, 2.5)) * sunset_w;
+    col += scene.sun_color_intensity.rgb * mie_band * 0.20 + sunset_glow * 0.42;
+    // Crisp photographic moon disc & subtle silver lunar halo at twilight / night (sun_dir.y < 0.18)
+    let moon_vis = 1.0 - smoothstep(0.04, 0.24, sun_dir.y);
+    if (moon_vis > 0.01 && elev > 0.04) {
+        let moon_dir = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
+        let m_cos = max(dot(view_dir, moon_dir), 0.0);
+        let m_disc = smoothstep(0.99935, 0.99968, m_cos);
+        let m_halo = pow(m_cos, 42.0) * 0.16 + pow(m_cos, 260.0) * 0.28;
+        let m_crater = 0.84 + 0.16 * value_noise(view_dir.xy * 115.0);
+        let moon_col = srgb_to_linear(vec3<f32>(0.90, 0.93, 1.00));
+        col += moon_col * (m_disc * 1.45 * m_crater + m_halo) * moon_vis * (1.0 - clamp(abs(precip_sky0) * 0.85, 0.0, 0.85));
+    }
 
     // 2. High-altitude wispy cirrus veil
     let inv_hi = 1.0 / max(view_dir.y + 0.04, 0.10);
@@ -333,8 +346,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let hg_phase = 0.42 + pow(sun_cos, 4.0) * 0.52 + pow(sun_cos, 16.0) * 0.65;
             let low_sun = (1.0 - smoothstep(0.02, 0.34, sun_dir.y)) * smoothstep(-0.08, 0.05, sun_dir.y);
             let sun_rgb = mix(scene.sun_color_intensity.rgb * 1.32, vec3<f32>(1.28, 0.64, 0.36), low_sun * 0.65);
-            let belly_col = mix(srgb_to_linear(vec3<f32>(0.17, 0.23, 0.35)), srgb_to_linear(vec3<f32>(0.22, 0.26, 0.33)), rain_w);
-            let crown_col = srgb_to_linear(vec3<f32>(1.00, 0.99, 0.96));
+            // V43: Sunset underlit amber-rose cloud bellies near sun vs twilight-violet opposite horizon
+            let base_belly = mix(srgb_to_linear(vec3<f32>(0.17, 0.23, 0.35)), srgb_to_linear(vec3<f32>(0.22, 0.26, 0.33)), rain_w);
+            let twilight_belly = mix(srgb_to_linear(vec3<f32>(0.22, 0.19, 0.34)), srgb_to_linear(vec3<f32>(0.92, 0.40, 0.18)), pow(sun_cos, 2.2));
+            let belly_col = mix(base_belly, twilight_belly, low_sun * 0.72 * (1.0 - rain_w * 0.7));
+            let crown_col = mix(srgb_to_linear(vec3<f32>(1.00, 0.99, 0.96)), srgb_to_linear(vec3<f32>(1.00, 0.82, 0.56)), low_sun * 0.65);
 
             for (var i: i32 = 0; i < steps; i++) {
                 if (trans < 0.03) { break; }
