@@ -190,6 +190,9 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
   font:400 13px/1.55 Georgia,"Noto Serif SC","PingFang SC",serif;
   color:rgba(242,237,223,.94);letter-spacing:.02em;
 }
+.imm-replay-strip{display:none;align-items:center;gap:8px;padding:5px 10px;border-radius:6px;background:rgba(8,20,19,.74);backdrop-filter:blur(8px);border:1px solid rgba(226,182,122,.34);pointer-events:auto;font:500 11px/1.2 ui-monospace,Consolas,monospace;color:var(--ink)}
+.imm-replay-strip.active{display:inline-flex}
+.imm-replay-strip button{border:1px solid rgba(226,182,122,.4);background:rgba(226,182,122,.16);color:#f7ddb0;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:10.5px}
 .imm-stamp{
   display:flex;align-items:center;gap:11px;text-shadow:var(--shadow);
 }
@@ -346,6 +349,7 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
       <div class="imm-whisper-tag" id="immWhisperTag">田野注记</div>
       <div class="imm-whisper-text" id="immWhisperText"></div>
     </div>
+    <div class="imm-replay-strip" id="immReplayStrip" aria-label="3104 伴飞快捷控制"><span id="immReplayUtc">--:-- UTC</span><button id="immReplayPlay" type="button">播放</button><button id="immReplayExit" type="button">退出伴飞</button></div>
     <div class="imm-stamp" id="immStamp">
       <svg class="imm-stamp-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 19c5-6 9-7 13-3 4-4 8-3 13 3"/>
@@ -661,6 +665,7 @@ function parseTrack(text){
 function updatePlaybackUI(){
   syncBirdMotion();
   $('play').textContent=playing&&!reverse?'暂停':'播放';
+  if($('immReplayPlay'))$('immReplayPlay').textContent=playing&&!reverse?'暂停':'播放';
   $('reverse').textContent=playing&&reverse?'暂停倒放':'倒放';
   $('play').setAttribute('aria-pressed',String(playing&&!reverse));
   $('reverse').setAttribute('aria-pressed',String(playing&&reverse));
@@ -777,8 +782,10 @@ function drawTime(){
     if(mc) window.TidalImmersionHud.drawRectMinimap(mc.getContext('2d'), mc.width, mc.height, null, {
       active: true,
       points: points,
-      current: local.point
-    });
+      currentPoint: local.point,
+      utcMs: utc
+    }, { biomeSlug: 'finland' });
+    if($('immReplayUtc')) $('immReplayUtc').textContent = fmt(utc).slice(5, 19) + ' UTC';
     if($('minimapMeta')) $('minimapMeta').textContent = '3104 夜航 · ' + fmt(utc).slice(11, 19) + ' UTC';
   }
   return snap;
@@ -790,6 +797,7 @@ function setSceneMode(follow){
   if(follow&&!validated)return;
   if(!follow)pauseReplay();
   flightMode=follow;syncBirdMotion();
+  $('immReplayStrip')?.classList.toggle('active', !!follow);
   $('fieldCoord').hidden=follow;
   if(follow) toggleScope(false);
   $('scope').disabled=follow||!engine;
@@ -956,6 +964,7 @@ function tick(now){
           inThermal: !!(ft && ft.in_thermal),
           wading: !!(ft && ft.wading),
           replayActive: flightMode,
+          replayUtcMs: flightMode ? utc : null,
           onboarding: now > 2200 && now < 12000
         });
       }
@@ -987,6 +996,8 @@ function togglePlayback(goBackward){
   engine.seek_replay_time?.(utc);playing=true;last=0;updatePlaybackUI();drawTime();
 }
 $('play').onclick=()=>togglePlayback(false);
+$('immReplayPlay')?.addEventListener('click',()=>togglePlayback(false));
+$('immReplayExit')?.addEventListener('click',()=>setSceneMode(false));
 $('reverse').onclick=()=>togglePlayback(true);
 
 // Pause Freeze on Tab Hidden (Replay + Audio + Whispers + Chapter Player)
@@ -1032,7 +1043,8 @@ function drawEcoMinimap(r){
   window.__lastRadarPhase = r.phase;
   let mmInfo = null;
   if (window.TidalImmersionHud) {
-    mmInfo = window.TidalImmersionHud.drawRectMinimap(c.getContext('2d'), c.width, c.height, r, null, { zoomMode: minimapZoomMode, aglM: lastAglM });
+    const activeSlug = ['finland','tundra','adriatic','levant','egypt','wadden','alpine','sahel'][currentBiomeIdx] || 'finland';
+    mmInfo = window.TidalImmersionHud.drawRectMinimap(c.getContext('2d'), c.width, c.height, r, null, { zoomMode: minimapZoomMode, aglM: lastAglM, biomeSlug: activeSlug, wind: window.__weatherState ? window.__weatherState.wind : null });
   }
   if($('staminaFill'))$('staminaFill').style.width=Math.round((r.stamina??1)*100)+'%';
   if($('energyTxt'))$('energyTxt').textContent='雁群 '+Math.round((r.energy??0.7)*100)+'%';

@@ -30,6 +30,20 @@
     Object.freeze({ id: 'south-peak',   label: '南脊峰',   kind: 'peak', x: -620, z: 2650,  glyph: '△' })
   ]);
 
+  var MOONSET_3104_UTC_MS = Date.UTC(2014, 8, 30, 19, 10, 0);
+
+  // National Geographic style subtle cartographic tint & contour palette per flyway biome
+  var BIOME_MAP_PALETTES = Object.freeze({
+    finland:  Object.freeze({ bg: 'rgba(10, 24, 24, 0.78)', contour: 'rgba(138, 200, 185, 0.16)', grid: 'rgba(237, 232, 214, 0.07)' }),
+    tundra:   Object.freeze({ bg: 'rgba(14, 22, 30, 0.78)', contour: 'rgba(182, 214, 232, 0.18)', grid: 'rgba(220, 236, 248, 0.07)' }),
+    adriatic: Object.freeze({ bg: 'rgba(10, 26, 30, 0.78)', contour: 'rgba(128, 206, 210, 0.18)', grid: 'rgba(237, 232, 214, 0.07)' }),
+    levant:   Object.freeze({ bg: 'rgba(26, 21, 15, 0.78)', contour: 'rgba(226, 182, 122, 0.18)', grid: 'rgba(239, 218, 182, 0.07)' }),
+    egypt:    Object.freeze({ bg: 'rgba(29, 22, 14, 0.78)', contour: 'rgba(238, 194, 124, 0.20)', grid: 'rgba(244, 222, 178, 0.07)' }),
+    wadden:   Object.freeze({ bg: 'rgba(12, 24, 25, 0.78)', contour: 'rgba(150, 198, 188, 0.17)', grid: 'rgba(230, 238, 234, 0.07)' }),
+    alpine:   Object.freeze({ bg: 'rgba(15, 22, 27, 0.78)', contour: 'rgba(214, 226, 234, 0.20)', grid: 'rgba(236, 240, 244, 0.07)' }),
+    sahel:    Object.freeze({ bg: 'rgba(28, 20, 14, 0.78)', contour: 'rgba(222, 162, 104, 0.19)', grid: 'rgba(240, 210, 172, 0.07)' })
+  });
+
   function formatDistM(d) {
     if (d == null || !isFinite(d)) return '';
     return d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m';
@@ -286,15 +300,25 @@
         trigger('s1-open', '生态样板 · S1', BIOME_WHISPERS.finland.whisper, nowMs, false);
       }
 
-      // Priority 2: 3104 historical replay milestone
+      // Priority 2: 3104 historical replay milestones (departure + 19:10 UTC moonset)
       if (ctx.replayActive === true) {
-        trigger(
-          'replay-3104',
-          '真实记录 · S04 / 3104',
-          '2014-09-30 17:00 UTC 起飞 · 11 小时跨越约 860 km，整夜零次进入模拟观测圈。',
-          nowMs,
-          false
-        );
+        if (num(ctx.replayUtcMs) !== null && ctx.replayUtcMs >= MOONSET_3104_UTC_MS) {
+          trigger(
+            'replay-3104-moonset',
+            '月落暗夜 · 19:10 UTC',
+            '约 19:10 UTC 月落后进入约 9 小时无月暗夜 · 仅保留星光与城镇灯火，不加假光。',
+            nowMs,
+            false
+          );
+        } else {
+          trigger(
+            'replay-3104',
+            '真实记录 · S04 / 3104',
+            '2014-09-30 17:00 UTC 起飞 · 11 小时跨越约 860 km，整夜零次进入模拟观测圈。',
+            nowMs,
+            false
+          );
+        }
       } else {
         // Priority 2.5: Gentle one-time onboarding hint (fades out cleanly, never repeats)
         if (ctx.onboarding === true && lastSeen['onboard-hint'] == null) {
@@ -385,11 +409,13 @@
     if (!ctx || !(w > 0) || !(h > 0)) return { mode: 'empty' };
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle dark Nordic translucent backdrop & crisp grid hairlines
-    ctx.fillStyle = 'rgba(11, 24, 26, 0.74)';
+    opts = opts || {};
+    var pal = (opts.biomeSlug && BIOME_MAP_PALETTES[opts.biomeSlug]) || BIOME_MAP_PALETTES.finland;
+    // Biome-calibrated National Geographic dark translucent backdrop & crisp grid hairlines
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = 'rgba(237, 232, 214, 0.08)';
+    ctx.strokeStyle = pal.grid;
     ctx.lineWidth = 1;
     var stepX = w / 4, stepY = h / 3;
     ctx.beginPath();
@@ -426,11 +452,11 @@
       }
       var dLon = Math.max(0.01, maxLon - minLon);
       var dLat = Math.max(0.01, maxLat - minLat);
-      var padX = 16, padY = 18;
+      var padX = 14, padTop = 16, padBot = 30;
       var toXY = function (p) {
         return [
           padX + ((p.lon - minLon) / dLon) * (w - padX * 2),
-          h - padY - ((p.lat - minLat) / dLat) * (h - padY * 2)
+          (h - padBot) - ((p.lat - minLat) / dLat) * (h - padTop - padBot)
         ];
       };
       var GAP_MS = 90 * 60 * 1000;
@@ -461,7 +487,41 @@
         ctx.arc(cxy[0], cxy[1], 3.8, 0, Math.PI * 2);
         ctx.fill();
       }
-      return { mode: 'replay', drawnPoints: pts.length };
+      // Observed-only ellipsoidal elevation profile strip (bottom 22px; never interpolates missing height)
+      var tStart = +pts[0].time, tEnd = +pts[pts.length - 1].time;
+      var tSpan = Math.max(1, tEnd - tStart);
+      var profTop = h - 24, profBot = h - 6;
+      ctx.strokeStyle = 'rgba(237, 232, 214, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(8, profTop); ctx.lineTo(w - 8, profTop); ctx.stroke();
+
+      // 19:10 UTC moonset vertical marker
+      var moonX = null;
+      if (MOONSET_3104_UTC_MS >= tStart && MOONSET_3104_UTC_MS <= tEnd) {
+        moonX = 10 + ((MOONSET_3104_UTC_MS - tStart) / tSpan) * (w - 20);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(138, 200, 185, 0.55)';
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath(); ctx.moveTo(moonX, profTop + 1); ctx.lineTo(moonX, profBot); ctx.stroke();
+        ctx.restore();
+      }
+      var maxH = 1700, obsHeights = 0;
+      ctx.fillStyle = 'rgba(226, 182, 122, 0.85)';
+      for (var hi = 0; hi < pts.length; hi++) {
+        var hh = num(pts[hi].height);
+        if (hh === null) continue;
+        obsHeights++;
+        var hx = 10 + ((+pts[hi].time - tStart) / tSpan) * (w - 20);
+        var hy = profBot - Math.max(0, Math.min(1, hh / maxH)) * (profBot - profTop - 2);
+        ctx.fillRect(hx - 1.2, hy, 2.4, Math.max(1.5, profBot - hy));
+      }
+      if (num(replay.utcMs) !== null && replay.utcMs >= tStart && replay.utcMs <= tEnd) {
+        var playX = 10 + ((replay.utcMs - tStart) / tSpan) * (w - 20);
+        ctx.strokeStyle = '#fff5d6';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(playX, profTop + 1); ctx.lineTo(playX, profBot); ctx.stroke();
+      }
+      return { mode: 'replay', drawnPoints: pts.length, observedHeights: obsHeights, moonsetMarked: moonX !== null };
     }
 
     // Mode B: Live Field / Free-Flight Rectangular Topographic Radar (with V34 Basin Auto-Zoom)
@@ -499,7 +559,13 @@
         var lm = V34_LANDMARKS[li];
         var lxy = mapPt(lm.x, lm.z);
         if (lxy[0] < 6 || lxy[0] > w - 6 || lxy[1] < 6 || lxy[1] > h - 6) continue;
-        ctx.fillStyle = lm.kind === 'pass' ? 'rgba(138, 200, 185, 0.9)' : 'rgba(239, 203, 148, 0.72)';
+        if (lm.kind === 'peak') {
+          ctx.strokeStyle = pal.contour;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath(); ctx.arc(lxy[0], lxy[1], 11, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(lxy[0], lxy[1], 20, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = lm.kind === 'pass' ? 'rgba(138, 200, 185, 0.9)' : 'rgba(239, 203, 148, 0.78)';
         ctx.font = '600 9px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(lm.glyph, lxy[0], lxy[1] + 3);
@@ -576,7 +642,16 @@
     ctx.textAlign = 'left';
     ctx.fillText(scaleLabel, 38, h - 7);
 
-    return { mode: 'radar', birdCount: birdCount, scale: Number(scale.toFixed(4)), zoomMode: zoomMode, scaleLabel: scaleLabel };
+    // Subtle wind strength badge (top-right inside minimap) when weather wind is present
+    var windVal = num(opts.wind);
+    if (windVal !== null && windVal > 0.05) {
+      ctx.fillStyle = 'rgba(218, 232, 228, 0.68)';
+      ctx.font = '500 8px ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('W ' + Math.round(windVal * 100) + '%', w - 8, 12);
+    }
+
+    return { mode: 'radar', birdCount: birdCount, scale: Number(scale.toFixed(4)), zoomMode: zoomMode, scaleLabel: scaleLabel, biomeSlug: opts.biomeSlug || 'finland' };
   }
 
   var api = {
@@ -585,6 +660,8 @@
     EXPERIENCE_CATALOG: EXPERIENCE_CATALOG,
     SCIENCE_ARRIVAL_3104: SCIENCE_ARRIVAL_3104,
     headingDegFromYaw: headingDegFromYaw,
+    MOONSET_3104_UTC_MS: MOONSET_3104_UTC_MS,
+    BIOME_MAP_PALETTES: BIOME_MAP_PALETTES,
     V34_LANDMARKS: V34_LANDMARKS,
     computeCompassMarks: computeCompassMarks,
     computeCompassLandmarks: computeCompassLandmarks,

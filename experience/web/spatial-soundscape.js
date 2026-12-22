@@ -112,7 +112,9 @@
       masterFilter.frequency.value = 18000;
       masterFilter.Q.value = 0.65;
       masterFilter.connect(master);
-      master.connect(ctx.destination);
+      var stereoPan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (stereoPan) { stereoPan.pan.value = 0; master.connect(stereoPan); stereoPan.connect(ctx.destination); }
+      else { master.connect(ctx.destination); }
 
       var pink = makePinkNoiseBuffer(ctx, 3);
       function noiseLayer(filterType, freq, q) {
@@ -149,6 +151,7 @@
       lfo.start();
 
       nodes = {
+        stereoPan: stereoPan,
         biomeWind: biomeWind,
         waterBed: waterBed,
         diveAir: diveAir,
@@ -228,6 +231,9 @@
     function setFlightAcoustics(ac) {
       if (!nodes || !ac) return;
       var b = blendBiomeAcousticTarget(ac.biome_weights);
+      if (nodes.stereoPan && typeof ac.bank_pan === 'number' && isFinite(ac.bank_pan)) {
+        setParam(nodes.stereoPan.pan, Math.max(-0.45, Math.min(0.45, ac.bank_pan * 0.45)), 0.25);
+      }
       var thinness = clamp01(ac.above_cloud_thinness || 0);
       var ridgeShear = clamp01(ac.ridge_proximity || 0);
       var altScale = (1 - 0.55 * clamp01(ac.altitude_air)) * (1 - 0.25 * thinness);
