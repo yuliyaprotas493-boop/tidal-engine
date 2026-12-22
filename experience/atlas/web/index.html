@@ -38,7 +38,6 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 .chapDesc{display:block;font-size:11px;line-height:1.55;color:#e2e6db;margin-top:1px}
 .chapTag{flex:0 0 auto;font-size:11px;border:1px solid #ede8d655;border-radius:999px;padding:1px 7px;margin-top:1px;white-space:nowrap}
 .chapGo{border-color:#efcb94;color:#efcb94}
-#chapHint{margin:8px 0 0;font-size:12px;color:#efcb94}
 #chapMini{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
 #chapMini span{font:600 10px monospace;border:1px solid #ede8d644;border-radius:999px;padding:1px 7px;color:#e2e6db;opacity:.65}
 #chapMini span.on{background:#efcb94;color:#183231;border-color:#efcb94;opacity:1}
@@ -91,16 +90,15 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 <figcaption class="globeNote">地球总览 · 示意路线：芬兰草甸（S1 示意）→ 卡累利阿湖区（示意段）。非 3104 真实轨迹、非跨洲航线全程，私有轨迹不入公开仓。从总览选择一条路线，进入第三人称伴飞。</figcaption></figure>
 <section class="chapRail" aria-labelledby="chapTitle">
 <h3 id="chapTitle">全程章节 S1–S6</h3>
-<p>一条夜航的六章：S1 可看芬兰草甸生态样板群飞，S2 可飞示意爬升衔接 S3，S3 可飞，S4 可看模拟鸟群，S5→S6 在抵达 S3 终点后继续。示意段非真实轨迹、非 3104 个体数据、非跨洲航线全程；3104 白额雁是体验首例、非唯一。</p>
+<p>一条夜航的六章，全部可点直达：S1 可看芬兰草甸生态样板群飞，S2 可飞示意爬升衔接 S3，S3 可飞黄昏伴飞，S4 可看模拟鸟群，S5 可飞月落后暗夜（示意，示意太阳时 18:45 起），S6 可飞黎明降落（示意，夜航示意段后段直达）。S5/S6 为同一示意段几何复用，示意段非真实轨迹、非 3104 个体数据、非跨洲航线全程，不冒充完整 11 小时夜航；3104 白额雁是体验首例、非唯一。飞完 S3 后也可在抵达面板继续夜航 S5→S6。</p>
 <ol>
 <li><button class="chapBtn" id="chap1"><span class="chapNo">S1</span><span class="chapBody"><span class="chapName">芬兰草甸（生态样板）</span><span class="chapDesc">点此进入群飞：芬兰草甸为生态样板场景（示意），白颊黑雁群为模拟成员，标「模拟」；与 3104 白额雁夜航不是同一案例，非 3104 数据、非真实轨迹，私有轨迹不入公开仓；底图复用湖区示意、非真实芬兰草甸地形。</span></span><span class="chapTag chapGo">可看</span></button></li>
 <li><button class="chapBtn" id="chap2"><span class="chapNo">S2</span><span class="chapBody"><span class="chapName">爬升（示意）</span><span class="chapDesc">点此低空爬升衔接 S3：起飞不在 3104 记录内，爬升为示意段（复用同一示意段几何），非真实轨迹、非 3104 个体数据。</span></span><span class="chapTag chapGo">可飞</span></button></li>
 <li><button class="chapBtn" id="chap3"><span class="chapNo">S3</span><span class="chapBody"><span class="chapName">黄昏伴飞 3104</span><span class="chapDesc">第三人称伴飞示意段，非真实轨迹回放、非 3104 个体数据。点此直接开始。</span></span><span class="chapTag chapGo">可飞</span></button></li>
 <li><button class="chapBtn" id="chap4"><span class="chapNo">S4</span><span class="chapBody"><span class="chapName">鸟群（模拟）</span><span class="chapDesc">点此进入自由群飞：群飞成员均为模拟成员，标「模拟」，非真实个体、非 3104 数据、非真实轨迹；3104 为真实追踪个体，但不在此模拟群中冒充。</span></span><span class="chapTag chapGo">可看</span></button></li>
-<li><button class="chapBtn" id="chap5" aria-describedby="chapHint"><span class="chapNo">S5</span><span class="chapBody"><span class="chapName">月落后暗夜（示意）</span><span class="chapDesc">同一示意段几何复用，非真实轨迹、非跨洲航线。</span></span><span class="chapTag">抵达后继续</span></button></li>
-<li><button class="chapBtn" id="chap6" aria-describedby="chapHint"><span class="chapNo">S6</span><span class="chapBody"><span class="chapName">黎明降落（示意）</span><span class="chapDesc">落地不在 3104 记录内，降落为示意段，非真实轨迹。</span></span><span class="chapTag">抵达后继续</span></button></li>
+<li><button class="chapBtn" id="chap5"><span class="chapNo">S5</span><span class="chapBody"><span class="chapName">月落后暗夜（示意）</span><span class="chapDesc">点此直达夜航段起点：示意太阳时 18:45 起飞向黎明（同一示意段几何复用），不要求先飞完 S3；非真实轨迹、非 3104 个体数据、非跨洲航线，不冒充完整 11 小时夜航。</span></span><span class="chapTag chapGo">可飞</span></button></li>
+<li><button class="chapBtn" id="chap6"><span class="chapNo">S6</span><span class="chapBody"><span class="chapName">黎明降落（示意）</span><span class="chapDesc">点此直达黎明降落段：自夜航示意段约 90% 处（示意太阳时约 05:20 次日）飞向 06:30 终点；落地不在 3104 记录内，降落为示意段（同一示意段几何复用），非真实轨迹、非 3104 个体数据、非跨洲航线。</span></span><span class="chapTag chapGo">可飞</span></button></li>
 </ol>
-<p id="chapHint" aria-live="polite"></p>
 </section>
 <div class="routeCard"><h3>白额雁 3104<span class="routeTag">首例 · 示意段</span></h3>
 <p>卡累利阿湖区黄昏伴飞（S3）。示意段，非真实轨迹回放；私有轨迹不入公开仓。</p>

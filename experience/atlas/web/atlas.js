@@ -75,8 +75,9 @@ const ESCORT_SEG=[],ESCORT_CUM=[0];
 for(let i=0;i<ESCORT_W.length-1;i++){const d=Math.hypot(ESCORT_W[i+1][0]-ESCORT_W[i][0],ESCORT_W[i+1][1]-ESCORT_W[i][1]);ESCORT_SEG.push(d);ESCORT_CUM.push(ESCORT_CUM[i]+d)}
 const ESCORT_LEN=ESCORT_CUM[ESCORT_CUM.length-1];
 let escort=false,escortPaused=false,escortS=0,escortYawOff=0,escortPitchOff=0,escortHScale=1,escortYawPrev=null;
-let night=false; // 夜航段(集成第六片):S5月落后暗夜→S6黎明降落(示意),复用同一示意段几何,非真实轨迹/非3104个体数据/非跨洲航线
+let night=false,nightEntryP=0; // 夜航段(集成第六片+第十五片直达):S5月落后暗夜→S6黎明降落(示意),复用同一示意段几何,非真实轨迹/非3104个体数据/非跨洲航线;nightEntryP=本次夜航进入进度(0=S5起点/抵达面板继续夜航,.9=S6章节直达),供抵达小结如实写本次飞段
 let climb=false; // 爬升段(集成第十四片):S2爬升(示意),起飞不在3104记录内,复用同一示意段几何低空爬升后衔接S3,非真实轨迹/非3104个体数据
+const NIGHT_S6_P=.9; // S6章节直达落点:夜航段86%起为S6黎明降落段,直达落90%处(示意太阳时约05:20次日,剩约0.9km/12s飞到终点06:30),不冒充完整11小时夜航
 const CLIMB_END=.12,CLIMB_ALT0=100; // 爬升占示意段前12%(约1.1km/15s);起始海拔100m:起点下方湖面约79m,约21m低空不贴湖面穿模,明显低于S3起点320m
 function inClimb(){return climb&&!night&&escortS<ESCORT_LEN*CLIMB_END}
 function escortAlt(){ // 相机目标高度单一源:escortStep与HUD同式,显示与实际相机一致
@@ -111,10 +112,10 @@ function subtitleSync(){
  el('subtitle').textContent=
   inClimb()?'S2 爬升（示意）· 起飞不在 3104 记录内，低空爬升衔接 S3（复用同一示意段几何，非真实轨迹/3104个体/跨洲航线）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
   seg===6?'S6 黎明降落（示意）· 夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 点「继续伴飞」回 S3 重飞'+snd:
-  seg===5?'S6 黎明降落（示意）· 接近夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 空格'+(escortPaused?'继续':'暂停')+snd:
+  seg===5?'S6 黎明降落（示意）· '+(nightEntryP>0?'章节直达进入 · ':'')+'接近夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 空格'+(escortPaused?'继续':'暂停')+snd:
   seg===4?'S5 月落后暗夜（示意）· 同一示意段几何复用（非真实轨迹/3104个体/跨洲航线）· 拖动转向 · 滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
-  seg===3?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放、非3104个体数据）· 点「继续伴飞」重飞，或在抵达面板点「继续夜航 · S5→S6（示意）」'+snd:
-  seg===2?'S3 黄昏伴飞 · 接近示意段终点（非真实轨迹回放、非3104个体数据）· 抵达后可在面板继续夜航 S5→S6（示意）· 空格'+(escortPaused?'继续':'暂停')+snd:
+  seg===3?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放、非3104个体数据）· 点「继续伴飞」重飞，或在抵达面板点「继续夜航 · S5→S6（示意）」，也可从章节轨直达 S5/S6'+snd:
+  seg===2?'S3 黄昏伴飞 · 接近示意段终点（非真实轨迹回放、非3104个体数据）· 抵达后可在面板继续夜航 S5→S6（示意），也可从章节轨直达 S5/S6 · 空格'+(escortPaused?'继续':'暂停')+snd:
   'S3 黄昏伴飞 · '+(seg===0?'出发段':'伴飞段')+'（示意段，非真实轨迹回放、非3104个体数据）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd;
 }
 function hudSync(){
@@ -128,17 +129,17 @@ function hudSync(){
  const clock=[Math.floor(mins/60),mins%60].map(v=>String(v).padStart(2,'0')).join(':');
  const alt=Math.round(escortAlt()); // 与 escortStep 同源;爬升期低空高度如实显示,滚轮调高后暂停态也准
  const chap=night?(escortSeg()>=5?'S6 黎明降落（示意）':'S5 月落后暗夜（示意）'):inClimb()?'S2 爬升（示意）':'S3 黄昏伴飞（示意段）';
- const txt=chap+' · 已飞 '+(escortS/1000).toFixed(1)+' / '+(ESCORT_LEN/1000).toFixed(1)+' km · '+Math.round(p*100)+'% · 示意太阳时 '+clock+(night&&mins<1125?'（次日）':'')+' · 高度约 '+alt+' m'+(escortS>=ESCORT_LEN?(night?' · 已抵达夜航示意段终点':' · 已抵达示意段终点'):escortPaused?' · 已暂停':'');
+ const txt=chap+' · 段内已飞 '+(escortS/1000).toFixed(1)+' / '+(ESCORT_LEN/1000).toFixed(1)+' km · '+Math.round(p*100)+'% · 示意太阳时 '+clock+(night&&mins<1125?'（次日）':'')+' · 高度约 '+alt+' m'+(escortS>=ESCORT_LEN?(night?' · 已抵达夜航示意段终点':' · 已抵达示意段终点'):escortPaused?' · 已暂停':'');
  if(txt!==hudTextCache){hudTextCache=txt;el('hudText').textContent=txt} // 文字变了才写DOM,防每帧抖动
  const fill=Math.round(p*1000)/10;
  if(fill!==hudFillCache){hudFillCache=fill;el('hudFill').style.width=fill+'%'}
 }
 
-// 章节轨（集成第十一片+第十二片+第十三片+第十四片）：S1–S6 全程可见。当前章纯由 escort/night/climb/escortSeg/wild+chapWild 派生，不新增时钟、不写死进度；
+// 章节轨（集成第十一片+第十二片+第十三片+第十四片+第十五片）：S1–S6 全程可见。当前章纯由 escort/night/climb/escortSeg/wild+chapWild 派生，不新增时钟、不写死进度；
 // S1 可点进芬兰草甸生态样板群飞（复用 startWild(1)，物种切白颊黑雁模拟成员，与 3104 白额雁夜航不是同一案例，非3104数据/非真实轨迹，
 // 私有轨迹不入公开仓）；S3 可点直达伴飞（复用 enterEscort）；S4 可点进自由群飞模拟鸟群（复用 startWild(4)，成员标「模拟」，非真实个体/非3104数据/非真实轨迹，
-// 3104 为真实追踪个体但不在此模拟群冒充）；S5/S6 不可直达，点击提示抵达 S3 终点后在抵达面板继续夜航；
-// S2 可点进爬升伴飞（复用 enterEscort(true)，起飞不在3104记录内、全程标示意，低空爬升衔接S3）；六章均已接入。示意段非真实轨迹/非3104个体/非跨洲航线。
+// 3104 为真实追踪个体但不在此模拟群冒充）；S5 可点直达夜航段起点（startNight(0)，示意太阳时18:45起）、S6 可点直达黎明降落段（startNight(.9)，夜航段90%处），
+// 不再要求先飞完 S3，抵达面板「继续夜航」原路径保留；S2 可点进爬升伴飞（复用 enterEscort(true)，起飞不在3104记录内、全程标示意，低空爬升衔接S3）；六章全部可直达。示意段非真实轨迹/非3104个体/非跨洲航线，不冒充完整11小时夜航。
 let chapCache=-1,chapHold=false; // chapHold:startWild重启期间暂缓chapSync,防换物种高亮闪断(同步无绘制帧)
 function currentChap(){if(wild&&chapWild)return chapWild;if(!escort)return 0;return night?(escortSeg()>=5?6:5):inClimb()?2:3} // S1/S4 章节群飞高亮;自由群飞按钮入口(chapWild=0)不冒充章节 // 夜航 seg4=S5、seg5/6=S6，与 hudSync 章名口径一致
 function chapSync(){
@@ -148,23 +149,30 @@ function chapSync(){
  document.querySelectorAll('#chapMini span').forEach(s=>{const on=+s.dataset.chap===cur;s.classList.toggle('on',on);if(on)s.setAttribute('aria-current','step');else s.removeAttribute('aria-current')});
  for(let i=1;i<=6;i++){const b=el('chap'+i);if(!b)continue;if(i===cur)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')}
 }
-function exitEscort(){if(!escort)return;stopFlock();escort=false;escortPaused=false;night=false;climb=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
+function exitEscort(){if(!escort)return;stopFlock();escort=false;escortPaused=false;night=false;climb=false;nightEntryP=0;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
 function toggleEscortPause(){
- if(escortS>=ESCORT_LEN&&escortPaused){escortS=0;night=false;climb=false;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null} // 终点重飞一律回 S3 黄昏段(夜航终点同),行为不含糊
+ if(escortS>=ESCORT_LEN&&escortPaused){escortS=0;night=false;climb=false;nightEntryP=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null} // 终点重飞一律回 S3 黄昏段(夜航终点同),行为不含糊
  escortPaused=!escortPaused;escortLabel();dirty=true;
 }
 function enterEscort(climbStart=false){ // S3入口climbStart=false原行为不冒充S2;S2入口true低空爬升衔接S3
  stopFlock();showBirds("white-fronted-goose");
  auto=false;cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false');
- escort=true;escortPaused=false;escortS=0;night=false;climb=!!climbStart;if(climb)h=targetHeight=CLIMB_ALT0; // 章节跳入直接落低空,不从高空 swoop 穿过爬升段
+ escort=true;escortPaused=false;escortS=0;night=false;climb=!!climbStart;nightEntryP=0;if(climb)h=targetHeight=CLIMB_ALT0; // 章节跳入直接落低空,不从高空 swoop 穿过爬升段
  arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;hudSeg=-1; // 同enterNight:重进字幕缓存失效即刷
  escortLabel();dirty=true;
 }
-function enterNight(){ // 抵达面板「继续夜航」:同一示意段几何复用,示意太阳时 18:45→次日06:30,非真实轨迹/非跨洲航线
- if(!escort||night||escortS<ESCORT_LEN)return; // 只从 S3 示意段终点进入,不重复进
- setArrival(false,false);
- night=true;climb=false;escortPaused=false;escortS=0;arrivalPending=false;audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;hudSeg=-1;
+function startNight(p){ // 夜航共享初始化(第十五片):抵达面板继续夜航/S5直达 p=0(18:45起),S6直达 p=NIGHT_S6_P;同一示意段几何复用,非真实轨迹/非3104个体/非跨洲航线,不冒充完整11小时夜航
+ if(!escort||wild){stopFlock();showBirds("white-fronted-goose")} // 群飞/自由航览直达:清群飞章节标注并换白额雁伴飞群;已在伴飞(S2/S3/抵达)则保留现有鸟群不闪断
+ auto=false;cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false');keys.clear();touch.clear();
+ escort=true;night=true;climb=false;escortPaused=false;escortS=ESCORT_LEN*p;nightEntryP=p;
+ arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;hudSeg=-1;chapCache=-1; // 字幕/章节高亮缓存失效即刷,旧章不残留
+ const q=escortPoint(escortS);x=q.pos[0];z=q.pos[1];h=targetHeight=escortAlt();yaw=q.yaw;pitch=-.23;day=escortDay(p); // 相机直落落点高度/朝向/示意太阳时,不从旧状态 swoop 穿模;HUD高度与相机同源 escortAlt
  escortLabel();dirty=true;
+}
+function enterNight(){ // 抵达面板「继续夜航」原路径:只从 S3 示意段终点进入,不重复进;初始化与章节直达共用 startNight(0)
+ if(!escort||night||escortS<ESCORT_LEN)return;
+ setArrival(false,false);
+ startNight(0);
 }
 // 空间音频（集成第三片）：WebAudio 合成风声/水声底噪+振翅脉冲，无录音素材，明标合成示意音。
 // 默认关；仅声音按钮手势创建/恢复 AudioContext。参数由伴飞/高度/转向状态派生，钳位克制。
@@ -456,7 +464,7 @@ function setRoutes(open,restoreFocus=true){
  document.querySelectorAll('header,footer').forEach(n=>n.inert=open);
  const willArrive=!open&&arrivalPending; // 关路线即补弹抵达:跳过焦点/duck瞬切,直达抵达面板
  if(!willArrive)audioSync(); // 面板开合即时压低/恢复,不等tick
- if(open){keys.clear();touch.clear();if(!globeDrawn)drawGlobe();chapCache=-1;chapSync();el('chapHint').textContent='';el('routesClose').focus()}
+ if(open){keys.clear();touch.clear();if(!globeDrawn)drawGlobe();chapCache=-1;chapSync();el('routesClose').focus()}
  else if(willArrive){arrivalPending=false;showArrival()}
  else if(restoreFocus)el('routes').focus();
 }
@@ -468,8 +476,8 @@ el('chap3').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort
 el('chap2').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort(true);document.activeElement?.blur()}; // S2爬升(示意):低空爬升衔接S3,起飞不在3104记录内
 el('chap1').onclick=()=>{arrivalPending=false;setRoutes(false,false);el('ecoBird').value='barnacle-goose';startWild(1);el('ecoBird').focus()}; // S1 芬兰草甸样板:切白颊黑雁模拟群飞,样板标注常显至退出/换物种,焦点落物种下拉可播报
 el('chap4').onclick=()=>{arrivalPending=false;setRoutes(false,false);startWild(4);document.activeElement?.blur()}; // S4 鸟群:复用自由群飞,模拟标注常显至退出
-const chapNightHint=()=>{el('chapHint').textContent='S5、S6 不能直接跳：先飞完 S3 黄昏伴飞，抵达终点后在抵达面板点「继续夜航 · S5→S6（示意）」继续。'};
-el('chap5').onclick=chapNightHint; el('chap6').onclick=chapNightHint; // 不可直达，只给提示不假装跳转
+el('chap5').onclick=()=>{arrivalPending=false;setRoutes(false,false);startNight(0);document.activeElement?.blur()}; // S5直达夜航段起点(示意18:45起),不要求先飞完S3;同一示意段几何复用
+el('chap6').onclick=()=>{arrivalPending=false;setRoutes(false,false);startNight(NIGHT_S6_P);document.activeElement?.blur()}; // S6直达黎明降落段(夜航段90%处),飞到终点抵达面板正常,再飞一次回S3
 // 抵达面板（集成第四片）：终点自动弹；与路线面板互斥（路线面板开着时排队，关路线面板后补弹）。
 // 科研数字出处：项目研究报告主结论（Movebank 真轨迹）——六物种科研统计口径：
 // 追踪 409 只、检出 283 只、入圈 5,184 次；虚假繁荣未确认、无跨物种稳健去重区间
@@ -492,8 +500,11 @@ function showArrival(){
  // 示意段小结由现有航线参数算出:全长 ESCORT_LEN;时长按 escortStep 速度剖面(75 m/s,末400m减速至15%)积分
  const dur=(ESCORT_LEN-400)/75+(400/75)*Math.log(400/60)+60/11.25;
  el('arrivalKicker').textContent=night?'S6 黎明降落（示意）· 夜航示意段终点':'S3 黄昏伴飞 · 示意段终点';
+ const entryMins=Math.round(escortDay(nightEntryP)*60)%1440,entryClock=[Math.floor(entryMins/60),entryMins%60].map(v=>String(v).padStart(2,'0')).join(':');
  el('arrivalSummary').textContent=night
-  ?'夜航示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km（同一示意段几何复用）· 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 18:45 → 次日 06:30（暗夜→黎明）'
+  ?(nightEntryP>0
+   ?'S6 章节直达 · 自夜航示意段约 '+Math.round(nightEntryP*100)+'% 处（示意太阳时 '+entryClock+'（次日））进入 · 本次飞约 '+((ESCORT_LEN*(1-nightEntryP))/1000).toFixed(1)+' km · 抵达示意太阳时 06:30（黎明）；夜航示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km（同一示意段几何复用），本次未飞完整夜航段'
+   :'夜航示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km（同一示意段几何复用）· 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 18:45 → 次日 06:30（暗夜→黎明）')
   :'示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km · 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 16:30 → 18:45（黄昏→暮光）';
  el('arrivalChapter').textContent=night
   ?'夜航段为同一示意段几何复用，非真实轨迹回放、非3104个体数据、不是跨洲航线，不冒充完整 11 小时夜航已实现或真实观测；私有轨迹不入公开仓。3104 白额雁是体验首例、非唯一。「再飞一次」回到 S3 黄昏段重飞。'
