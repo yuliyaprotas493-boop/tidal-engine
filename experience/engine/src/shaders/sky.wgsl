@@ -185,15 +185,37 @@ fn hash21(p: vec2<f32>) -> f32 {
     return fract(r.x * r.y);
 }
 
+fn hash22(p: vec2<f32>) -> vec2<f32> {
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + vec3<f32>(33.33));
+    let h = fract((p3.xx + p3.yz) * p3.zy);
+    let ang = h.x * 6.2831853 + h.y * 1.7320508;
+    return vec2<f32>(cos(ang), sin(ang));
+}
+
+// V30: C2 quintic gradient noise (zero square-grid cloud puffs)
 fn value_noise(p: vec2<f32>) -> f32 {
     let i = floor(p);
     let f = fract(p);
-    let u = f * f * (vec2<f32>(3.0) - 2.0 * f);
-    let a = hash21(i);
-    let b = hash21(i + vec2<f32>(1.0, 0.0));
-    let c = hash21(i + vec2<f32>(0.0, 1.0));
-    let d = hash21(i + vec2<f32>(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let va = dot(hash22(i), f);
+    let vb = dot(hash22(i + vec2<f32>(1.0, 0.0)), f - vec2<f32>(1.0, 0.0));
+    let vc = dot(hash22(i + vec2<f32>(0.0, 1.0)), f - vec2<f32>(0.0, 1.0));
+    let vd = dot(hash22(i + vec2<f32>(1.0, 1.0)), f - vec2<f32>(1.0, 1.0));
+    return clamp(0.5 + 0.72 * mix(mix(va, vb, u.x), mix(vc, vd, u.x), u.y), 0.0, 1.0);
+}
+
+// Shared world-space 3D cumulus deck density (y = 460..720 m, matched with terrain & water)
+fn world_cloud_density(xz: vec2<f32>) -> f32 {
+    let drift = vec2<f32>(scene.time_params.x * 4.2, scene.time_params.x * 1.8);
+    let q = (xz + drift) * 0.00145;
+    let w = value_noise(q * 0.72 + vec2<f32>(3.1, -5.4)) - 0.5;
+    let n1 = value_noise(q + vec2<f32>(w * 0.85, -w * 0.70));
+    let n2 = value_noise(q * 2.15 + vec2<f32>(11.2, 4.8));
+    let n3 = value_noise(q * 4.40 + vec2<f32>(-6.7, 13.5));
+    let raw = n1 * 0.56 + n2 * 0.29 + n3 * 0.15;
+    let c_th = clamp(0.52 - biome.sky_horizon.w * 0.16, 0.28, 0.72);
+    return smoothstep(c_th, c_th + 0.22, raw);
 }
 
 fn fbm5(p: vec2<f32>) -> f32 {
@@ -254,17 +276,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let cirrus = smoothstep(0.56, 0.84, cirrus_n) * smoothstep(0.06, 0.24, elev) * 0.34;
     col = mix(col, srgb_to_linear(vec3<f32>(0.94, 0.96, 0.99)), cirrus);
 
-    // 3. Low-mid Nordic cumulus with 4-step Beer-Lambert directional light march
-    let inv = 1.0 / max(view_dir.y, 0.085);
+    // 3. V30: Camera-altitude-aware 3D volumetric cumulus deck (y = 460..720 m)
+    // Below 620 m: true horizontal 3D parallax against cloud base; above 620 m: overhead deck fades out cleanly.
+    let cloud_base_y = 620.0;
+    let alt_below = max(cloud_base_y - cam_pos.y, 35.0);
+    let t_sky_cloud = min(alt_below / max(view_dir.y, 0.065), 9500.0);
+    let world_cloud_xz = cam_pos.xz + vec2<f32>(view_dir.x, view_dir.z) * t_sky_cloud;
     let drift = scene.time_params.x * CLOUD_DRIFT_SPEED;
-    let p = vec2<f32>(view_dir.x, view_dir.z) * inv * CLOUD_NOISE_FREQ + vec2<f32>(drift, drift * 0.35);
+    let p = world_cloud_xz * 0.00058 + vec2<f32>(drift, drift * 0.35);
 
     let raw_d = cloud_density(p);
     let az = atan2(view_dir.x, -view_dir.z);
     let side_open = smoothstep(0.30, 0.85, abs(az)) * smoothstep(0.04, 0.22, elev);
     let horizon_fade = smoothstep(0.015, 0.16, elev);
+    let above_deck_fade = 1.0 - smoothstep(580.0, 740.0, cam_pos.y);
     let c_shift = biome.sky_horizon.w;
-    let dens = smoothstep(0.14 + c_shift, 0.64 + c_shift, raw_d) * (1.0 - 0.52 * side_open) * horizon_fade;
+    let dens = smoothstep(0.14 + c_shift, 0.64 + c_shift, raw_d) * (1.0 - 0.52 * side_open) * horizon_fade * above_deck_fade;
 
     if (dens > 0.005) {
         let sun_xz = vec2<f32>(sun_dir.x, sun_dir.z);
@@ -393,8 +420,31 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         col = mix(col, srgb_to_linear(vec3<f32>(0.84, 0.89, 0.96)), veil * snow_amt * 0.55);
     }
 
+    // V30: Sunlit sea of clouds when flying above y = 560 m & looking below the horizon!
     if (view_dir.y < 0.0) {
-        col = scene.fog_color_density.rgb;
+        col = dust_warm;
+        if (cam_pos.y > 540.0) {
+            let sea_y = clamp(cam_pos.y - 45.0, 500.0, 620.0);
+            let t_sea = min((sea_y - cam_pos.y) / min(view_dir.y, -0.025), 9000.0);
+            let sea_xz = cam_pos.xz + vec2<f32>(view_dir.x, view_dir.z) * t_sea;
+            let sea_d = world_cloud_density(sea_xz);
+            let sea_sun = world_cloud_density(sea_xz + sun_dir.xz * 75.0);
+            let sea_lit = clamp(0.60 + 0.40 * (1.0 - sea_sun) + 0.22 * max(sun_dir.y, 0.0), 0.35, 1.0);
+            let sea_col = mix(srgb_to_linear(vec3<f32>(0.54, 0.60, 0.70)), srgb_to_linear(vec3<f32>(0.98, 0.97, 0.95)), sea_lit)
+                * (0.45 + 0.55 * clamp(scene.sun_color_intensity.w, 0.15, 1.3));
+            let sea_env = smoothstep(540.0, 660.0, cam_pos.y) * (1.0 - smoothstep(3200.0, 8200.0, t_sea));
+            col = mix(col, sea_col, clamp(sea_d * sea_env * 0.90, 0.0, 0.92));
+        }
+    }
+
+    // V30: Volumetric cloud-pass immersion when physically flying INSIDE y = 460..720 m
+    let in_cloud_band = smoothstep(450.0, 550.0, cam_pos.y) * (1.0 - smoothstep(630.0, 740.0, cam_pos.y));
+    if (in_cloud_band > 0.01) {
+        let local_c = world_cloud_density(cam_pos.xz + vec2<f32>(view_dir.x, view_dir.z) * 85.0);
+        let pass_w = clamp(in_cloud_band * (0.28 + 0.72 * local_c), 0.0, 0.76);
+        let pass_col = mix(srgb_to_linear(vec3<f32>(0.76, 0.80, 0.86)), srgb_to_linear(vec3<f32>(1.0, 0.98, 0.95)), 0.45 + 0.55 * pow(sun_cos, 3.0))
+            * (0.42 + 0.58 * clamp(scene.sun_color_intensity.w, 0.15, 1.25));
+        col = mix(col, pass_col, pass_w);
     }
 
     // Subtle crisp solar aureole (suppressed under heavy rain/snow/overcast)

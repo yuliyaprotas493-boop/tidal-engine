@@ -428,5 +428,25 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let horizon_fade = max(smoothstep(1400.0, 3600.0, dist), smoothstep(3200.0, 4400.0, edge_r));
     let horizon_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
     water_color = mix(water_color, horizon_col, clamp(horizon_fade, 0.0, 1.0));
+
+    // V30: Intervening 3D cumulus cloud deck when flying above y = 460 m (seamless with terrain_material.wgsl)
+    let cam_y = camera.camera_position.y;
+    let ray_dir = -view_dir;
+    if (cam_y > 460.0 && ray_dir.y < -0.015) {
+        let deck_y = clamp(cam_y - 35.0, 480.0, 620.0);
+        if (wp.y < deck_y) {
+            let t_cloud = (deck_y - cam_y) / ray_dir.y;
+            let hit_xz = camera.camera_position.xz + ray_dir.xz * t_cloud;
+            let c_q = (hit_xz + vec2<f32>(t * 4.2, t * 1.8)) * 0.00145;
+            let c_th = clamp(0.52 - biome.sky_horizon.w * 0.16, 0.28, 0.72);
+            let c_den = smoothstep(c_th, c_th + 0.22, fbm3(c_q));
+            let c_sun_d = smoothstep(c_th, c_th + 0.22, fbm3(c_q + sun_dir.xz * (75.0 * 0.00145)));
+            let c_lit = clamp(0.62 + 0.38 * (1.0 - c_sun_d) + 0.22 * max(sun_dir.y, 0.0), 0.35, 1.0);
+            let cloud_top_col = mix(srgb_to_linear(vec3<f32>(0.56, 0.62, 0.72)), srgb_to_linear(vec3<f32>(0.98, 0.97, 0.95)), c_lit)
+                * (0.45 + 0.55 * clamp(scene.sun_color_intensity.w, 0.15, 1.3));
+            let deck_env = smoothstep(460.0, 560.0, cam_y) * (1.0 - smoothstep(2600.0, 5200.0, t_cloud));
+            water_color = mix(water_color, cloud_top_col, clamp(c_den * deck_env * 0.88, 0.0, 0.90));
+        }
+    }
     return output_color(water_color);
 }

@@ -1,19 +1,13 @@
-// terrain_material.wgsl —— W2 真 DEM 地形材质
+// terrain_material.wgsl —— W2 真 DEM 地形材质 (V29/V30 有机地表 + 湿地光学 + 穿云高空遮蔽)
 //
 // 接口契约：experience/docs/00-contract.md §2.2–§4。
 // 世界坐标真实尺度：X 东、Y 上、Z 南，单位米；
 //   y = 原始 f32 高程（78.78–161.20 m），瓦片范围 9126.2617 m。
-//
-// 口径声明：本文件所有高度分带阈值、坡度阈值、visual_wetness、噪声频率/幅度、
-// 粗糙度均为「视觉参数，按真 DEM 分位标定，非土地覆盖 / 湿地 / 水位观测」。
-// visual_wetness 只是高度与坡度驱动的材质效果，不是观测湿度，也不表示真实湿地分布。
-// 颜色常量为显示参考的近似线性调参值，不做 sRGB 传输函数与色调映射。
 
-// ---- 契约 §2.2 统一 uniform 布局（原样声明，不改字节序） --------------------
 struct CameraUniform {
     view_proj: mat4x4<f32>,     // 64 B
     sun_exposure: vec4<f32>,    // xyz: 指向太阳的单位向量（世界空间）; w: 曝光倍率
-    camera_position: vec4<f32>, // xyz: 相机世界位置（米）; w: 保留 0.0
+    camera_position: vec4<f32>, // xyz: 相机世界位置（米）; w: 降水权重 (+雨 / -雪)
 };
 struct SceneUniform {
     time_params: vec4<f32>,
@@ -42,7 +36,6 @@ struct BiomeUniform {
 
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
-// 2048 sun shadow map, PCF 3x3. Returns 1 = lit, 0 = shadowed.
 fn shadow_factor(wp: vec3<f32>) -> f32 {
     if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
     let clip = scene.light_view_proj * vec4<f32>(wp, 1.0);
@@ -63,14 +56,11 @@ fn shadow_factor(wp: vec3<f32>) -> f32 {
     }
     return sum / 9.0;
 }
-// Ground-contact occlusion from aux = height above ground (metres):
-// 0..0.5 m darkens 45% -> 0. Disabled together with shadows (G key).
 fn contact_ao(aux: f32) -> f32 {
     if (scene.ambient_occlusion.w < 0.5) { return 1.0; }
     return mix(0.55, 1.0, smoothstep(0.0, 0.5, aux));
 }
 
-// ---- Linear pipeline helpers (item 1: sun/ambient/fog from SceneUniform) ----
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     let v = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let lo = v / 12.92;
@@ -105,13 +95,11 @@ fn agx_punchy(val: vec3<f32>) -> vec3<f32> {
     v = agx_default_contrast(v);
     v = m_out * v;
     v = clamp(v, vec3<f32>(0.0), vec3<f32>(1.0));
-    // Punchy look: gentle contrast + natural saturation without clipping highlights.
     let luma = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
     v = pow(v, vec3<f32>(1.08));
     v = clamp(mix(vec3<f32>(luma), v, 1.12), vec3<f32>(0.0), vec3<f32>(1.0));
     return v;
 }
-// Exposure -> AgX Punchy -> sRGB encode (shader-side only for non-sRGB surfaces).
 fn output_color(linear: vec3<f32>) -> vec4<f32> {
     var c = agx_punchy(linear * max(camera.sun_exposure.w, 0.0));
     if (scene.fog_params.w > 0.5) { c = linear_to_srgb(c); }
@@ -130,7 +118,6 @@ fn hemisphere_ambient(n: vec3<f32>) -> vec3<f32> {
 fn sun_direct(ndotl: f32) -> vec3<f32> {
     return scene.sun_color_intensity.rgb * ndotl * scene.sun_color_intensity.w;
 }
-// Directional aerial perspective: forward solar Mie warmth + Rayleigh cool shadow depth.
 fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let to_pt = wp - camera.camera_position.xyz;
     let dist = length(to_pt);
@@ -145,7 +132,6 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     return mix(fog_col, color, 1.0 - amount);
 }
 
-// ---- 契约 §2.2 统一顶点/片元输入输出 ---------------------------------------
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -160,94 +146,182 @@ struct VertexOutput {
     @location(3) aux: f32,
 };
 
+// ---- V29/V30/V31: Shared C2 Gradient Noise & Outer-Ring 3D Vertex Mountain Relief ----
+fn vs_hash22(p: vec2<f32>) -> vec2<f32> {
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + vec3<f32>(33.33));
+    let h = fract((p3.xx + p3.yz) * p3.zy);
+    let ang = h.x * 6.2831853 + h.y * 1.7320508;
+    return vec2<f32>(cos(ang), sin(ang));
+}
+
+fn vs_gnoise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let va = dot(vs_hash22(i), f);
+    let vb = dot(vs_hash22(i + vec2<f32>(1.0, 0.0)), f - vec2<f32>(1.0, 0.0));
+    let vc = dot(vs_hash22(i + vec2<f32>(0.0, 1.0)), f - vec2<f32>(0.0, 1.0));
+    let vd = dot(vs_hash22(i + vec2<f32>(1.0, 1.0)), f - vec2<f32>(1.0, 1.0));
+    return clamp(0.5 + 0.72 * mix(mix(va, vb, u.x), mix(vc, vd, u.x), u.y), 0.0, 1.0);
+}
+
+// V31: True 3D physical vertex mountain ranges, alpine massifs, karst cliffs & desert ergs
+// Strictly 0.0 inside r <= 840 m (preserves 100% of surveyed Finland DEM core, shoreline & props)
+// and 0.0 on water (base_y <= 80.5 m).
+fn outer_mountain_lift(xz: vec2<f32>, base_y: f32) -> f32 {
+    let r = length(xz);
+    let land_env = smoothstep(80.5, 86.5, base_y);
+    let ring_in = smoothstep(840.0, 1580.0, r);
+    let edge_r = max(abs(xz.x), abs(xz.y));
+    let ring_out = 1.0 - smoothstep(3750.0, 4450.0, edge_r);
+    let env = land_env * ring_in * ring_out;
+    if (env <= 0.0005) { return 0.0; }
+
+    let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+    let w1 = vs_gnoise(xz * 0.00062 + vec2<f32>(4.1, -7.3)) - 0.5;
+    let w2 = vs_gnoise(xz * 0.00062 + vec2<f32>(-9.5, 3.8)) - 0.5;
+    let pw = xz * 0.00095 + vec2<f32>(w1, w2) * 1.65;
+
+    // 3-octave ridged multifractal mountain spines (alpine peaks & carved valleys)
+    let r1 = 1.0 - abs(vs_gnoise(pw) * 2.0 - 1.0);
+    let p2 = rot * pw * 2.12 + vec2<f32>(13.2, -6.7);
+    let r2 = 1.0 - abs(vs_gnoise(p2) * 2.0 - 1.0);
+    let p3 = rot * p2 * 2.08 + vec2<f32>(-8.4, 15.1);
+    let r3 = 1.0 - abs(vs_gnoise(p3) * 2.0 - 1.0);
+    let ridged = r1 * r1 * 0.58 + r2 * r2 * 0.28 + r3 * r3 * 0.14;
+
+    // Terraced escarpment option for arid/karst/rift biomes + mega sand-dune swells for Egypt
+    let arid_w = biome.biome_fx.x;
+    let snow_w = biome.biome_fx.y;
+    let ridge_s = biome.biome_fx.z;
+    let mesa = floor(ridged * 4.0) / 4.0 + smoothstep(0.0, 0.35, fract(ridged * 4.0)) * 0.25;
+    let shape = mix(ridged, mesa, arid_w * 0.45);
+    let dune_wave = pow(0.5 + 0.5 * sin(xz.x * 0.0042 + xz.y * 0.0026 + w1 * 4.5), 1.5);
+
+    // Biome-calibrated amplitude: Alpine up to ~580m, Karst/Levant ~290m, Egypt dunes ~155m, Finland fells ~115m
+    let amp = 45.0 + ridge_s * 240.0 + (ridge_s * snow_w) * 340.0;
+    let lift = shape * amp + dune_wave * 95.0 * arid_w;
+    return lift * env;
+}
+
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
-    output.clip_position = camera.view_proj * vec4<f32>(input.position, 1.0);
-    output.normal = input.normal;
+    var pos = input.position;
+    var norm = normalize(input.normal);
+    let lift0 = outer_mountain_lift(pos.xz, pos.y);
+    if (lift0 > 0.01) {
+        let eps = 36.0;
+        let lift_x = outer_mountain_lift(pos.xz + vec2<f32>(eps, 0.0), pos.y);
+        let lift_z = outer_mountain_lift(pos.xz + vec2<f32>(0.0, eps), pos.y);
+        pos.y += lift0;
+        norm = normalize(norm + vec3<f32>((lift0 - lift_x) / eps, 0.0, (lift0 - lift_z) / eps));
+    }
+    output.clip_position = camera.view_proj * vec4<f32>(pos, 1.0);
+    output.normal = norm;
     output.color = input.color;
-    output.world_position = input.position;
+    output.world_position = pos;
     output.aux = input.aux;
     return output;
 }
-
-// ---- 契约 §3 统一光照 / 雾语义（函数与常量逐字一致） ------------------------
-
 
 fn fresnel_rim(n: vec3<f32>, view_dir: vec3<f32>, strength: f32) -> f32 {
     let f = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0);
     return f * strength;
 }
 
-// 统一常量（视觉参数，非实测）：
-const RIM_STRENGTH: f32 = 0.02; // 地形极小轮廓补充（视觉参数）
-
-// ---- 标定阈值（视觉参数；由 calibrate_terrain.py 按真 DEM 分位给出） --------
-// 高程分带（世界 y，原始米）：
-//   low  ≈ p10 = 79.25 m（沿岸低地 / 深色湿地视觉上界）
-//   mid  ≈ p25 = 88.172 m（湿草甸 → 草甸过渡）
-//   high ≈ p75 = 110.012 m（高地草甸下界）
-//   rock ≈ p90 = 118.281 m（裸岩视觉下界，需同时满足坡度）
+const RIM_STRENGTH: f32 = 0.02;
 const BAND_LOW_M: f32 = 79.25;
 const BAND_MID_M: f32 = 88.172;
 const BAND_HIGH_M: f32 = 110.012;
 const BAND_ROCK_M: f32 = 118.281;
-
-// 坡度代理 slope = 1 - clamp(normal.y, 0, 1) = 1 - cos(theta)。
-// 由真 DEM 坡度分位换算（视觉参数）：
-//   gentle ≈ p50 1.151° → proxy 0.00020
-//   steep  ≈ p90 3.792° → proxy 0.00219
-//   rock   ≈ p99 7.161° → proxy 0.00780
 const SLOPE_GENTLE: f32 = 0.00020;
 const SLOPE_STEEP: f32 = 0.00219;
 const SLOPE_ROCK: f32 = 0.00780;
+const LOW_BAND_JITTER_M: f32 = 6.0;
 
-// 噪声频率（每米，视觉参数；世界尺度 9.126 km）：
-//   低频 0.004 /m（波长 250 m）扰动分层边界；
-//   高频 0.08 /m（波长 12.5 m，可调区间 0.06–0.12）微扰粗糙度/法线。
-const NOISE_LOW_FREQ: f32 = 0.004;
-const NOISE_HIGH_FREQ: f32 = 0.08;
-const LOW_BAND_JITTER_M: f32 = 6.0;   // 低频边界扰动幅度（米，视觉参数）
-const HIGH_ALBEDO_VARIATION: f32 = 0.10; // 高频反照率扰动幅度（视觉参数）
-const NORMAL_JITTER: f32 = 0.035;     // 高频法线扰动幅度（视觉参数，幅度小）
-// 细碎明暗（每米，视觉参数；波长约 0.3–1 m，草叶小尺度斑点，幅度克制避免远景闪烁）。
-const FINE_FILAMENT_FREQ: f32 = 1.8;
-const FINE_FILAMENT_VARIATION: f32 = 0.10;
-
-// ---- 低成本格点值噪声（无三角函数，仅打散视觉色带） -------------------------
-fn hash21(p: vec2<f32>) -> f32 {
-    let q = fract(p * vec2<f32>(123.34,345.45));
-    let r = q + dot(q,q + vec2<f32>(34.56));
-    return fract(r.x * r.y);
-}
-fn value_noise(p: vec2<f32>) -> f32 {
-    let cell = floor(p);
-    let local = fract(p);
-    let blend = local * local * (vec2<f32>(3.0) - 2.0 * local);
-    let a = hash21(cell);
-    let b = hash21(cell + vec2<f32>(1.0, 0.0));
-    let c = hash21(cell + vec2<f32>(0.0, 1.0));
-    let d = hash21(cell + vec2<f32>(1.0, 1.0));
-    return mix(
-        mix(a, b, blend.x),
-        mix(c, d, blend.x),
-        blend.y
-    );
+// ---- V29/V30: C2 梯度噪声 + 黄金角旋转 FBM + 严格奈奎斯特频带限制 ----------
+fn hash22(p: vec2<f32>) -> vec2<f32> {
+    var p3 = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + vec3<f32>(33.33));
+    let h = fract((p3.xx + p3.yz) * p3.zy);
+    let ang = h.x * 6.2831853 + h.y * 1.7320508;
+    return vec2<f32>(cos(ang), sin(ang));
 }
 
+fn gnoise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let ga = hash22(i + vec2<f32>(0.0, 0.0));
+    let gb = hash22(i + vec2<f32>(1.0, 0.0));
+    let gc = hash22(i + vec2<f32>(0.0, 1.0));
+    let gd = hash22(i + vec2<f32>(1.0, 1.0));
+    let va = dot(ga, f - vec2<f32>(0.0, 0.0));
+    let vb = dot(gb, f - vec2<f32>(1.0, 0.0));
+    let vc = dot(gc, f - vec2<f32>(0.0, 1.0));
+    let vd = dot(gd, f - vec2<f32>(1.0, 1.0));
+    let v = mix(mix(va, vb, u.x), mix(vc, vd, u.x), u.y);
+    return clamp(0.5 + 0.72 * v, 0.0, 1.0);
+}
 
-// V28: Alias-free macro geographic relief heightfield (wavelengths 45m / 115m / 240m)
-// Gives strong 3D ridges, ravines, dune slip-faces & sunlit/shadowed topography when looking down.
+fn nyq(freq: f32, fp: f32) -> f32 {
+    return 1.0 - smoothstep(0.16, 0.44, freq * fp);
+}
+
+fn fbm3_aa(xz: vec2<f32>, base_freq: f32, fp: f32) -> f32 {
+    let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+    var p = xz * base_freq;
+    var f = base_freq;
+    var acc = 0.0;
+    var w_sum = 0.0;
+
+    let w0 = 0.54 * nyq(f, fp);
+    acc += (gnoise(p) - 0.5) * w0;
+    w_sum += 0.54;
+
+    p = rot * p * 2.07 + vec2<f32>(13.7, -9.2);
+    f *= 2.07;
+    let w1 = 0.30 * nyq(f, fp);
+    if (w1 > 0.005) { acc += (gnoise(p) - 0.5) * w1; }
+    w_sum += 0.30;
+
+    p = rot * p * 2.11 + vec2<f32>(-7.4, 19.1);
+    f *= 2.11;
+    let w2 = 0.16 * nyq(f, fp);
+    if (w2 > 0.005) { acc += (gnoise(p) - 0.5) * w2; }
+    w_sum += 0.16;
+
+    return clamp(0.5 + acc / max(w_sum, 0.001), 0.0, 1.0);
+}
+
+// World-space cumulus density field (shared scale/drift with sky.wgsl 3D cloud deck at y = 460..720 m)
+fn cloud_deck_density(xz: vec2<f32>) -> f32 {
+    let drift = vec2<f32>(scene.time_params.x * 4.2, scene.time_params.x * 1.8);
+    let q = (xz + drift) * 0.00145;
+    let w = gnoise(q * 0.72 + vec2<f32>(3.1, -5.4)) - 0.5;
+    let n1 = gnoise(q + vec2<f32>(w * 0.85, -w * 0.70));
+    let n2 = gnoise(q * 2.15 + vec2<f32>(11.2, 4.8));
+    let n3 = gnoise(q * 4.40 + vec2<f32>(-6.7, 13.5));
+    let raw = n1 * 0.56 + n2 * 0.29 + n3 * 0.15;
+    let c_th = clamp(0.52 - biome.sky_horizon.w * 0.16, 0.28, 0.72);
+    return smoothstep(c_th, c_th + 0.22, raw);
+}
+
+// V28/V29: Organic macro geographic relief heightfield (45m / 115m / 240m)
 fn geo_relief(xz: vec2<f32>, ridge_scale: f32, arid_w: f32) -> f32 {
-    let w1 = value_noise(xz * 0.0042 + vec2<f32>(3.7, -8.1));
-    let p_warp = xz * 0.0085 + vec2<f32>(w1 * 1.9, -w1 * 1.6);
-    // Ridged multifractal spine (sharp sunlit crests + carved valleys)
-    let r1 = 1.0 - abs(value_noise(p_warp) * 2.0 - 1.0);
-    let r2 = 1.0 - abs(value_noise(p_warp * 2.25 + vec2<f32>(11.4, -5.2)) * 2.0 - 1.0);
-    let r3 = 1.0 - abs(value_noise(p_warp * 4.70 + vec2<f32>(-7.3, 14.8)) * 2.0 - 1.0);
+    let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+    let w1 = gnoise(xz * 0.0038 + vec2<f32>(3.7, -8.1));
+    let w2 = gnoise(xz * 0.0038 + vec2<f32>(-11.2, 6.4));
+    let p_warp = xz * 0.0078 + vec2<f32>((w1 - 0.5) * 2.4, (w2 - 0.5) * 2.4);
+    let r1 = 1.0 - abs(gnoise(p_warp) * 2.0 - 1.0);
+    let p2 = rot * p_warp * 2.18 + vec2<f32>(11.4, -5.2);
+    let r2 = 1.0 - abs(gnoise(p2) * 2.0 - 1.0);
+    let p3 = rot * p2 * 2.12 + vec2<f32>(-7.3, 14.8);
+    let r3 = 1.0 - abs(gnoise(p3) * 2.0 - 1.0);
     let mountain_h = (r1 * r1 * 0.56 + r2 * r2 * 0.30 + r3 * r3 * 0.14) * (10.0 + 34.0 * ridge_scale);
-    // Wind-sculpted barchan/star sand dune asymmetric slip-faces in arid biomes
-    let dune_p = xz.x * 0.024 + xz.y * 0.015 + w1 * 3.6;
+    let dune_p = xz.x * 0.022 + xz.y * 0.014 + (w1 - 0.5) * 4.2;
     let dune_h = pow(0.5 + 0.5 * sin(dune_p), 1.6) * 16.0 * arid_w;
     return mountain_h + dune_h;
 }
@@ -255,70 +329,65 @@ fn geo_relief(xz: vec2<f32>, ridge_scale: f32, arid_w: f32) -> f32 {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let world = input.world_position;
+    let uv = world.xz;
     let normal0 = normalize(input.normal);
-    // 坡度代理：1 - clamp(normal.y, 0, 1)
     let slope = 1.0 - clamp(normal0.y, 0.0, 1.0);
     let height = world.y;
 
-    // 低频噪声扰动分层边界（波长 250 m）。
-    let n_low = value_noise(world.xz * NOISE_LOW_FREQ);
+    let fp = max(length(dpdx(uv)), length(dpdy(uv)));
+    let dist_cam = length(world - camera.camera_position.xyz);
+
+    // ---- 1. 多尺度有机域扭曲 -----------------------------------------------
+    let macro_wx = gnoise(uv * 0.0055 + vec2<f32>(5.2, -13.1)) - 0.5;
+    let macro_wz = gnoise(uv * 0.0055 + vec2<f32>(-17.4, 8.9)) - 0.5;
+    let uv_macro = uv + vec2<f32>(macro_wx, macro_wz) * 42.0;
+
+    let mid_wx = (gnoise(uv * 0.042 + vec2<f32>(9.1, 4.7)) - 0.5) * nyq(0.042, fp);
+    let mid_wz = (gnoise(uv * 0.042 + vec2<f32>(-6.3, 14.2)) - 0.5) * nyq(0.042, fp);
+    let uv_org = uv + vec2<f32>(mid_wx, mid_wz) * 5.2;
+
+    let n_low = fbm3_aa(uv_macro, 0.0042, fp);
     let jitter = (n_low - 0.5) * LOW_BAND_JITTER_M;
     let band_low = BAND_LOW_M + jitter;
     let band_mid = BAND_MID_M + jitter;
     let band_high = BAND_HIGH_M + jitter;
     let band_rock = BAND_ROCK_M + jitter;
 
-    // V15/V27 多尺度微地形法线（按距离平滑衰减中高频，彻底消除远景马赛克与闪烁）
-    let dist_cam = length(world - camera.camera_position.xyz);
-    let micro_aa = 1.0 - smoothstep(18.0, 110.0, dist_cam);
-    let mid_aa = 1.0 - smoothstep(160.0, 680.0, dist_cam);
-    let n_high = mix(0.5, value_noise(world.xz * NOISE_HIGH_FREQ) * 0.65
-               + value_noise(world.xz * 0.32 + vec2<f32>(17.3, 9.1)) * 0.35, mid_aa);
-    let high_tap = 1.2;
-    let nx = (value_noise((world.xz + vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ)
-           - value_noise((world.xz - vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ)) * mid_aa;
-    let nz = (value_noise((world.xz + vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ)
-           - value_noise((world.xz - vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ)) * mid_aa;
-    // Near-field tussock & soil micro-bump (0.6 m wavelength)
-    let mtap = 0.22;
-    let mnx = value_noise((world.xz + vec2<f32>(mtap, 0.0)) * 1.45)
-            - value_noise((world.xz - vec2<f32>(mtap, 0.0)) * 1.45);
-    let mnz = value_noise((world.xz + vec2<f32>(0.0, mtap)) * 1.45)
-            - value_noise((world.xz - vec2<f32>(0.0, mtap)) * 1.45);
-    // V23: Biome geomorphology micro-relief (attenuated at far distance to prevent aliasing)
-    let arid_w = clamp(biome.bounce_and_tint.w * 3.2, 0.0, 1.0);
-    let dune_phase = world.x * 0.28 + world.z * 0.16 + value_noise(world.xz * 0.025) * 3.8;
-    let dune_grad = cos(dune_phase) * 0.12 * arid_w * mid_aa;
-    let strata_n = sin(world.y * 2.6 + value_noise(world.xz * 0.08) * 2.2) * 0.10 * smoothstep(SLOPE_GENTLE, SLOPE_ROCK, slope) * mid_aa;
-    // V28: Macro 3D geographic relief gradient normals (alias-free at high altitude, zero mosaic)
-    let geo_fade = smoothstep(79.4, 83.0, height) * (1.0 - smoothstep(2400.0, 4400.0, dist_cam));
-    let g_step = 6.5;
-    let gh0 = geo_relief(world.xz, biome.biome_fx.z, biome.biome_fx.x);
-    let ghx = geo_relief(world.xz + vec2<f32>(g_step, 0.0), biome.biome_fx.z, biome.biome_fx.x);
-    let ghz = geo_relief(world.xz + vec2<f32>(0.0, g_step), biome.biome_fx.z, biome.biome_fx.x);
-    let g_nx = ((gh0 - ghx) / g_step) * 0.52 * geo_fade;
-    let g_nz = ((gh0 - ghz) / g_step) * 0.52 * geo_fade;
-    let normal = normalize(normal0
-        + vec3<f32>(nx * (NORMAL_JITTER * 1.65) + mnx * 0.085 * micro_aa + dune_grad + strata_n + g_nx,
-                    0.0,
-                    nz * (NORMAL_JITTER * 1.65) + mnz * 0.085 * micro_aa + dune_grad * 0.55 + g_nz));
+    let macro_a = fbm3_aa(uv_macro + vec2<f32>(7.3, -11.2), 0.011, fp);
+    let macro_b = fbm3_aa(uv_org + vec2<f32>(macro_a * 24.0, -macro_a * 19.0), 0.032, fp);
+    let mid_clump = fbm3_aa(uv_org, 0.14, fp);
 
-    // ---- 材质调色（近似线性 albedo；视觉参数，非实测土地覆盖） ---------------
-    // V18: Multi-biome data-driven 4-band ground palette
+    let grass_w = nyq(0.95, fp);
+    let fine_w  = nyq(3.2, fp);
+    let rot_a = mat2x2<f32>(0.92, -0.39, 0.39, 0.92);
+    let rot_b = mat2x2<f32>(0.54, 0.84, -0.84, 0.54);
+    var turf_tuft = 0.5;
+    var blade_fiber = 0.5;
+    if (grass_w > 0.005) {
+        let p_a = (rot_a * uv_org) * vec2<f32>(0.85, 2.35);
+        let p_b = (rot_b * uv_org) * vec2<f32>(1.15, 2.90);
+        let t_raw = gnoise(p_a) * 0.55 + gnoise(p_b + vec2<f32>(11.7, -5.3)) * 0.45;
+        turf_tuft = mix(0.5, t_raw, grass_w);
+    }
+    if (fine_w > 0.005) {
+        let pf1 = (rot_a * uv) * vec2<f32>(3.2, 11.5);
+        let pf2 = (rot_b * uv) * vec2<f32>(4.1, 13.0);
+        let f_raw = gnoise(pf1) * 0.55 + gnoise(pf2 + vec2<f32>(23.1, 7.8)) * 0.45;
+        blade_fiber = mix(0.5, f_raw, fine_w);
+    }
+
+    // ---- 2. 生态分带与真实北欧条带沼泽 (Aapa Mire) -------------------------
     let meadow = biome.ground_main.rgb;
     let wetland = biome.ground_low.rgb;
     let shallow = biome.ground_high.rgb;
     let rock = biome.ground_slope.rgb;
 
-    // visual_wetness：高度 + 坡度驱动的材质效果（非观测湿度）。
     let low_height = 1.0 - smoothstep(band_low, band_mid, height);
     let gentle_ground = 1.0 - smoothstep(SLOPE_GENTLE, SLOPE_STEEP, slope);
     let visual_wetness = low_height * gentle_ground * biome.ground_low.w;
-
-    // 平缓低地的浅色沿岸过渡（浅滩视觉色）。
     let pale_band = (1.0 - smoothstep(band_low - 2.0, band_mid, height)) * gentle_ground;
+    let arid_strength = clamp(biome.bounce_and_tint.w * 3.2, 0.0, 1.0);
 
-    // 高地 + 陡坡共同驱动裸岩。
     let rock_bias = biome.ground_slope.w;
     let rock_factor = clamp(
         smoothstep(SLOPE_STEEP * (1.0 - 0.55 * rock_bias), SLOPE_ROCK, slope)
@@ -326,111 +395,160 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         + rock_bias * 0.35 * smoothstep(SLOPE_GENTLE, SLOPE_STEEP, slope),
         0.0, 1.0);
 
-    // Reference 01-Finland patchwork: attenuated cleanly at far distance to avoid mosaic aliasing.
-    let patch_n = mix(0.5, value_noise(world.xz * 0.16), mid_aa);
-    let patch2 = mix(0.5, value_noise(world.xz * 0.85 + vec2<f32>(31.0, 17.0)), micro_aa);
-    // V20: Macro-scale ecological mosaic (50-240 m) so bird's-eye soaring views break homogeneity
-    let macro_a = value_noise(world.xz * 0.014 + vec2<f32>(7.3, -11.2));
-    let macro_b = value_noise(world.xz * 0.036 + vec2<f32>(macro_a * 2.4, -macro_a * 1.8));
-    let dune_ripple = mix(0.5, 0.5 + 0.5 * sin(world.x * 0.16 + world.z * 0.09 + macro_a * 4.5), mid_aa);
-    let arid_strength = clamp(biome.bounce_and_tint.w * 3.2, 0.0, 1.0);
-    // Multi-biome organic patchwork derived from biome.ground_main / ground_high / ground_low
-    let dark_patch = mix(meadow * 0.66, wetland, 0.46);
-    let light_patch = mix(meadow * 1.18, shallow, 0.42);
-    var patch_col = mix(dark_patch, light_patch, smoothstep(0.24, 0.80, patch_n * 0.62 + macro_b * 0.38));
-    patch_col = mix(patch_col, dark_patch * 0.90, smoothstep(0.62, 0.90, patch2) * 0.45);
-    let straw_patch = smoothstep(0.52, 0.84, patch_n) * (1.0 - smoothstep(0.58, 0.88, patch2));
-    patch_col = mix(patch_col, shallow * 1.06, straw_patch * 0.48 + dune_ripple * arid_strength * 0.16);
-    var albedo = mix(patch_col, meadow, 0.30);
-    albedo = mix(albedo, wetland, clamp(visual_wetness * 0.76 + (1.0 - smoothstep(0.22, 0.48, macro_b)) * visual_wetness * 0.24, 0.0, 1.0));
-    albedo = mix(albedo, shallow, pale_band * 0.78);
+    let lush_meadow = meadow * vec3<f32>(0.74, 0.92, 0.68);
+    let sunlit_straw = mix(meadow * 1.22, shallow * 1.08, 0.62);
+    let mossy_shade = mix(meadow * 0.56, wetland * 0.92, 0.48);
+
+    var albedo = mix(lush_meadow, meadow, smoothstep(0.22, 0.78, macro_a));
+    albedo = mix(albedo, sunlit_straw, smoothstep(0.42, 0.80, macro_b * 0.60 + mid_clump * 0.40) * 0.62);
+    albedo = mix(albedo, mossy_shade, smoothstep(0.52, 0.84, 1.0 - mid_clump) * 0.44);
+    let near_clump = fbm3_aa(uv_org + vec2<f32>(-14.2, 8.6), 0.42, fp);
+    albedo = mix(albedo, sunlit_straw * 0.96, smoothstep(0.52, 0.84, near_clump * 0.6 + turf_tuft * 0.4) * 0.48 * nyq(0.42, fp));
+    albedo = mix(albedo, mossy_shade * 0.88, smoothstep(0.56, 0.86, 1.0 - near_clump) * 0.36 * nyq(0.42, fp));
+    albedo *= (1.0 + (blade_fiber - 0.5) * 0.28);
+
+    let bog_flow_uv = vec2<f32>(uv_macro.x * 0.72 + uv_macro.y * 0.35, uv_macro.y * 1.35 - uv_macro.x * 0.25);
+    let bog_macro = fbm3_aa(bog_flow_uv + vec2<f32>(29.4, -18.7), 0.015, fp);
+    let bog_mid_w = 0.26 * (1.0 - smoothstep(0.35, 1.15, fp));
+    let bog_mid = fbm3_aa(uv_org + vec2<f32>(-11.2, 33.6), 0.062, fp);
+    let bog_field = mix(bog_macro, bog_mid, bog_mid_w);
+
+    let marsh_mask = clamp(visual_wetness * (0.76 + 0.38 * (1.0 - macro_b)), 0.0, 1.0) * (1.0 - arid_strength * 0.85);
+    let bog_pool_mask = marsh_mask * (1.0 - smoothstep(0.30, 0.43, bog_field));
+    let collar_soft = mix(1.0, 0.48, smoothstep(0.35, 1.25, fp));
+    let bog_mud_collar = marsh_mask * smoothstep(0.28, 0.40, bog_field) * (1.0 - smoothstep(0.44, 0.56, bog_field)) * collar_soft;
+    let bog_hummock = marsh_mask * smoothstep(0.50, 0.74, bog_field);
+
+    let peat_mud_col = mix(wetland * 0.58, vec3<f32>(0.18, 0.145, 0.105), 0.52);
+    let sphagnum_col = mix(wetland * 1.15, vec3<f32>(0.39, 0.33, 0.16), smoothstep(0.42, 0.78, mid_clump * 0.55 + macro_a * 0.45) * 0.65);
+    let bog_pool_col = mix(biome.water_shallow.rgb * 0.50, vec3<f32>(0.08, 0.105, 0.088), 0.52);
+
+    albedo = mix(albedo, sphagnum_col, bog_hummock * 0.74);
+    albedo = mix(albedo, peat_mud_col, bog_mud_collar * 0.82);
+    albedo = mix(albedo, bog_pool_col, bog_pool_mask * 0.92);
+
+    albedo = mix(albedo, shallow, pale_band * (1.0 - bog_pool_mask) * 0.56);
     albedo = mix(albedo, rock, rock_factor);
-    // V27: Multi-scale geological strata + vertical erosion gullies on exposed cliffs
-    let strata_warp = world.y * (2.2 + biome.biome_fx.z * 1.4) + macro_a * 3.4 + value_noise(world.xz * 0.08) * 1.6;
+
+    let strata_aa = nyq(0.08, fp);
+    let strata_warp = world.y * (2.2 + biome.biome_fx.z * 1.4) + macro_a * 3.4 + (mid_clump - 0.5) * 2.2 * strata_aa;
     let strata_band = 0.5 + 0.5 * sin(strata_warp);
-    let gully = 1.0 - smoothstep(0.0, 0.24, abs(value_noise(vec2<f32>(world.x * 0.14 + world.z * 0.11, world.y * 0.05)) * 2.0 - 1.0));
+    let gully_raw = 1.0 - smoothstep(0.0, 0.24, abs(gnoise(vec2<f32>(world.x * 0.11 + world.z * 0.09, world.y * 0.05)) * 2.0 - 1.0));
+    let gully = gully_raw * nyq(0.11, fp);
     albedo = mix(albedo, albedo * mix(0.76, 1.18, strata_band) * (1.0 - gully * 0.22), rock_factor * (0.42 + 0.36 * biome.biome_fx.z));
 
-    // V27: Google-Earth satellite-grade biome macro land-cover signatures
-    // (a) Nile Delta / Egypt: knife-edge emerald irrigated oasis ribbon hugging low water vs golden wind-sculpted desert dunes
+    // 多群系宏观地貌（含 5ed3984 萨赫勒辫状河道、尼罗河绿洲、阿尔卑斯落叶松、喀斯特红土）
     let nile_oasis = smoothstep(0.70, 0.95, biome.biome_fx.x) * (1.0 - smoothstep(80.5, 85.2, height + (macro_a - 0.5) * 2.4));
-    let oasis_green = mix(vec3<f32>(0.11, 0.27, 0.09), vec3<f32>(0.22, 0.38, 0.14), patch_n);
+    let oasis_green = mix(vec3<f32>(0.11, 0.27, 0.09), vec3<f32>(0.22, 0.38, 0.14), mid_clump);
     albedo = mix(albedo, oasis_green, nile_oasis * 0.82);
 
-    // (b) Sahel / Inner Niger Delta: braided emerald-and-silt flood veins cutting through ochre savanna plain
     let sahel_w = smoothstep(0.50, 0.72, biome.biome_fx.x) * (1.0 - smoothstep(-0.72, -0.45, biome.biome_fx.w));
-    let braid_v = 1.0 - smoothstep(0.0, 0.18, abs(value_noise(world.xz * 0.028 + vec2<f32>(macro_a * 2.6, -macro_b * 2.1)) * 2.0 - 1.0));
+    let braid_v = (1.0 - smoothstep(0.0, 0.18, abs(gnoise(uv_macro * 0.026 + vec2<f32>(macro_a * 2.4, -macro_b * 1.9)) * 2.0 - 1.0))) * nyq(0.026, fp);
     let delta_vein = sahel_w * braid_v * (1.0 - smoothstep(81.0, 92.0, height));
-    albedo = mix(albedo, srgb_to_linear(vec3<f32>(0.18, 0.30, 0.13)), delta_vein * 0.62);
+    albedo = mix(albedo, vec3<f32>(0.24, 0.38, 0.17), delta_vein * 0.62);
 
-    // (c) European Alps: fiery golden-orange autumn larch slope belt mixed with dark spruce canopy
     let alpine_w = smoothstep(0.60, 0.80, biome.biome_fx.y) * smoothstep(0.80, 0.98, biome.biome_fx.z);
     let larch_band = alpine_w * smoothstep(80.5, 86.0, height) * (1.0 - smoothstep(106.0, 122.0, height)) * (1.0 - rock_factor * 0.75);
-    let larch_mix = smoothstep(0.32, 0.76, value_noise(world.xz * 0.11 + vec2<f32>(4.2, -9.1)));
+    let larch_mix = smoothstep(0.32, 0.76, fbm3_aa(uv_org + vec2<f32>(4.2, -9.1), 0.085, fp));
     let larch_col = mix(vec3<f32>(0.14, 0.22, 0.11), vec3<f32>(0.76, 0.44, 0.08), larch_mix);
     albedo = mix(albedo, larch_col, larch_band * 0.68);
 
-    // (d) Adriatic Karst: warm terra-rossa red-soil pockets tucked into pale limestone strata
     let karst_w = smoothstep(0.75, 0.98, biome.biome_fx.w) * smoothstep(0.60, 0.78, biome.biome_fx.z);
     let terra_rossa = karst_w * smoothstep(0.58, 0.84, macro_b) * (1.0 - rock_factor * 0.55);
     albedo = mix(albedo, vec3<f32>(0.46, 0.22, 0.13), terra_rossa * 0.46);
-    // V23: Arctic ice-wedge polygon ridges (~14 m) & Wadden sinuous tidal rivulets
-    let poly_a = abs(value_noise(world.xz * 0.075) * 2.0 - 1.0);
-    let poly_b = abs(value_noise(world.xz * 0.075 + vec2<f32>(19.4, -13.7)) * 2.0 - 1.0);
-    let poly_crack = (1.0 - smoothstep(0.0, 0.16, min(poly_a, poly_b))) * (1.0 - arid_strength) * (1.0 - rock_factor);
-    let rivulet = (1.0 - smoothstep(0.0, 0.14, abs(value_noise(world.xz * 0.055 + vec2<f32>(macro_a * 1.8, -macro_b * 1.4)) * 2.0 - 1.0))) * visual_wetness;
-    albedo = mix(albedo, wetland * 0.72, clamp(poly_crack * 0.22 + rivulet * 0.45, 0.0, 0.65));
-    // High-altitude snow dusting when biome.ground_high is snow-bright (Alpine Pass)
+
+    let poly_aa = nyq(0.065, fp);
+    let poly_a = abs(gnoise(uv_org * 0.065) * 2.0 - 1.0);
+    let poly_b = abs(gnoise(uv_org * 0.065 + vec2<f32>(19.4, -13.7)) * 2.0 - 1.0);
+    let poly_crack = (1.0 - smoothstep(0.0, 0.15, min(poly_a, poly_b))) * (1.0 - arid_strength) * (1.0 - rock_factor) * poly_aa;
+    let riv_aa = nyq(0.048, fp);
+    let rivulet = (1.0 - smoothstep(0.0, 0.13, abs(gnoise(uv_org * 0.048 + vec2<f32>(macro_a * 2.2, -macro_b * 1.8)) * 2.0 - 1.0))) * visual_wetness * riv_aa;
+    albedo = mix(albedo, wetland * 0.68, clamp(poly_crack * 0.18 + rivulet * 0.42, 0.0, 0.60));
+
     let snow_cap_enable = smoothstep(0.66, 0.78, biome.ground_high.b);
     let snow_mask = snow_cap_enable * smoothstep(band_high - 4.0, band_rock + 6.0, height) * (1.0 - smoothstep(SLOPE_STEEP, SLOPE_ROCK * 1.4, slope));
     albedo = mix(albedo, biome.ground_high.rgb * 1.08, snow_mask * 0.85);
+    albedo *= input.color;
 
-    // 高频轻扰反照率；地形顶点色为 [1,1,1]，albedo 与 input.color 相乘。
-    let albedo_variation = 1.0 + (n_high - 0.5) * HIGH_ALBEDO_VARIATION;
-    albedo = albedo * albedo_variation * input.color;
-    // 丝状细噪声：草叶小尺度明暗斑点（视觉参数，幅度克制，避免远景高频闪烁）。
-    let n_fine = value_noise(world.xz * FINE_FILAMENT_FREQ + vec2<f32>(world.y * 1.7));
-    albedo = albedo * (1.0 + (n_fine - 0.5) * FINE_FILAMENT_VARIATION);
+    // ---- 3. 物理微地形与宏观山脊解析法线 -----------------------------------
+    let mid_n_w = nyq(0.14, fp);
+    let m_step = 1.1;
+    var mid_nx = 0.0;
+    var mid_nz = 0.0;
+    if (mid_n_w > 0.005) {
+        let mh0 = gnoise(uv_org * 0.14);
+        let mhx = gnoise((uv_org + vec2<f32>(m_step, 0.0)) * 0.14);
+        let mhz = gnoise((uv_org + vec2<f32>(0.0, m_step)) * 0.14);
+        mid_nx = (mh0 - mhx) * 0.36 * mid_n_w;
+        mid_nz = (mh0 - mhz) * 0.36 * mid_n_w;
+    }
 
-    // ---- 统一光照（契约 §3） ----------------------------------------------
+    var micro_nx = 0.0;
+    var micro_nz = 0.0;
+    if (grass_w > 0.005) {
+        let mtap = 0.18;
+        let t0 = gnoise((rot_a * uv_org) * vec2<f32>(0.85, 2.35));
+        let tx = gnoise((rot_a * (uv_org + vec2<f32>(mtap, 0.0))) * vec2<f32>(0.85, 2.35));
+        let tz = gnoise((rot_a * (uv_org + vec2<f32>(0.0, mtap))) * vec2<f32>(0.85, 2.35));
+        micro_nx = (t0 - tx) * 0.55 * grass_w;
+        micro_nz = (t0 - tz) * 0.55 * grass_w;
+    }
+
+    let dune_aa = nyq(0.22, fp);
+    let dune_phase = world.x * 0.24 + world.z * 0.14 + (macro_a - 0.5) * 4.2;
+    let dune_grad = cos(dune_phase) * 0.11 * arid_strength * dune_aa;
+    let strata_n = sin(world.y * 2.6 + (mid_clump - 0.5) * 2.4) * 0.10 * smoothstep(SLOPE_GENTLE, SLOPE_ROCK, slope) * strata_aa;
+
+    let geo_fade = smoothstep(79.4, 83.0, height) * (1.0 - smoothstep(2400.0, 4400.0, dist_cam));
+    let g_step = 6.5;
+    let gh0 = geo_relief(uv, biome.biome_fx.z, biome.biome_fx.x);
+    let ghx = geo_relief(uv + vec2<f32>(g_step, 0.0), biome.biome_fx.z, biome.biome_fx.x);
+    let ghz = geo_relief(uv + vec2<f32>(0.0, g_step), biome.biome_fx.z, biome.biome_fx.x);
+    let g_nx = ((gh0 - ghx) / g_step) * 0.52 * geo_fade;
+    let g_nz = ((gh0 - ghz) / g_step) * 0.52 * geo_fade;
+
+    var normal = normalize(normal0
+        + vec3<f32>(mid_nx + micro_nx + dune_grad + strata_n + g_nx,
+                    0.0,
+                    mid_nz + micro_nz + dune_grad * 0.55 + g_nz));
+    let pool_calm = clamp(bog_pool_mask * 0.92 + rivulet * 0.55, 0.0, 0.96);
+    normal = normalize(mix(normal, vec3<f32>(0.0, 1.0, 0.0), pool_calm));
+
+    // ---- 4. 统一物理光照 + 太阳投影云影 + 山脊自阴影 -----------------------
     let sun_dir = normalize(camera.sun_exposure.xyz);
     let ndotl = max(dot(normal, sun_dir), 0.0);
     let hemi = hemisphere_ambient(normal);
     let view_dir = normalize(world - camera.camera_position.xyz);
+    let to_cam_dir = -view_dir;
     let rim = fresnel_rim(normal, view_dir, RIM_STRENGTH);
 
     albedo = srgb_to_linear(albedo);
     let precip_w = camera.camera_position.w;
     let rain_w = clamp(precip_w, 0.0, 1.0);
     let snow_w = clamp(-precip_w, 0.0, 1.0);
-    // Natural snow/frost accumulation on upward-facing terrain during Arctic/Alpine snow
     if (snow_w > 0.02) {
-        let snow_noise = value_noise(world.xz * 0.18) * 0.65 + value_noise(world.xz * 0.95) * 0.35;
-        let snow_mask = smoothstep(0.68, 0.92, normal.y) * smoothstep(0.28, 0.72, snow_noise + snow_w * 0.35) * snow_w;
-        albedo = mix(albedo, srgb_to_linear(vec3<f32>(0.88, 0.92, 0.97)), snow_mask * 0.78);
+        let sn_n = fbm3_aa(uv_org, 0.18, fp);
+        let s_mask = smoothstep(0.68, 0.92, normal.y) * smoothstep(0.28, 0.72, sn_n + snow_w * 0.35) * snow_w;
+        albedo = mix(albedo, srgb_to_linear(vec3<f32>(0.88, 0.92, 0.97)), s_mask * 0.78);
     }
-    // Wet peat/shoreline darkening + rain-slick puddle sheen everywhere when raining
-    let puddle_n = value_noise(world.xz * 0.42);
-    let wet_base = clamp(visual_wetness * smoothstep(0.40, 0.78, puddle_n) + rain_w * smoothstep(0.26, 0.76, puddle_n) * 0.85, 0.0, 1.25);
-    let wet_sheen = wet_base * (1.0 - snow_w * 0.85);
-    albedo *= (1.0 - wet_sheen * 0.24);
-    // V27: Physically sun-projected drifting cumulus cloud shadows (cool-indigo shadow vs warm sunlit terrain)
+
+    let rain_puddle = rain_w * smoothstep(0.36, 0.72, fbm3_aa(uv_org, 0.22, fp)) * 0.78;
+    let wet_surface = clamp(bog_pool_mask * 1.15 + bog_mud_collar * 0.55 + rivulet * 0.85 + rain_puddle, 0.0, 1.25) * (1.0 - snow_w * 0.85);
+    albedo *= (1.0 - wet_surface * 0.22);
+
+    // V30: Physically sun-projected shadow from the EXACT same 3D cloud deck (y = 590 m)
     let sun_proj = sun_dir.xz / max(sun_dir.y, 0.24);
-    let cloud_uv = (world.xz + sun_proj * 950.0) * 0.0022 + vec2<f32>(scene.time_params.x * 0.009, scene.time_params.x * 0.004);
-    let c_warp = value_noise(cloud_uv * 0.75 + vec2<f32>(2.1, -5.4));
-    let cloud_n = value_noise(cloud_uv + vec2<f32>(c_warp * 0.55)) * 0.65 + value_noise(cloud_uv * 2.4 + vec2<f32>(3.1, 1.7)) * 0.35;
-    let cloud_thresh = clamp(0.54 - biome.sky_horizon.w * 0.16, 0.30, 0.72);
-    let cloud_cover = smoothstep(cloud_thresh, cloud_thresh + 0.22, cloud_n);
-    let cloud_shadow = mix(1.0, 0.36, cloud_cover);
-    // V28: 4-step directional geographic relief self-shadowing (carved ravines, ridges & dune slip-faces)
+    let cloud_cover = cloud_deck_density(uv + sun_proj * max(590.0 - height, 0.0));
+    let cloud_shadow = mix(1.0, 0.38, cloud_cover);
+
     let s_dir_xz = sun_dir.xz / max(length(sun_dir.xz), 0.001);
     let sun_slope_tan = clamp(sun_dir.y / max(length(sun_dir.xz), 0.15), 0.12, 1.8);
     var relief_occ = 0.0;
     if (geo_fade > 0.02) {
-        let h_s1 = geo_relief(world.xz + s_dir_xz * 16.0, biome.biome_fx.z, biome.biome_fx.x);
-        let h_s2 = geo_relief(world.xz + s_dir_xz * 42.0, biome.biome_fx.z, biome.biome_fx.x);
-        let h_s3 = geo_relief(world.xz + s_dir_xz * 88.0, biome.biome_fx.z, biome.biome_fx.x);
-        let h_s4 = geo_relief(world.xz + s_dir_xz * 155.0, biome.biome_fx.z, biome.biome_fx.x);
+        let h_s1 = geo_relief(uv + s_dir_xz * 16.0, biome.biome_fx.z, biome.biome_fx.x);
+        let h_s2 = geo_relief(uv + s_dir_xz * 42.0, biome.biome_fx.z, biome.biome_fx.x);
+        let h_s3 = geo_relief(uv + s_dir_xz * 88.0, biome.biome_fx.z, biome.biome_fx.x);
+        let h_s4 = geo_relief(uv + s_dir_xz * 155.0, biome.biome_fx.z, biome.biome_fx.x);
         let d1 = max((h_s1 - gh0) - 16.0 * sun_slope_tan * 0.22, 0.0) * 0.16;
         let d2 = max((h_s2 - gh0) - 42.0 * sun_slope_tan * 0.22, 0.0) * 0.12;
         let d3 = max((h_s3 - gh0) - 88.0 * sun_slope_tan * 0.22, 0.0) * 0.09;
@@ -438,76 +556,80 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         relief_occ = clamp((d1 + d2 + d3 + d4) * geo_fade, 0.0, 0.68);
     }
     let shad = shadow_factor(world) * cloud_shadow * (1.0 - relief_occ);
-    let to_cam_dir = normalize(camera.camera_position.xyz - world);
-    let wet_fresnel = pow(1.0 - max(dot(normal, to_cam_dir), 0.0), 3.4) * wet_sheen * (0.38 + rain_w * 0.45);
+
+    let ndotv = max(dot(normal, to_cam_dir), 0.0);
+    let fresnel_schlick = 0.02 + 0.98 * pow(1.0 - ndotv, 5.0);
+    let sky_refl_col = mix(biome.sky_zenith.rgb, biome.sky_horizon.rgb, pow(1.0 - ndotv, 1.8));
     let half_t = normalize(sun_dir + to_cam_dir);
-    let wet_spec = pow(max(dot(normal, half_t), 0.0), mix(48.0, 96.0, rain_w)) * wet_sheen * (0.28 + rain_w * 0.35) * shad;
-    // V27: Near-field micro-gravel / moss-crevice AO + desert quartz glint + snow diamond-dust sparkle
-    let near_micro_w = 1.0 - smoothstep(10.0, 42.0, dist_cam);
-    let micro_grit = value_noise(world.xz * 7.8) * 0.6 + value_noise(world.xz * 23.0) * 0.4;
-    let near_ao = mix(1.0, 0.76 + 0.38 * micro_grit, near_micro_w * 0.65);
-    let glint_cell = value_noise(world.xz * 14.5 + vec2<f32>(camera.camera_position.x * 0.05, camera.camera_position.z * 0.05));
-    let sparkle = step(0.89, glint_cell) * pow(max(dot(normal, half_t), 0.0), 64.0) * micro_aa * shad;
-    let sand_sparkle = sparkle * biome.biome_fx.x * 0.45;
-    let snow_sparkle = sparkle * (snow_mask + biome.biome_fx.y * 0.35) * 0.65;
-    let cavity_ao = mix(0.84, 1.06, smoothstep(0.18, 0.82, macro_b)) * near_ao;
-    let cool_hemi = mix(hemi, hemi * vec3<f32>(0.82, 0.92, 1.14), clamp(snow_mask * 0.65 + cloud_cover * 0.45, 0.0, 0.75));
-    let lit = albedo * cavity_ao * (cool_hemi + sun_direct(ndotl) * shad)
-        + mix(scene.ambient_occlusion.rgb, biome.sky_horizon.rgb, 0.45) * wet_fresnel
+    let ndoth = max(dot(normal, half_t), 0.0);
+    let spec_exp = mix(42.0, 160.0, clamp(bog_pool_mask + rain_w * 0.5, 0.0, 1.0));
+    let wet_spec = pow(ndoth, spec_exp) * wet_surface * (0.30 + bog_pool_mask * 0.55 + rain_w * 0.35) * shad;
+
+    let glint_aa = nyq(10.0, fp);
+    let glint_cell = gnoise(uv * 10.5 + vec2<f32>(camera.camera_position.x * 0.04, camera.camera_position.z * 0.04));
+    let sparkle = smoothstep(0.84, 0.96, glint_cell) * pow(ndoth, 64.0) * glint_aa * shad;
+    let sand_sparkle = sparkle * biome.biome_fx.x * 0.42;
+    let snow_sparkle = sparkle * (snow_mask + biome.biome_fx.y * 0.35) * 0.60;
+
+    let turf_ao = mix(0.82, 1.05, smoothstep(0.18, 0.82, mid_clump * 0.55 + turf_tuft * 0.45));
+    let cool_hemi = mix(hemi, hemi * vec3<f32>(0.82, 0.92, 1.14), clamp(snow_mask * 0.65 + cloud_cover * 0.42, 0.0, 0.75));
+
+    var base = albedo * turf_ao * (cool_hemi + sun_direct(ndotl) * shad)
+        + sky_refl_col * fresnel_schlick * clamp(bog_pool_mask * 0.95 + wet_surface * 0.42, 0.0, 1.0)
         + scene.sun_color_intensity.rgb * (rim + (wet_spec + sand_sparkle + snow_sparkle) * scene.sun_color_intensity.w);
-    let dist = length(world - camera.camera_position.xyz);
-        // 斑块与草丝锚定世界坐标，远处淡出细节。
-    let uv = world.xz;
-    let turf = value_noise(uv * vec2<f32>(0.63,0.86));
-    let footprint = max(length(dpdx(uv)), length(dpdy(uv)));
-    var base = lit;
-    if (dist < 170.0 && height > 81.0) {
-        // 交叉草纹按像素覆盖面积淡出，压住斜看时的闪烁。
-        let straw = value_noise(vec2<f32>(uv.x + uv.y*0.48, uv.y*0.26)*47.0);
-        let moss = value_noise(uv*8.7);
-        let detail = (straw-0.5)*0.23*(1.0-smoothstep(0.012,0.075,footprint))
-                   + (moss-0.5)*0.14*(1.0-smoothstep(0.05,0.28,footprint));
-        let turf_lo = mix(biome.ground_low.rgb, biome.ground_main.rgb, 0.65);
-        let turf_hi = mix(biome.ground_main.rgb, biome.ground_high.rgb, 0.65);
-        let turf_color = srgb_to_linear(mix(turf_lo, turf_hi, turf)) + detail * biome.ground_main.w;
-        let shade = 0.72 + 0.36 * ndotl + 0.24 * (n_high-0.5);
-        base = mix(lit,turf_color*shade,0.88*(1.0-smoothstep(48.0,170.0,dist))*smoothstep(81.0,86.0,height));
-    }
-    // V18: Finland-specific hide/barn contact shadow + ditch + tractor ruts only active in Finland biome
+
     let is_finland = step(0.85, biome.ground_high.w);
-    let barn = max(abs(uv - vec2<f32>(17.0,-62.0))-vec2<f32>(7.4,3.0),vec2<f32>(0.0));
-    let fin_ao = (0.62 + 0.38*smoothstep(0.0,2.3,length(barn)))
-        * (0.58 + 0.42*smoothstep(0.0,2.3,length(max(abs(uv-vec2<f32>(0.0,2.5))-vec2<f32>(2.6,1.8),vec2<f32>(0.0)))));
+    let barn = max(abs(uv - vec2<f32>(17.0, -62.0)) - vec2<f32>(7.4, 3.0), vec2<f32>(0.0));
+    let fin_ao = (0.62 + 0.38 * smoothstep(0.0, 2.3, length(barn)))
+        * (0.58 + 0.42 * smoothstep(0.0, 2.3, length(max(abs(uv - vec2<f32>(0.0, 2.5)) - vec2<f32>(2.6, 1.8), vec2<f32>(0.0)))));
     base *= mix(1.0, fin_ao, is_finland);
-    // 与 ground.rs 的 ditch_center_z 一致。水面仅模拟天光反射。
-    let bank = abs(uv.y + 5.35 - sin(uv.x*0.24)*2.35);
-    if (is_finland > 0.5 && bank < 1.65 && abs(uv.x-4.0) < 34.0) {
-        let edge = bank - 0.58 - 0.34*turf - 0.23*(value_noise(uv*5.0)-0.5);
-        let wave = value_noise(uv * vec2<f32>(3.0,32.0)+vec2<f32>(0.0,scene.time_params.x*scene.time_params.w*1.7));
-        let sky_weight = pow(1.0-clamp(abs(view_dir.y),0.0,1.0),3.0);
-        let glint = smoothstep(0.32,0.68,wave)*0.18;
-        let stream = mix(srgb_to_linear(vec3<f32>(0.13,0.18,0.16)),srgb_to_linear(vec3<f32>(0.75,0.82,0.88)),sky_weight*0.91+glint);
-        let mud = srgb_to_linear(vec3<f32>(0.24,0.205,0.15))*(0.65+value_noise(uv*17.0)*0.65);
-        let wet = mix(stream,mud,smoothstep(-0.19,0.04,edge+0.10*(wave-0.5)));
-        base = mix(base,wet,(1.0-smoothstep(0.04,0.38,edge))*(1.0-smoothstep(32.0,34.0,abs(uv.x-4.0))));
+
+    let bank = abs(uv.y + 5.35 - sin(uv.x * 0.24) * 2.35);
+    if (is_finland > 0.5 && bank < 1.65 && abs(uv.x - 4.0) < 34.0) {
+        let edge_n = fbm3_aa(uv_org, 0.95, fp);
+        let edge = bank - 0.58 - 0.32 * (mid_clump - 0.5) - 0.22 * (edge_n - 0.5);
+        let wave = mix(0.5, gnoise(uv * vec2<f32>(2.2, 18.0) + vec2<f32>(0.0, scene.time_params.x * scene.time_params.w * 1.4)), nyq(2.2, fp));
+        let sky_weight = pow(1.0 - clamp(abs(view_dir.y), 0.0, 1.0), 3.0);
+        let glint = smoothstep(0.42, 0.76, wave) * 0.16;
+        let stream = mix(srgb_to_linear(vec3<f32>(0.11, 0.15, 0.13)), srgb_to_linear(vec3<f32>(0.72, 0.80, 0.88)), sky_weight * 0.88 + glint);
+        let mud = srgb_to_linear(vec3<f32>(0.21, 0.175, 0.125)) * (0.76 + edge_n * 0.48) * (hemi + sun_direct(ndotl) * shad);
+        let wet = mix(stream, mud, smoothstep(-0.19, 0.04, edge + 0.08 * (wave - 0.5)));
+        base = mix(base, wet, (1.0 - smoothstep(0.04, 0.38, edge)) * (1.0 - smoothstep(32.0, 34.0, abs(uv.x - 4.0))));
     }
-    // 轮迹边缘由泥土噪声打散，积水只出现在辙内低洼区。
-    let rut = abs(abs(uv.y + 11.5 - sin(uv.x*0.045)*1.3)-0.78);
-    if (is_finland > 0.5 && rut < 0.53 && abs(uv.x-4.0)<34.0) {
-        let grit = value_noise(uv*24.0);
-        let depth = 0.22-rut + 0.13*(grit-0.5) + 0.2*(turf-0.5);
-        let wet = smoothstep(0.66,0.83,value_noise(uv*vec2<f32>(1.3,7.0))+depth*0.72);
-        let clay = srgb_to_linear(vec3<f32>(0.29,0.235,0.17))*(0.73+0.59*grit-depth);
-        let puddle = srgb_to_linear(vec3<f32>(0.57,0.63,0.67))*(1.0-abs(view_dir.y));
-        let mask = smoothstep(-0.14,0.08,depth)*(1.0-smoothstep(31.0,34.0,abs(uv.x-4.0)));
-        base = mix(base,mix(clay,puddle,wet),mask);
+
+    let rut = abs(abs(uv.y + 11.5 - sin(uv.x * 0.045) * 1.3) - 0.78);
+    if (is_finland > 0.5 && rut < 0.53 && abs(uv.x - 4.0) < 34.0) {
+        let grit = fbm3_aa(uv_org, 4.5, fp);
+        let depth = 0.22 - rut + 0.11 * (grit - 0.5) + 0.16 * (turf_tuft - 0.5);
+        let wet = smoothstep(0.62, 0.82, fbm3_aa(uv_org, 1.4, fp) + depth * 0.72);
+        let clay = srgb_to_linear(vec3<f32>(0.26, 0.21, 0.15)) * (0.78 + 0.44 * grit - depth) * (hemi + sun_direct(ndotl) * shad);
+        let puddle = srgb_to_linear(vec3<f32>(0.55, 0.62, 0.67)) * (1.0 - abs(view_dir.y));
+        let mask = smoothstep(-0.14, 0.08, depth) * (1.0 - smoothstep(31.0, 34.0, abs(uv.x - 4.0)));
+        base = mix(base, mix(clay, puddle, wet), mask);
     }
 
     var lit_fog = apply_fog(base, world);
-    // Seamless horizon dissolve: fade ultra-distant terrain and DEM edges into sky horizon color.
     let edge_r = max(abs(world.x), abs(world.z));
-    let horizon_fade = max(smoothstep(1400.0, 3600.0, dist), smoothstep(3200.0, 4400.0, edge_r));
+    let horizon_fade = max(smoothstep(1400.0, 3600.0, dist_cam), smoothstep(3200.0, 4400.0, edge_r));
     let horizon_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
     lit_fog = mix(lit_fog, horizon_col, clamp(horizon_fade, 0.0, 1.0));
+
+    // V30: Intervening 3D volumetric cloud deck when flying inside or above y = 460..720 m!
+    // Looking down from high altitude reveals sunlit floating cumulus clouds between you & the earth.
+    let cam_y = camera.camera_position.y;
+    if (cam_y > 460.0 && view_dir.y < -0.015) {
+        let deck_y = clamp(cam_y - 35.0, 480.0, 620.0);
+        if (height < deck_y) {
+            let t_cloud = (deck_y - cam_y) / view_dir.y;
+            let hit_xz = camera.camera_position.xz + view_dir.xz * t_cloud;
+            let c_den = cloud_deck_density(hit_xz);
+            let c_sun_d = cloud_deck_density(hit_xz + sun_dir.xz * 75.0);
+            let c_lit = clamp(0.62 + 0.38 * (1.0 - c_sun_d) + 0.22 * max(sun_dir.y, 0.0), 0.35, 1.0);
+            let cloud_top_col = mix(srgb_to_linear(vec3<f32>(0.56, 0.62, 0.72)), srgb_to_linear(vec3<f32>(0.98, 0.97, 0.95)), c_lit)
+                * (0.45 + 0.55 * clamp(scene.sun_color_intensity.w, 0.15, 1.3));
+            let deck_env = smoothstep(460.0, 560.0, cam_y) * (1.0 - smoothstep(2600.0, 5200.0, t_cloud));
+            lit_fog = mix(lit_fog, cloud_top_col, clamp(c_den * deck_env * 0.88, 0.0, 0.90));
+        }
+    }
     return output_color(lit_fog);
 }
