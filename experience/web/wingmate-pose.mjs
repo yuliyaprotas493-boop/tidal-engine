@@ -75,7 +75,11 @@ export function createPoseGroup(w,clips){
    if(o.sk.boneTexture)o.sk.boneTexture.needsUpdate=true;
   }
  }
- return {pose(sk,beat,glide,weight){
+ return {warm(sk){
+  if(failed)return false;
+  try{if(!template){const sorted=order(sk);upload(sorted);template=sorted.map(({b,parent,i})=>[b.name,parent,i])}return true}
+  catch{disable();return false}
+ },pose(sk,beat,glide,weight){
   if(failed)return false;
   if(!Number.isFinite(beat)||!Number.isFinite(glide)||!Number.isFinite(weight)||weight<0||weight>1){disable();return false}
   try{const o=slots.get(sk)||bind(sk);const i=o.slot*3;param[i]=beat;param[i+1]=glide;param[i+2]=weight;pending|=1<<o.slot;return true}
