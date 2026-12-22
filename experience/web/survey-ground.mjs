@@ -1,4 +1,5 @@
-// Public Estonian ALS bare-earth DTM, EH2000 metres, not a 2014 bird altitude.
+// Public Estonian ALS bare-earth DTM and an optional Tatra Terrarium sheet.
+// Only the Estonian sheets are EH2000. Neither is a 2014 bird altitude.
 // Fixed same-origin assets only. An imported track cannot start this loader.
 import {readWoodMask} from './wood-roof-mask.mjs'
 const shorelineSHA={riisa:'2ec051469b3e98b5a7fc90713d54c5f773f14a147010c303fc06b476387a2d6f',koeru:'5ca192987fc75ec3e8507f8e1207fe2c5935138cf75af75a0fbf41141ef1c000'}
@@ -8,6 +9,11 @@ const specs=[
 ]
 export const sheets=specs.map(([key,w,s,e,n,W,H,base,step])=>({key,w,s,e,n,W,H,base,step,
  x:(w-15)/18,y:(s-51)/9,ix:18/(e-w),iy:9/(n-s),metresLon:111195*Math.cos((s+n)*Math.PI/360)}))
+// Same window, filter and release path, in the alpine UV frame.
+// No bank-distance layer: G stores the low four height bits.
+const mountain={key:'tatra',w:19.88,s:49.085,e:20.34,n:49.355,W:1344,H:1200,
+ x:(19.88-18.8)/2.4,y:(49.085-48.4)/1.8,ix:2.4/.46,iy:1.8/.27,
+ base:0,step:16,fine:true,metresLon:72600}
 const cap=(v,n)=>Math.max(0,Math.min(n-1,v)),sat=v=>Math.max(0,Math.min(1,v))
 // Load only public, fixed study sheets. Distances are for a camera streaming
 // guard, not a datum or an observation. The spatial fade finishes before unload;
@@ -34,9 +40,10 @@ export function localHeight(a,s,x,y,base,ready){
  const px=cap(x*s.W-.5,s.W),py=cap(y*s.H-.5,s.H),i=Math.floor(px),j=Math.floor(py),
  f=px-i,g=py-j,k=j*s.W+i,next=Math.min(i+1,s.W-1)-i,up=(Math.min(j+1,s.H-1)-j)*s.W
  const v=(a[2*k]*(1-f)+a[2*(k+next)]*f)*(1-g)+(a[2*(k+up)]*(1-f)+a[2*(k+up+next)]*f)*g
+ const low=s.fine?(a[2*k+1]*(1-f)+a[2*(k+next)+1]*f)*(1-g)+(a[2*(k+up)+1]*(1-f)+a[2*(k+up+next)+1]*f)*g:0
  // 2% perimeter smoothly registers to the regional mosaic; this ring is a blend.
  const t=sat(Math.min(x,y,1-x,1-y)*50),fuse=t*t*(3-2*t)*ready
- return base+(s.base+v*s.step-base)*fuse
+ return base+(s.base+v*s.step+low-base)*fuse
 }
 export function mappedWater(a,s,u,v){
  const x=(u-s.x)*s.ix,y=(v-s.y)*s.iy
@@ -66,6 +73,7 @@ export const surveyShader=`
 uniform sampler2D publicDEM;
 uniform vec4 publicRect;
 uniform vec3 publicEncoding;
+uniform float groundLowBits;
 // RG: one shared lookup for the measured height and the signed bank distance.
 vec2 surveyAt(vec2 st,out float weight){
  weight=0.;
@@ -80,27 +88,29 @@ float surveyedGround(vec2 st,float regional){
  vec2 q=(st-publicRect.xy)*publicRect.zw;
  float edge=min(min(q.x,q.y),min(1.-q.x,1.-q.y));
  if(edge<=0.)return regional;
- float z=publicEncoding.x+textureLod(publicDEM,q,0.).r*publicEncoding.y;
+ vec2 rg=textureLod(publicDEM,q,0.).rg;
+ float z=publicEncoding.x+dot(rg,vec2(publicEncoding.y,groundLowBits));
  return mix(regional,z,smoothstep(0.,.02,edge)*publicEncoding.z);
 }`
-export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null){
+export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null,alpine=false){
  let active=null,wanted=null,abort=null,pending=false,retry=0,start=0,disposed=false
  const stub=new T.DataTexture(new Uint8Array(1),1,1,T.RedFormat);stub.needsUpdate=true
- un.publicDEM={value:stub};un.publicRect={value:new T.Vector4()};un.publicEncoding={value:new T.Vector3()}
+ un.groundLowBits={value:alpine?255:0};un.publicDEM={value:stub};un.publicRect={value:new T.Vector4()};un.publicEncoding={value:new T.Vector3()}
  function clear(){
   abort?.abort();abort=null;pending=false;active?.texture.dispose();active=null;un.publicDEM.value=stub;un.publicEncoding.value.z=0
  }
  function adopt(s,a,tail,complete){
    const texture=new T.DataTexture(a,s.W,s.H,T.RGFormat);texture.magFilter=texture.minFilter=T.LinearFilter;texture.unpackAlignment=1;texture.needsUpdate=true
    active={s,a,texture,tail,tested:false,roots:null};start=performance.now()-(complete?2000:0);un.publicDEM.value=texture;un.publicRect.value.set(s.x,s.y,s.ix,s.iy);un.publicEncoding.value.set(s.base,255*s.step,complete?1:0)
-   canvas.dataset.groundSurvey=s.key+'-dtm5';if(!complete)onStaged()
+   canvas.dataset.groundSurvey=s.key+(s.fine?'-terrain12':'-dtm5');if(!complete)onStaged()
  }
  // A renderer handoff reuses only the verified CPU bytes. No old GPU objects cross devices.
- if(allowed&&handoff){const s=sheets.find(v=>v.key===handoff.key)
+ if(allowed&&!alpine&&handoff){const s=sheets.find(v=>v.key===handoff.key)
   if(s&&handoff.dem instanceof Uint8Array&&handoff.dem.length===2*s.W*s.H&&handoff.tail instanceof Uint8Array){wanted=s;adopt(s,handoff.dem,handoff.tail,true)}}
  function update(lon,lat,inspect=false){
   if(!allowed||disposed)return
-  let s=wanted,dist=s?sheetDistance2(s,lon,lat):Infinity
+  // Peaks are visible tens of kilometres before the bird enters the grid.
+  let s=alpine?mountain:wanted,dist=alpine?0:s?sheetDistance2(s,lon,lat):Infinity
   if(dist>=1450*1450){
    // Preserve the original cold-fetch rectangle: a pilot only passing nearby
    // never starts a download solely because this retention guard is wider.
@@ -124,13 +134,13 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null){
   })().catch(()=>{if(!ctrl.signal.aborted){retry=performance.now()+30000;canvas.dataset.groundSurvey='regional-fallback'}}).finally(()=>{if(abort===ctrl)pending=false})
  }
  return {update, get revision(){return active?active.s.key+':'+Math.floor(8*un.publicEncoding.value.z):''},
-  roots(meta){if(!active||un.publicEncoding.value.z<.75)return null
+  roots(meta){if(alpine||!active||un.publicEncoding.value.z<.75)return null
    if(!active.tested){const mask=wetRootMask(active.tail,active.s.key,meta);active.tested=true;active.roots=mask?{mask}:null}
    return active.roots},
-  water(u,v){return !!active&&un.publicEncoding.value.z>.75&&mappedWater(active.a,active.s,u,v)},sample(u,v,regional){if(!active)return regional;const {s,a}=active;return localHeight(a,s,(u-s.x)*s.ix,(v-s.y)*s.iy,regional,un.publicEncoding.value.z)},
+  water(u,v){return !alpine&&!!active&&un.publicEncoding.value.z>.75&&mappedWater(active.a,active.s,u,v)},sample(u,v,regional){if(!active)return regional;const {s,a}=active;return localHeight(a,s,(u-s.x)*s.ix,(v-s.y)*s.iy,regional,un.publicEncoding.value.z)},
   // Safe conservative bound for short camera sweeps inside the detail window.
   // Returning too high only activates the real CPU surface test, never lifts the bird.
-  ceiling(w,s,e,n){const a=active?.s;return a&&w<a.e&&e>a.w&&s<a.n&&n>a.s?a.base+a.step*255:-Infinity},
+  ceiling(w,s,e,n){const a=active?.s;return a&&w<a.e&&e>a.w&&s<a.n&&n>a.s?a.base+a.step*255+(a.fine?15:0):-Infinity},
   dispose(){disposed=true;clear();stub.dispose()}}
 }
 // The fan descends from the eye to 53 km. A rectangular 96×132 grid wasted most

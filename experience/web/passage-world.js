@@ -7,6 +7,7 @@ import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {skyLight,cloudSky,passageLight} from './passage-light.js'
+import {canopyChannel,landForms,landReference,understory} from './passage-land.js'
 import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
@@ -165,6 +166,12 @@ void main(){
  col=mix(col,fixedHaze*(.8+.15*daylight),rain*.47*(1.-smoothstep(.02,.34,h)));
  col+=airglow(d)+sunset*.22*bank.a;
  col=mix(horizon(d)+airglow(d),col,smoothstep(.0,.063,h));
+ if(vertical>600.){
+  // More skylight over the high, snow-filled cirque. Keep the zenith
+  // distinct from the low, backlit bank at the end of the valley.
+  float veilDay=daylight*(1.-smoothstep(.10,.72,h));
+  col+=veilDay*(vec3(.144,.198,.251)+vec3(.62,.65,.68)*(.31+.69*veil)*exp(-1.48*h));
+ }
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
@@ -189,6 +196,7 @@ float directBirdTransmission(vec3 v,float dist,float water,float groundSun){
 `
 const alpineGround=`
 ${birdReceiver}
+${landForms}
 varying vec3 v;
 varying vec2 viewSlope;
 void main(){
@@ -197,46 +205,137 @@ void main(){
  vec2 p=groundKm(uv);
  float dist=length(v);
  vec3 ray=normalize(v);
- float height=texture2D(relief,uv).r*2.805;
- // Continuous DEM tangents are sampled at mesh vertices and interpolated,
- // not derived from screen-space discontinuities in the heightfield.
- vec3 n=normalize(vec3(viewSlope.x,1.,viewSlope.y));
+ float region=texture2D(relief,uv).r*2.805;
+ float amount;
+ vec2 peak=surveyAt(uv,amount);
+ float height=mix(region,dot(peak,vec2(publicEncoding.y,groundLowBits))*.001,amount);
+ vec2 slope=viewSlope;
+ if(amount>.001){
+  // Four neighbours on the same 25 m sheet that drives the vertex heights
+  // and CPU clearance. Use gradients, not face normals of the moving fan.
+  vec2 st=(uv-publicRect.xy)*publicRect.zw;
+  vec2 px=1./vec2(textureSize(publicDEM,0));
+  vec2 units=vec2(publicEncoding.y,groundLowBits);
+  vec2 east=textureLod(publicDEM,st+vec2(px.x,0.),0.).rg-textureLod(publicDEM,st-vec2(px.x,0.),0.).rg;
+  vec2 north=textureLod(publicDEM,st+vec2(0.,px.y),0.).rg-textureLod(publicDEM,st-vec2(0.,px.y),0.).rg;
+  vec2 en=-vec2(dot(east,units),dot(north,units))/vec2(49.74,50.04);
+  slope=mix(slope,vec2(dot(en,vec2(heading.y,-heading.x)),-dot(en,heading)),amount);
+ }
+ vec3 n=normalize(vec3(slope.x,1.,slope.y));
  float coarse=noise(p*1.8);
+ float footprint=length(fwidth(p));
  float rock=texture2D(materials,p*.33).g;
  float crown=texture2D(materials,p*.078).g;
  float level=height+.17*(coarse-.5)+.09*(rock-.5);
  float low=1.-smoothstep(1.37,1.68,level);
- float cliffs=smoothstep(.07,.36,1.-n.y);
- vec3 meadow=mix(vec3(.098,.093,.042),vec3(.26,.195,.089),coarse);
- vec3 forest=mix(vec3(.009,.033,.028),vec3(.078,.124,.067),crown);
- vec3 base=mix(meadow,forest,low*smoothstep(.22,.55,crown));
- base=mix(base,vec3(.204,.179,.159)*(.48+rock),max(cliffs,smoothstep(1.79,2.11,level)));
- float snow=smoothstep(2.18,2.46,level-.33*cliffs-.15*dot(n,sun));
- base=mix(base,vec3(.80,.85,.87),snow);
+ float cliffs=smoothstep(.055,.32,1.-n.y);
+ vec3 illuminant=sun.y>.01?sun:lunarDir;
+ vec2 lightEN=world(vec2(illuminant.x,-illuminant.z));
+ vec3 meadow=pasture(p,coarse,rock,crown,.36);
+ float meadowBand=texture2D(materials,p*vec2(.36,.137)+.012*rock).g;
+ meadow=mix(meadow,vec3(.051,.093,.016)*(.20+.78*meadowBand+.65*rock+.36*coarse),.81);
+ // Mats of rough grass live at 0.2–3 metres, not at the scale of the
+ // distant geology. The close blade geometry uses the same field signal.
+ float matGrass=texture2D(materials,p*1.75+rock*.003).g;
+ float grassTip=texture2D(grainMap,p*6.83).g;
+ float patchLight=smoothstep(.34,.68,.62*meadowBand+.38*matGrass);
+ meadow*=mix(1.,.64+.37*matGrass+.29*grassTip+.146*patchLight,landBand(.0045,footprint));
+ if(footprint<.002){
+  vec2 clump=texture2D(grainMap,p*18.8+matGrass*.002).rg;
+  vec2 small=texture2D(grainMap,mat2(31.,-7.,7.,31.)*p).rg;
+  float tall=clamp(.35*clump.g+.33*small.g+.32*small.r,.0,1.);
+  float blade=landBand(.00093,footprint);
+  meadow*=mix(1.,.37+1.25*tall+.31*clump.r,blade);
+  float pollen=pow(smoothstep(.54,.91,clump.r+.27*(small.r-.5)),8.)*patchLight;
+  meadow+=vec3(.131,.088,.005)*pollen*landBand(.00076,footprint);
+ }
+ meadow+=vec3(.037,.029,.005)*smoothstep(.55,.77,matGrass)*landBand(.003,footprint);
+ vec3 forest=treeCover(p,lightEN,illuminant.y,coarse,crown,rock,footprint);
+ float trees=texture2D(biomes,uv+.007*(rock-.5)*scaleUV).r;
+ float woodlandMix=low*smoothstep(.15,.76,trees+.29*(crown-.5))*(1.-cliffs);
+ vec3 base=mix(meadow,forest*vec3(.63,.82,.87),woodlandMix);
+ // Orthogonal rock planes on steep slopes keep whole cliffs from becoming
+ // stretched horizontal pixels. Shallow faces expose pale weathered scree.
+ vec2 a=vec2(p.x,height),b=vec2(p.y,height);
+ float xwall=texture2D(materials,a*vec2(.49,1.68)+rock*.009).g;
+ float zwall=texture2D(materials,b*vec2(.61,1.21)+crown*.006).g;
+ float breaks=mix(zwall,xwall,abs(dot(vec2(n.x,-n.z),heading)));
+ float shale=1.-smoothstep(.012,.124,abs(breaks-.37));
+ vec3 stone=mix(vec3(.092,.094,.102),vec3(.329,.289,.226),smoothstep(.19,.76,coarse+.53*(rock-.5)));
+ stone*=mix(.81+.37*rock,.64+.89*breaks-.32*shale,cliffs);
+ float debris=smoothstep(1.575,1.95,level+.17*(breaks-.5));
+ base=mix(base,stone,max(cliffs,debris));
+ base*=fineSoil(p,footprint,0.);
+ // Break the snow line by inclination and wind-scoured spurs. Gullies
+ // collect snow below the nominal altitude; sheer faces shed their load.
+ float basin=textureLod(relief,uv,1.57).r*2.805-height;
+ float drift=texture2D(materials,p*vec2(.24,.153)+.032*breaks).g;
+ float chutes=texture2D(materials,vec2(p.x*.072+p.y*.13,height*.125)+.009*rock).g;
+ float scoured=texture2D(materials,vec2(.094*p.x+.039*p.y+.032*height,.033*p.y+.063*height)).g;
+ float snowpack=height+.107*(coarse-.5)+.248*(chutes-.50)+.188*(breaks-.5)
+               +clamp(1.36*basin,-.081,.20)-.074*dot(n,sun);
+ float snow=smoothstep(1.738,1.885,snowpack-.18*cliffs);
+ float exposed=1.-n.y+.37*(scoured-.46)+.195*(shale-.42);
+ snow*=1.-.97*smoothstep(.138,.40,exposed);
+ // Wind-scoured ribs on spurs and snow tongues in recessed, shaded couloirs.
+ float fluting=smoothstep(.17,.59,scoured+.34*(rock-.5)+.39*(breaks-.5));
+ float vein=texture2D(materials,vec2(dot(p,vec2(.125,.034))+.047*height,height*.20+.009*drift)).g;
+ float cuts=smoothstep(.17,.39,vein+.38*(shale-.42)+.41*(breaks-.46));
+ base*=mix(1.,(.21+.63*fluting)*(.57+.51*cuts),cliffs);
+ vec2 facet=vec2(breaks-.47,scoured-.46);
+ float geoWeight=max(cliffs,debris)*landBand(.084,footprint)*(1.-.72*snow);
+ vec2 wall=vec2(dot(facet,vec2(heading.y,-heading.x)),-dot(facet,heading));
+ n=normalize(n+geoWeight*vec3(wall.x,.17*(shale-.54),wall.y)*.92);
+ vec3 ice=mix(vec3(.62,.728,.88),vec3(1.01,1.018,1.046),smoothstep(.11,.72,drift+.21*rock));
+ base=mix(base,ice*(.93+.12*rock),snow);
  vec2 light=world(vec2(sun.x,-sun.z))*scaleUV;
  float shade=1.;
- for(int i=1;i<=5;i++){
-  float r=.23*float(i*i);
-  float crest=textureLod(relief,uv+light*r,float(i)*.31).r*2.805;
-  shade=min(shade,smoothstep(-.07,.08,height+r*sun.y-crest+.025));
+ for(int i=1;i<=8;i++){
+  float r=.067*float(i*i);
+  vec2 probe=uv+light*r;
+  float crest=surveyedGround(probe,textureLod(relief,probe,float(i)*.13).r*2805.)*.001;
+  float softness=.006+.017*r;
+  shade=min(shade,smoothstep(-softness,softness,height+r*sun.y-crest+.007));
  }
  // 山坡背光裂隙与迎光岩层，远景逐步合并。
- float strata=texture2D(materials,vec2(dot(p,vec2(.42,.26)),height*3.7+rock*.076)).g;
- float face=cliffs*(1.-smoothstep(1.8,8.,dist));
- base*=1.+face*(strata-.5)*.75;
- float hollow=smoothstep(.006,.092,textureLod(relief,uv,2.).r*2.805-height);
- base*=1.-.31*hollow;
- shade*=1.-.69*cloudLoss(p,height,sun);
+ float strata=texture2D(materials,vec2(dot(p,vec2(.42,.26)),height*3.7+rock*.076+breaks*.025)).g;
+ float face=cliffs*(1.-smoothstep(3.,15.,dist))*(1.-.71*snow);
+ base*=1.+face*(strata-.5)*.89;
+ float hollow=smoothstep(.006,.135,basin);
+ base*=1.-.28*hollow;
+ float shroud=cloudLoss(p,height,sun);
+ base*=1.-.19*woodlandMix;
+ vec2 sunOffset=light*.018/max(.11,sun.y);
+ float woodShade=texture2D(biomes,uv+sunOffset).r*low;
+ if(lowPass>.001&&dist<1.2){
+  vec2 local=(uv-contactOrigin)*vec2(174.,200.)/2.56+.5;
+  vec2 reach=sunOffset*vec2(174.,200.)/2.56;
+  float contactAt=textureLod(contact,local,0.).r;
+  float blocked=max(textureLod(contact,local+.45*reach,0.).r,textureLod(contact,local+reach,0.).r);
+  float mask=lowPass*(1.-smoothstep(.84,1.2,dist));
+  base*=1.-.58*mask*contactAt;
+  shade*=1.-.83*clamp(blocked*mask,0.,1.);
+ }
+ shade*=1.-.61*woodShade*(.77+.44*grassTip);
+ shade*=1.-.14*woodlandMix;
+ shade*=1.-.69*shroud;
  float diffuse=max(0.,dot(n,sun))*shade;
- float rim=smoothstep(.02,.19,height-textureLod(relief,uv,3.).r*2.805);
- vec3 col=base*(.73+.51*rock)*(vec3(.23,.34,.49)*(.65+.35*n.y)+vec3(1.8,1.22,.69)*diffuse);
- col+=rim*vec3(.09,.057,.03)*shade;
+ float rim=smoothstep(.037,.205,height-textureLod(relief,uv,2.3).r*2.805);
+ vec3 skyBounce=mix(vec3(.031,.052,.095),vec3(.193,.272,.432),daylight)*(.51+.49*n.y);
+ vec3 direct=mix(vec3(1.95,.94,.46),vec3(1.56,1.411,1.22),smoothstep(.12,.56,sun.y));
+ vec3 col=base*(.79+.36*rock)*(skyBounce+direct*diffuse);
+ col+=rim*vec3(.074,.047,.021)*shade*daylight*(.3+.7*snow);
  col+=base*vec3(.16,.31,.62)*lunarPower*max(0.,dot(n,lunarDir));
  col*=directBirdTransmission(v,dist,0.,shade);
- float fog=(1.-exp(-dist*.078))*(1.-smoothstep(.74,1.97,height));
- vec3 mist=vec3(.27,.345,.414)+vec3(.24,.105,.028)*max(0.,dot(ray,sun));
- col=mix(col,mist,fog*(.25+.38*coarse));
- col=mix(col,horizon(ray)+airglow(ray),1.-exp(-airDepth(dist,.026)));
+ float foothill=1.-smoothstep(.88,2.28,height);
+ float fog=(1.-exp(-dist*.046))*foothill;
+ vec3 haze=mix(vec3(.029,.046,.09),vec3(.237,.35,.545),daylight);
+ haze+=vec3(.18,.117,.062)*max(0.,dot(ray,sun))*daylight;
+ col=mix(col,haze,fog*(.19+.34*coarse));
+ vec3 air=mix(horizon(ray)+airglow(ray),haze,.55*(1.-smoothstep(9.,32.,dist)));
+ air+=daylight*vec3(.18,.217,.315)*(.42+.58*foothill);
+ float path=airDepth(dist,.026)*mix(.61,1.,foothill);
+ col=mix(col,air,1.-exp(-path));
  col=mix(col,skyBase(ray)+airglow(ray),smoothstep(25.,48.,dist));
  col=throughDeck(ray,dist,col);
  gl_FragColor=vec4(col,1.);
@@ -291,8 +390,11 @@ const points=[[2,5730],[1,3779],[2,5905],[1,3294],[2,6205],[1,3459],[2,6405],[1,
 
 const ground=`
 ${birdReceiver}
+${landForms}
 ${studyHabitatGLSL}
-uniform sampler2D fieldOptics,landmarks,siteRoad;uniform float opticalReady;uniform vec4 roadRect;uniform float landmarkReady;
+uniform sampler2D fieldOptics,landmarks,siteRoad;
+uniform vec4 landRect;
+uniform float opticalReady,landGrade;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
 void main(){
  vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
@@ -357,65 +459,78 @@ void main(){
  float soil=texture2D(materials,field+.00084*bend,.52).r;
  textureFine=texture2D(materials,p*.31+drift*.05).g;
  grove=texture2D(materials,p*.116).g;
- vec3 fieldColor=mix(vec3(.038,.069,.055),vec3(.37,.265,.159),soil*soil);
- float rows=.5+.5*cos(160.*p.x+48.*p.y+11.*drift.x);
- fieldColor*=.73+.38*textureFine+.14*coarse+.082*rows*(1.-smoothstep(.008,.029,footprintKm))*smoothstep(.32,.61,soil);
- c=mix(vec3(.133,.152,.094),fieldColor,smoothstep(.1,.87,layers.a));
- float leaf=clamp(.7*textureFine+.43*grove+.18*coarse-.16,0.,1.);
- vec3 canopy=mix(vec3(.012,.022,.029),vec3(.127,.174,.135),leaf*leaf);
- // 相邻林冠的明暗差形成林缘投影，远景逐渐合并。
  vec3 sourceDir=sun.y>.01?sun:lunarDir;
  vec2 litSide=world(vec2(sourceDir.x,-sourceDir.z));
- float neighbour=texture2D(materials,(p+.036*litSide)*.116).g;
- float deciduous=smoothstep(.4,.77,.57*coarse+.43*grove);
- canopy=mix(canopy,vec3(.166,.104,.043)*(.45+leaf),deciduous*.56);
- canopy*=clamp(.91+1.7*(grove-neighbour),.42,1.38);
- c=mix(c,canopy,forest);
+ vec3 grass=pasture(p,coarse,fine,textureFine,wet);
+ float cultivated=smoothstep(.08,.80,layers.a);
+ c=grass;
+ if(cultivated>.005)c=mix(c,farming(p,bend,soil,coarse,textureFine,footprintKm),cultivated);
+ float roughTree=texture2D(grainMap,p*1.82).g;
+ float fringeNoise=(.55*roughTree+.45*textureFine-.415)*.31*landBand(.032,footprintKm);
+ // Crisp irregular margins are purely visual. Tree roots and collision use
+ // the original categorical cells and measured water, with no random offset.
+ forest=smoothstep(.08,.82,layers.r+fringeNoise);
+ if(forest>.001)c=mix(c,treeCover(p,litSide,sourceDir.y,coarse,grove,textureFine,footprintKm),forest);
+ // Contemporary optical coefficients are an extra spatial scale, not the
+ // backdrop. They have no alpha/lights and never override water or terrain.
+ float measuredLand=0.;vec3 signature=vec3(0.);float signal=0.;
+ vec2 sheetUV=(uv0-landRect.xy)*landRect.zw;
+ vec2 sheetEdge=min(sheetUV,1.-sheetUV);
+ float border=min(sheetEdge.x,sheetEdge.y);
+ if(opticalReady>.001&&border>0.){
+  measuredLand=opticalReady*smoothstep(.0,.061,border)*(1.-smoothstep(5.6,8.4,dist));
+  vec3 coefficients=texture2D(fieldOptics,sheetUV,-.42).rgb;
+  if(landGrade>1.5){
+   // Recover a restrained local contrast envelope after anisotropic filtering.
+   vec3 neighbourhood=texture2D(fieldOptics,sheetUV,2.05).rgb;
+   float y=dot(coefficients,vec3(.23,.69,.08));
+   float mean=dot(neighbourhood,vec3(.23,.69,.08));
+   signal=clamp((y-mean)/max(.19,mean),-.39,.44);
+   vec3 root=clamp(coefficients+.19*(coefficients-neighbourhood),vec3(.069),vec3(.79));
+   signature=root*root;
+   // Some material response is seasonal rather than a shadow in the source.
+   signature*=mix(vec3(.89,1.04,.91),vec3(1.16,1.02,.89),smoothstep(.019,.117,root.r-root.b));
+  }else{
+   float lum=max(.02,dot(coefficients,vec3(.24,.67,.09)));
+   signature=pow(clamp(coefficients/lum,vec3(.57),vec3(1.36)),vec3(1.52))*(.069+.196*smoothstep(.28,.69,lum));
+   measuredLand*=.62*localMap*smoothstep(.035,.30,marks.g);
+  }
+ }
  // Different physical parcels, woodland margins, roads and drainage lines
  // share the same location as the terrain. Do not paint source photo lighting.
  // Off-survey the parcel, stream and road weights are exactly zero. Keep the
  // generic town colour without running that entire material on regional ground.
- float visualWet=0.,verge=0.,roughness=.5,aggregate=0.,closeRoad=0.,road=0.;
+ float visualWet=0.,verge=0.,roughness=.5,aggregate=0.,closeRoad=0.,road=0.,mappedLine=0.;
+ float roadProfile=0.;
  if(localMap>0.){
  float farm=localMap*smoothstep(.035,.30,marks.g);
  float parcel=clamp((marks.g-.34)*1.57,0.,1.);
+ // A stable field identifier in the interior, never an interpolated
+ // planting angle on the boundary of two mapped parcels.
+ float id=textureLod(landmarks,lu,0.).g;
+ float inside=smoothstep(.25,.58,id)*(1.-smoothstep(.017,.075,fwidth(id)));
  vec2 cropAxis=vec2(cos(parcel*5.4),sin(parcel*5.4));
- float fieldGrain=.5+.5*cos(dot(p,cropAxis)*325.+.8*coarse);
- vec3 cropColour=mix(vec3(.087,.149,.063),vec3(.305,.245,.12),parcel);
- cropColour*=.67+.47*textureFine+.22*coarse+
-             .083*(fieldGrain-.5)*(1.-smoothstep(.0015,.015,footprintKm));
- float photoMix=0.;
- if(opticalReady>.001&&farm>.001){
-  vec2 fuv=(uv0-vec2((25.961-15.)/18.,(58.978-51.)/9.))*vec2(18./.065,9./.044);
-  vec2 edge=min(fuv,1.-fuv);float margin=min(edge.x,edge.y);
-  if(margin>.0){
-   // Only mapped fields. Modern colour proportions are a visual reference; the pixels are not spectral reflectance or historic evidence.
-   // Read the nearest integrated optical footprint, not an unfiltered photo pasted onto the ground.
-   vec3 evidence=texture2D(fieldOptics,fuv,.35).rgb;
-   float brightness=max(dot(evidence,vec3(.24,.67,.09)),.001);
-   vec3 chroma=mix(vec3(1.),clamp(evidence/brightness,vec3(.57),vec3(1.36)),.88);
-   float baseLum=.086+.196*smoothstep(.28,.69,brightness);
-   vec3 model=pow(chroma,vec3(1.56))*baseLum;
-   if(footprintKm<.0008){
-    vec2 metres=lu*vec2(13494.,14455.);
-    float tilth=texture2D(grainMap,metres*vec2(10.1,14.8)/512.).r;
-    model*=1.+.18*(tilth-.5)*(1.-smoothstep(.000065,.0008,footprintKm));
-   }
-   photoMix=opticalReady*smoothstep(.005,.045,margin)*(1.-smoothstep(6.,9.,dist));
-   cropColour=mix(cropColour,model,photoMix*.94);
-  }
- }
- c=mix(c,cropColour,farm*mix(.77,.96,photoMix));
- c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
-
- road=localMap*smoothstep(.03,.64,marks.b);
+ float fieldGrain=cos(dot(p,cropAxis)*325.+.8*coarse);
+ vec3 cropColour=rotationCrop(parcel)*(.81+.24*textureFine+.18*coarse+
+             .079*fieldGrain*inside*landBand(.019,footprintKm));
+ c=mix(c,cropColour,farm*.89);
+ c=mix(c,vec3(.174,.153,.126)*(.74+.41*fine),town*.64);
+ // Retain measured road shape. The coarse mask was wider than many lanes;
+ // don't draw a second soft stripe where the optical layer is resolved.
+ road=localMap*smoothstep(.042,.66,marks.b)*(1.-.89*measuredLand);
  // Wide-area 9m markings remain the fallback. The optional current teaching geometry
  // resolves the same road corridors down to 1.875 m/texel without sharpening or widening roads.
  vec2 laneUV=(uv0-roadRect.xy)*roadRect.zw;
  float detailRoad=0.,major=smoothstep(.61,.83,marks.b);
  if(roadRect.z>0.&&localMap>.0&&dist<1.5&&all(greaterThan(laneUV,vec2(0.)))&&all(lessThan(laneUV,vec2(1.)))){
   vec2 edges=min(laneUV,1.-laneUV);detailRoad=smoothstep(.012,.085,min(edges.x,edges.y))*(1.-smoothstep(.8,1.5,dist));
-  vec2 sampleRoad=texture2D(siteRoad,laneUV).rg;
+  vec3 sampleRoad=texture2D(siteRoad,laneUV).rgb;
+  float shoulder=smoothstep(.11,.95,sampleRoad.b)*(1.-sampleRoad.r);
+  shoulder*=detailRoad*landBand(.009,footprintKm);
+  vec3 edgeGrass=mix(vec3(.052,.081,.022),vec3(.171,.141,.067),.5*textureFine+.5*fine);
+  c=mix(c,edgeGrass,shoulder*.85);
+  roadProfile=.00027*sampleRoad.r-.00028*shoulder;
+  mappedLine=max(mappedLine,shoulder*.64);
   float nearEdge=1.-smoothstep(.00045,.0024,footprintKm);
   float coverage=mix(sampleRoad.r,smoothstep(.13,.87,sampleRoad.r),.77*nearEdge);
   // Georeferenced phase in metres: the fractional origin was reduced on the
@@ -446,26 +561,50 @@ void main(){
    visualWet=weatherAir.w*weatherAir.y*(.38+.62*(1.-smoothstep(.27,.73,broad)));
   }
   road=mix(road,localMap*coverage,detailRoad);
+  roadProfile*=detailRoad*(1.-water);
   major=mix(major,smoothstep(.31,.66,sampleRoad.g/max(.009,sampleRoad.r)),detailRoad);
  }
  float stream=localMap*smoothstep(.525,.83,marks.a);
- vec3 roadTone=mix(vec3(.29,.242,.179),vec3(.129,.133,.126),major)*(.78+.25*fine);
+ vec3 roadTone=mix(vec3(.298,.245,.176),vec3(.144,.139,.128),major)*(.84+.24*fine);
  roadTone*=1.+closeRoad*(roughness-.5)*mix(.61,.33,major);
  roadTone+=closeRoad*aggregate*mix(vec3(.093,.078,.052),vec3(.058,.057,.054),major);
  roadTone=mix(roadTone,mix(vec3(.158,.131,.087),vec3(.095,.140,.065),roughness)*(.81+.43*roughness),verge*.89);
  roadTone*=1.-visualWet*.22*closeRoad;
  c=mix(c,mix(mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),roadTone,detailRoad),road*(1.-water)*mix(.91,.97,detailRoad));
- c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
- }else c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
-
- // Herbaceous wetland is a diffuse surface, not emitted light. Select the
- // illustrative albedo before the common sky, cloud, relief and soil response.
- // Open water and the near-bank reflection are still composed afterwards.
- if(observedBog>.0){
-  vec3 mire=mix(vec3(.073,.072,.030),vec3(.170,.132,.060),.55*grove+.45*textureFine);
-  mire*=.80+.25*coarse+.13*textureFine;
-  c=mix(c,mire,observedBog*(1.-water));
+ c=mix(c,vec3(.028,.051,.043),stream*(1.-water));
+ mappedLine=max(mappedLine,max(road*detailRoad,stream*.64));
+ }else if(town>.0){
+  float courtyard=texture2D(materials,p*.42).g;
+  vec3 roofs=mix(vec3(.113,.091,.068),vec3(.306,.205,.131),smoothstep(.27,.71,courtyard));
+  c=mix(c,roofs*(.62+.76*fine),town*.80);
  }
+ // Fibrous dark hollows alternate with raised, warmer tussocks. A wet
+ // terrestrial class is not permission to replace the patch with a lake.
+ float mireWeight=max(observedBog,wet*.76)*(1.-water);
+ if(mireWeight>.001){
+  float runs=texture2D(materials,mat2(.046,-.118,.064,.19)*p+.008*bend).g;
+  float hummock=smoothstep(.19,.72,.36*runs+.24*grove+.40*textureFine+.14*(fine-.5));
+  vec3 mire=mix(vec3(.024,.037,.018),vec3(.205,.136,.043),hummock);
+  mire*=.72+.25*coarse+.24*textureFine+.22*roughTree;
+  c=mix(c,mire,mireWeight);
+ }
+ if(measuredLand>.001){
+  float nonforest=1.-forest;
+  float mixLand=mix(.76,.962,nonforest)*(1.-mappedLine)*(1.-water);
+  // Suppress pale, flat source rooftops under 3-D buildings. Hedges,
+  // drainage and field structure survive even when the parcel ID is absent.
+  float pale=smoothstep(.27,.53,signature.g)*town;
+  mixLand*=1.-.78*pale;
+  signature*=1.+forest*(roughTree-.40)*.53*landBand(.025,footprintKm);
+  c=mix(c,signature,measuredLand*mixLand);
+ }
+ if(mireWeight>.01){
+  float reeds=texture2D(materials,p*vec2(.85,1.24)+.0017*bend).g;
+  float tawny=smoothstep(.36,.64,.64*textureFine+.36*reeds);
+  c*=mix(vec3(1.),mix(vec3(.66,.68,.47),vec3(1.32,1.061,.695),tawny),mireWeight*landBand(.022,footprintKm));
+  c*=1.+.87*(reeds-.46)*mireWeight*landBand(.009,footprintKm);
+ }
+ c*=fineSoil(p,footprintKm,wet)*(1.-.057*mireWeight);
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
  base=texture2D(relief,uv0).r;
@@ -474,16 +613,20 @@ void main(){
  ridge=smoothstep(.004,.059,base-nearH);
  // 从连续高程场恢复坡向，近处避免三角网格硬折面。
  vec3 reliefPoint=vec3(v.x,mix(base*510.,publicEncoding.x+measured.r*publicEncoding.y,measuredWeight)*.001,v.z);
+ // Relief normals include the visual cut/fill of the verge and a subtle
+ // crown response. Metre-scale relief never edits the flight height sampler.
+ reliefPoint.y+=roadProfile+(1.-water)*forest*landBand(.020,footprintKm)*
+                (.00075*(roughTree-.4)+measuredLand*.0011*signal);
  vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
  // Never remove diffuse skylight when a bank intercepts the direct beam.
  float skyShadow=cloudLoss(p,reliefPoint.y,sun);
  float moonShadow=lunarPower>.002?cloudLoss(p,reliefPoint.y,lunarDir):0.;
- shade=1.-.67*skyShadow;
+ shade=1.-.54*skyShadow;
  vec3 directional=mix(vec3(1.57,.746,.263),vec3(1.08,1.025,.94),smoothstep(.01,.36,sun.y));
  light=mix(light,directional,daylight*.67);
  light+=vec3(.122,.278,.604)*lunarPower*(1.-.82*moonShadow)*(.23+.74*max(0.,dot(normal,lunarDir)));
- light+=skyShadow*daylight*vec3(.026,.066,.16);
+ light+=skyShadow*daylight*vec3(.014,.035,.096);
  float diffuse=clamp(dot(normal,sun)-sun.y,-.16,.16);
  diffuse*=mix(.22,1.,max(daylight,twilight))*(1.-smoothstep(6.,23.,dist));
  c*=(1.+.25*ridge-.32*hollow)*(1.-.17*weatherAir.y*weatherAir.w);
@@ -493,15 +636,30 @@ void main(){
  float closeDetail=1.-smoothstep(.003,.017,footprintKm);
  float bevel=texture2D(materials,p*.815).g-texture2D(materials,(p+litSide*.008)*.815).g;
  float edgeOcclusion=0.;
- if(sourceDir.y>.01&&dist<4.5){
-  vec2 reach=litSide*scaleUV*(.017/max(.12,sourceDir.y));
-  float fringe=textureLod(biomes,warped+reach*.45,0.).r;
+ if(sourceDir.y>.01&&dist<5.5){
+  vec2 reach=litSide*scaleUV*(.016/max(.139,sourceDir.y));
+  vec2 fringeUV=warped+reach*.41;
+  float fringe=textureLod(biomes,fringeUV,0.).r;
   float crown=textureLod(biomes,warped+reach,0.).r;
-  edgeOcclusion=max(fringe*.78,crown*.58)*(1.-forest)*(1.-smoothstep(1.9,4.5,dist));
+  if(blend>.0){
+   vec2 q=reach*detailBounds.zw;
+   fringe=mix(fringe,textureLod(detailMap,localUV+q*.41,0.).r,blend);
+   crown=mix(crown,textureLod(detailMap,localUV+q,0.).r,blend);
+  }
+  if(localMap>.0){
+   vec2 q=reach*vec2(18./.235,9./.13);
+   fringe=mix(fringe,textureLod(landmarks,lu+q*.41,0.).r,localMap);
+   crown=mix(crown,textureLod(landmarks,lu+q,.35).r,localMap);
+  }
+  float spread=max(fringe*.83,crown*.71)*(.80+.36*roughTree);
+  edgeOcclusion=spread*(1.-forest)*(1.-smoothstep(2.6,5.5,dist));
  }
- float reliefLight=clamp(1.+bevel*closeDetail*(.63+.81*forest),.59,1.43);
- c*=(.58+.51*coarse+.315*fine)*shade*light*(1.+diffuse*2.)*reliefLight;
- c*=1.-.65*edgeOcclusion*max(daylight,lunarPower);
+ // Keep surveyed colours legible: do not multiply by the broad procedural
+ // lighting noise twice. Both materials use the same sun, sky and cloud.
+ float reliefLight=clamp(1.+bevel*closeDetail*(.33+.64*forest),.62,1.33);
+ float albedoVariation=mix(.71+.39*coarse+.20*fine,1.,measuredLand*.89);
+ c*=albedoVariation*shade*light*(1.+diffuse*1.86)*reliefLight;
+ c*=1.-.62*edgeOcclusion*max(daylight,lunarPower)*(.62+.38*shade);
  // Wet gravel/asphalt is rougher than open water: restrained broad skylight
  // at grazing incidence, with no synthetic lane markings or fake puddles.
  if(visualWet*closeRoad*road>.004){
@@ -516,7 +674,7 @@ void main(){
  // 街巷与三维建筑共用地块坐标，细线在远处渐隐。
  vec2 stripe=abs(fract(streets*.5+.5)-.5);
  float lane=1.-smoothstep(.012,.044+min(.06,length(footprint)*.23),min(stripe.x,stripe.y));
- float road=lane*(1.-smoothstep(.18,.73,length(footprint)));
+ float road=lane*(1.-smoothstep(.18,.73,length(footprint)))*(1.-.93*measuredLand);
  float district=rnd(floor(streets/6.));
  c*=1.-town*(1.-localMap)*(road*.48+.24*(1.-district));
  // At full daylight the night term contributes exactly zero.
@@ -646,7 +804,10 @@ void main(){
  if(lowPass>0.&&dist<1.2){
   vec2 contactUV=(uv0-contactOrigin)*vec2(1120.,1000.)/2.56+.5;
   float occlusion=textureLod(contact,contactUV,0.).r;
-  c*=1.-.54*lowPass*occlusion*(1.-water)*(1.-smoothstep(.8,1.2,dist));
+  vec2 reach=world(vec2(sun.x,-sun.z))*.0055/max(.105,sun.y);
+  float canopyCast=max(textureLod(contact,contactUV+reach,0.).r,textureLod(contact,contactUV+.52*reach,0.).r);
+  float loss=max(.57*occlusion,.70*canopyCast*cloudSun.z*groundSun);
+  c*=1.-lowPass*loss*(1.-water)*(1.-smoothstep(.8,1.2,dist));
  }
  c*=directBirdTransmission(v,dist,water,groundSun);
  // Apply one transmission along the path, not five independent full-screen
@@ -826,7 +987,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const land=baseMap??dem
  const {width,height}=land.image
  materials.wrapS=materials.wrapT=T.RepeatWrapping
- materials.anisotropy=2
+ materials.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy())
 
  const raster=document.createElement('canvas')
  raster.width=land.image.width;raster.height=land.image.height
@@ -851,7 +1012,18 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    pixels[j+2]=128+pixels[(x+1<width?i+1:i)*4]-pixels[(x>0?i-1:i)*4]
    pixels[j+3]=128+pixels[(y>0?i-width:i)*4]-pixels[(y+1<height?i+width:i)*4]
   }
-  for(let i=0;i<codes.length;i++){pixels[i*4]=codes[i]===10?255:0;pixels[i*4+1]=0}
+  // Separate open valley floors and windswept scarps from forest. The
+  // original height bins alone painted every low valley with identical trees.
+  // This is a simulated vegetation mask, never a measured land-cover change.
+  for(let i=0;i<codes.length;i++){
+   const x=i%width,j=i*4,v=pixels[j]
+   const steep=Math.abs(pixels[j+2]-128)+Math.abs(pixels[j+3]-128)
+   if(codes[i]===10&&x>=4&&x<width-4&&i>=4*width&&i<codes.length-4*width){
+    const above=pixels[j-16]+pixels[j+16]+pixels[j-16*width]+pixels[j+16*width]-4*v
+    if((steep<=8&&above>8)||steep>=23)codes[i]=steep>=23?60:30
+   }
+   pixels[j]=codes[i]===10?255:0;pixels[j+1]=0
+  }
  }else for(let i=0;i<codes.length;i++){
   const k=codes[i]=pixels[i*4]
   wet[i]=k===90?255:k===0?0:64
@@ -910,9 +1082,10 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   seed=(Math.imul(1664525,seed)+1013904223)>>>0
   grain[j]=seed>>>24
  }
- const grainMap=new T.DataTexture(grain,512,512,T.RedFormat)
+ const grainMap=new T.DataTexture(canopyChannel(grain),512,512,T.RGFormat)
  grainMap.wrapS=grainMap.wrapT=T.RepeatWrapping
  grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
+ grainMap.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy())
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
  const nearby=localGround(T,canvas);
  const mapReady=()=>canvas.dispatchEvent(new Event('tidal-survey-ready'));
@@ -925,45 +1098,18 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  contact.minFilter=contact.magFilter=T.LinearFilter
  contact.needsUpdate=true
  const contactOrigin=new T.Vector2()
- const updateContact=contactShadows(marks)
+ const updateContact=contactShadows(marks,alpine)
  const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
- const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine,mapReady,cpu)
+ const survey=surveyGround(T,un,canvas,publicTeaching,mapReady,cpu,alpine)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
- // The optional self-hosted survey is selected from fixed public tutorial
- // bounds. No device position or private tracking point leaves this site.
- // The chart already ships this *fixed*, public orthophoto. Fetch it only after the survey exists;
- // reuse the HTTP cache and one filtered, low-resolution visual texture. No coordinates in its URL.
  const gooseShadow=poseShadow(T,un,layer,mask,canvas);
  const optics=passageLight(layer,un)
- un.fieldOptics={value:mask};un.opticalReady={value:0};
- let fieldT=null,fieldAbort=null,retryField=0,loadedField=0;
- function clearField(){
-  fieldAbort?.abort();fieldAbort=null;fieldT?.image.close?.();fieldT?.dispose();fieldT=null;
-  un.fieldOptics.value=mask;un.opticalReady.value=0;delete canvas.dataset.fieldOptics
- }
- function sampleField(lon,lat,still){
-  if(!publicTeaching||alpine||globalThis.maps||!/^https?:/.test(import.meta.url))return;
-  // Hysteresis: don't drop a visible parcel just because the bird crossed the photo boundary.
-  if(lon<25.80||lon>26.18||lat<58.89||lat>59.11){if(fieldT||fieldAbort)clearField();return}
-  const now=performance.now();
-  if(fieldT){un.opticalReady.value=still?1:Math.min(1,(now-loadedField)/900);return}
-  if(lon<25.93||lon>26.057||lat<58.96||lat>59.04||fieldAbort||now<retryField||!un.landmarkReady.value)return;
-  const ctl=new AbortController();fieldAbort=ctl;
-  fetch(new URL('./cartography/topo/koeru.webp',import.meta.url),{signal:ctl.signal,credentials:'omit',referrerPolicy:'no-referrer'})
-  .then(r=>{if(!r.ok)throw Error('public field reference unavailable');return r.blob()})
-  .then(blob=>createImageBitmap(blob,{resizeWidth:379,resizeHeight:498,resizeQuality:'high',imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'}))
-  .then(img=>{
-   if(disposed||ctl.signal.aborted){img.close();return}
-   const tex=new T.Texture(img);tex.flipY=false;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;
-   tex.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy());tex.needsUpdate=true;
-   fieldT=tex;loadedField=performance.now();un.fieldOptics.value=tex;canvas.dataset.fieldOptics='koeru-photo-study';mapReady()
-  }).catch(()=>{if(!ctl.signal.aborted)retryField=performance.now()+30000}).finally(()=>{if(fieldAbort===ctl)fieldAbort=null})
- }
+ const landSheet=landReference(T,un,layer.r,canvas,publicTeaching&&!alpine,mapReady)
  un.landmarks={value:mask};un.landmarkReady={value:0}
  let siteMap=null,siteRequested=false,seenAt=-Infinity,epoch=0,retry=0
  function requestSite(lon,lat){
@@ -1038,7 +1184,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     solarBearing=world(vec2(sun.x,-sun.z));
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
- const floorGeometry=new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132);
+ const floorGeometry=new T.PlaneGeometry(1,1,alpine?256:96,alpine?368:132);
  let surveyGrid=false;
  surface(floorGeometry,`
  varying vec3 v;
@@ -1050,12 +1196,22 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+margin,r*.45)+position.z*margin,r);
   vec2 st=mapUV(p);
   float h=groundHeight(st,p)*.001;
+  ${alpine?`// A rendering LOD only: accentuate the measured crest where the
+  // coarse far fan rounds it off. Fade to the exact pilot ground on approach.
+  if(h>1.54&&r>1.){
+   vec2 q=groundKm(st);
+   float residual=h-textureLod(relief,st,1.08).r*2.805;
+   float micro=textureLod(materials,q*.019,0.).g-.5;
+   float high=smoothstep(1.54,2.06,h)*smoothstep(1.,3.3,r)*(1.-smoothstep(14.,36.,r));
+   h+=high*(clamp(residual*.38,-.031,.034)+.057*micro);
+  }`:''}
   ${alpine?` vec2 raw=textureLod(biomes,st,0.).ba*255.-128.;
  vec2 slope=-.0055*raw*scaleUV*vec2(textureSize(relief,0));
  viewSlope=vec2(dot(slope,vec2(heading.y,-heading.x)),-dot(slope,heading));`:''}
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
+ const turf=publicTeaching?understory(T,surface,un,alpine):null
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
  const publicCover=(u,v)=>survey.water(u,v)?80:mappedCover(u,v)
@@ -1073,6 +1229,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // 屋脊收短形成四坡顶。烟囱和高楼设备间共用顶部网格。
  const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
  const houses=new T.InstancedBufferGeometry()
+ // Alpine flights never populate townLots. Three defaults the instance
+ // count to Infinity, which is not a CPU contact-shadow loop bound.
+ houses.instanceCount=0
  lots.setUsage(T.DynamicDrawUsage)
  houses.setAttribute('lot',lots)
  const shell=[],faces=[]
@@ -1166,7 +1325,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
-  survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);sampleField(p.lon,p.lat,p.inspectFrame===true);street.update(p)
+  survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);landSheet.update(p.lon,p.lat,p.inspectFrame===true);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -1240,6 +1399,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    p.clearance=p.altitude-terrainFloor;un.eye.value=p.altitude
    p.descent=1-T.MathUtils.smoothstep(p.clearance,150,590)
    un.handNear.value=1-T.MathUtils.smoothstep(p.clearance,16,85)
+  }else if(publicTeaching&&alpine&&p.meadowCamera){
+   // One authored rising shot in the public valley. Respect the same CPU
+   // surface as the pilot rather than the 108 m high-pass envelope.
+   localFloor=sampleFloor(u,v)
+   un.eye.value=Math.max(localFloor+6,altitude)
+   un.handNear.value=1-T.MathUtils.smoothstep(un.eye.value-localFloor,16,85)
   }else if(publicTeaching&&!alpine&&p.habitatCamera){
    // Camera clearance for the public visual exercise, never a measured bird altitude.
    const ground=sampleFloor(un.origin.value.x,un.origin.value.y);
@@ -1295,6 +1460,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
+  turf?.(dt,weather)
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
   escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt,chase)
@@ -1324,9 +1490,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    }
    canvas.dataset.houses=String(houses.instanceCount)
   }
-  un.lowPass.value=alpine?0:(p.descent??0)
+  un.lowPass.value=alpine?1-T.MathUtils.smoothstep(un.eyeAGL.value,180,430):Math.max(p.descent??0,p.manual&&publicTeaching?1-T.MathUtils.smoothstep(un.eyeAGL.value,270,570):0)
   if(un.lowPass.value>.01){
-   const sx=1/1120,sy=1/1000
+   const sx=1/(alpine?174:1120),sy=1/(alpine?200:1000)
    contactOrigin.set(Math.round(u/sx*200)*sx/200,Math.round(v/sy*200)*sy/200)
    if(updateContact(contactOrigin.x,contactOrigin.y,cells.array,groveCount,lots.array,houses.instanceCount)){
     contact.needsUpdate=true
@@ -1362,7 +1528,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;optics.dispose();gooseShadow.dispose();clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;optics.dispose();gooseShadow.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

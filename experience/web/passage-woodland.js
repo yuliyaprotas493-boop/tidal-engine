@@ -3,7 +3,7 @@ import {standSeed,treeField,canopyGrain,treeFrustum,treeInView,woodlandTemplate}
 // silhouette, middle individual plants and physical near tree share stem seeds.
 export function drawWoodland(T,surface,capacity,wide=false,inputs){
  const field=treeField(inputs)
- const max=320
+ const max=inputs.alpine?568:320
  const positions=new T.InstancedBufferAttribute(new Float32Array(2*capacity),2)
  let near=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
  let pattern=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
@@ -153,10 +153,11 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   #else
   float facing=clamp((2.*material.g-1.)*lightXY.x,-.55,.55);
   #endif
-  float warm=clamp(material.b,0.,1.);
+  float warm=vertical>600.?.12+.22*material.b:clamp(material.b,0.,1.);
   vec3 ink=warm<.16?mix(vec3(.029,.049,.035),vec3(.047,.065,.037),warm/.16):
     warm<.45?mix(vec3(.047,.065,.037),vec3(.069,.101,.047),(warm-.16)/.29):
     mix(vec3(.069,.101,.047),vec3(.127,.106,.050),(warm-.45)/.55);
+  if(vertical>600.)ink*=vec3(.61,.76,.63);
   vec3 c=ink*(.34+1.24*pow(foliage,1.66))*colourScale*(.95+.68*facing)+twilight*vec3(.034,.017,.007)*foliage;
   #ifdef VOLUME
   float needles=texture2D(materials,canopyDetail.xy*2.73).g;
@@ -189,12 +190,16 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   vec3 up=normalize(cross(sight,side));
   float slope=atan(max(.00001,sight.y*hs),max(.00001,xy*vs));
   float viewID=clamp(floor(slope*(6./3.141593)+.5),0.,3.);
-  float idx=(round(v.g*2.)*2.+step(.50,v.b))*4.+viewID;
+  // At alpine woodland distances prefer the narrow spruce profile in
+  // the same atlas. Transition to the real near stem below 64 metres.
+  float species=vertical>600.&&length(ctr)>64.?0.:round(v.g*2.);
+  float idx=(species*2.+step(.50,v.b))*4.+viewID;
   vec4 bb=texelFetch(woodland,ivec2(120+int(idx),833),0);
   vec2 uv=mix(bb.xy,bb.zw,position.xy);
   tileUV=(vec2(mod(idx,12.),1.-floor(idx/12.))*64.+uv*63.+vec2(.5,64.5))/vec2(768.,834.);
   float sy=length(vec2(xy*vs,sight.y*hs));
-  vec3 vertexPos=ctr+side*((uv.x-.5)*64.*hs)+up*((uv.y-.5)*64.*sy);
+  float slim=1.-.20*step(600.,vertical)*smoothstep(53.,93.,length(ctr));
+  vec3 vertexPos=ctr+side*((uv.x-.5)*64.*hs*slim)+up*((uv.y-.5)*64.*sy);
   canopyDetail=vec3(uv+.37*v.b,v.g+.042*v.b);
   vec4 arc=texelFetch(woodland,ivec2(150+26*k+stem,833),0);
   float cubeHeight=clamp(.5+(uv.y-.5)*64./52.,0.,1.);
@@ -218,6 +223,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   vec3 spruce=vec3(.029,.049,.035),pine=vec3(.047,.065,.037),birch=mix(vec3(.069,.101,.047),vec3(.127,.106,.05),smoothstep(.13,.84,clamp((canopyDetail.z-1.)/.042,0.,1.)));
   float kind=canopyDetail.z;
   vec3 pigment=mix(mix(spruce,pine,step(.26,kind)),birch,step(.78,kind));
+  if(vertical>600.)pigment=mix(spruce,pine,.38*kind)*vec3(.56,.77,.63);
   vec3 c=pigment*(.29+1.28*pow(foliage,1.85))*colourScale*(1.+.68*facing);
   c+=twilight*vec3(.017,.011,.004)*foliage;
   gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
@@ -344,7 +350,7 @@ if(sp>.78){
   let far=n,used=0,stems=0
   // Closer stands share deterministic individual stems and nearer still use
   // physical wood; distant crown coverage stays independent of camera heading.
-  const r1=wide?.40:.26,alt2=(Math.max(0,clearance)*.001)**2
+  const r1=inputs.alpine?.72:wide?.40:.26,alt2=(Math.max(0,clearance)*.001)**2
   const footprints=inputs.footprints?.();let ordinary=0
   if(alt2<r1*r1||footprints){
    for(let i=0;i<far&&(ordinary<max||footprints);){

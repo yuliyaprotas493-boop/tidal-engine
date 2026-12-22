@@ -5,11 +5,11 @@ import {sight,pilotStep} from './pilot-input.mjs'
 import {createWildFlock} from './wild-flock.mjs'
 import {flockGame} from './formation.mjs'
 import {voyageLog,mapView,fieldAlbum} from './passage-log.js'
-import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
+import {solar,passage,readPassage,fieldNotes,tatraRoute,meadowRoute,meadowShot,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativeLesson=false}){
  const $=id=>document.getElementById(id),box=$('journey');let screen=$('passageCanvas')
  const game=flockGame(box),credits=$('passageCredits').textContent
- let alpine=false,playingGame=false,habitat=null
+ let alpine=false,valley=false,playingGame=false,habitat=null
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
@@ -277,8 +277,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   }
   else ms=Math.min(end,ms+step.travel)
   if(touring&&!steady.matches){
-   const camera=tourShot((ms-start)/(end-start))
-   if(alpine){camera[0]*=.35;camera[1]=Math.max(-.19,camera[1]-.048)}
+   const camera=(valley?meadowShot:tourShot)((ms-start)/(end-start))
+   if(alpine&&!valley){camera[0]*=.35;camera[1]=Math.max(-.19,camera[1]-.048)}
    rig.aim(...camera)
   }
   lastBearing=pilot?.yaw??route.at(ms)?.yaw??lastBearing
@@ -301,6 +301,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   if(p){
    if(pilot){if(!playingGame)p.ms+=pilot.elapsed;p.effort=pilot.effort;p.wildFlock=flockView}
    if(habitat&&!pilot)p.habitatCamera=true
+   if(valley&&!pilot)p.meadowCamera=true
    p.weather=teachingWeather(p.lat,p.lon,p.ms,p.sun?.up,demo)
    if(demo&&view===screen)score.scene(p.sun?.up,!!pilot?['member','leader'].includes(flockView?.role):companions,((p.ms/3600000+p.lon/15)%24+24)%24)
    if(playingGame)game.paint(p,simDt,(ms-start)/(end-start),running)
@@ -478,7 +479,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   sound?.gate(false);lastAcousticTime=-Infinity
   unlock()
   habitat=!file&&['riisa-clear','riisa-shower'].includes(mode)?mode:null
-  const nextAlpine=mode==='mountain'
+  valley=mode==='meadow'&&!file
+  const nextAlpine=mode==='mountain'||valley
   const nextGame=mode==='game'
   const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
   if((world?.kind==='native-riisa'&&(!habitat||file||mapOnly))||(world&&demo!==!file)||nextAlpine!==alpine||view!==screen||mapOnly){
@@ -493,11 +495,17 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   rig.aim(0,-.09,1);rig.step(0,true);shot.textContent='第三人称';preset=0
   lowFlight(false);descent=0
   playingGame=nextGame;alpine=nextAlpine;touring=alpine||mode==='tour'
-  speed.value=habitat?'1':alpine?'60':playingGame||touring?'440':'180'
+  speed.value=habitat||valley?'1':alpine?'60':playingGame||touring?'440':'180'
   $('mapOnly').checked=mapOnly
   launch(file)
  }
  $('tatraStart').onclick=()=>choose('mountain')
+ if(!localFile){
+  const valleyRun=document.createElement('button')
+  valleyRun.id='meadowStart';valleyRun.textContent='雪山草甸 · 75 秒'
+  valleyRun.onclick=()=>choose('meadow')
+  $('tatraStart').after(' ',valleyRun)
+ }
  if(!localFile){
   const lesson=document.createElement('div'),title=document.createElement('small');title.textContent='里萨湿地 · 同一条路线的两种天气：';lesson.append(title)
   for(const [key,desc] of [['riisa-clear','晴朗'],['riisa-shower','横风过雨']]){
@@ -527,7 +535,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  }
  box.showModal()
  const query=new URLSearchParams(location.search);
- choose(localFile?'tour':query.get('habitat')==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
+ const scene=query.get('habitat')
+ choose(localFile?'tour':scene==='meadow'?'meadow':scene==='tatra'?'mountain':
+  scene==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
  function replaceDrawingSurface(){
   const prev=screen,next=prev.cloneNode(false)
   for(const k of Object.keys(next.dataset))delete next.dataset[k]
@@ -569,7 +579,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    status.textContent='正在本机核验定位…'
    demo=!file
    record=demo?null:await readPassage(file,parseTrack)
-   const arr=habitat?riisaLesson(habitat==='riisa-shower'):alpine?tatraRoute():demo?teachingRoute():record.arr
+   const arr=habitat?riisaLesson(habitat==='riisa-shower'):valley?meadowRoute():alpine?tatraRoute():demo?teachingRoute():record.arr
    points=arr
    $('passageID').textContent=demo?'教学模拟 · 非实测':'白额雁　/　3104'
    status.textContent='正在加载沿途地形…'
@@ -609,9 +619,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    air.hidden=!demo||view!==screen
    if(air.hidden){audible=false;air.textContent='声音关 · B';air.setAttribute('aria-pressed','false');soundGate()}
    escort.hidden=shot.hidden=view!==screen
-   formation(demo&&view===screen)
+   formation(demo&&view===screen&&!valley)
    if(alpine){
 
+    if(valley)$('passageID').textContent='雪山草甸 · 塔特拉山 · 模拟'
     $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · 山地植被、积雪与飞行路线为模拟'
    }else if(view===screen)$('passageCredits').textContent=credits
    if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'

@@ -71,8 +71,16 @@ export function roadDetail(T,uniforms,canvas,allowed){
   }
   pen.setTransform(1,0,0,1,0,0);pen.fillStyle='black';pen.fillRect(0,0,size,size)
   pen.setTransform(px,0,0,px,-left*px,-top*px);pen.lineCap='round';pen.lineJoin='round'
-  for(const a of [...ink.values()].sort((a,b)=>a.width-b.width)){
-   pen.lineWidth=a.width;pen.strokeStyle='rgb(255,'+(a.width>=5?210:42)+',0)';pen.stroke(a.path)
+  const lines=[...ink.values()].sort((a,b)=>a.width-b.width)
+  // Blue is a separate, purely visual verge footprint. Draw *all* verges
+  // before any road so that intersections cannot erase adjacent corridors.
+  // Never expand R or the widths/centre lines read from the survey.
+  pen.strokeStyle='rgb(0,0,255)'
+  for(const a of lines){
+   pen.lineWidth=a.width+Math.min(5.4,1.75+.43*a.width);pen.stroke(a.path)
+  }
+  for(const a of lines){
+   pen.lineWidth=a.width;pen.strokeStyle='rgb(255,'+(a.width>=5?210:42)+',255)';pen.stroke(a.path)
   }
   tex.needsUpdate=true;marked=key
   uniforms.roadRect.value.set((W+left/X-15)/18,(N-(top+windowM)/M-51)/9,18*X/windowM,9*M/windowM)

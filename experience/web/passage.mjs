@@ -324,6 +324,24 @@ export function flightBudget(){
 }
 
 // 独立教学航线，横越高塔特拉山。高度是镜头设计值。
+// Public scenic flight, not an observation or an alternate 3104 track.
+// The valley run is real-time. Its rise clears the timber belt before the
+// camera reveals the high cirque; ordinary Tatra crossing is left intact.
+export function meadowRoute(){
+ const epoch=Date.UTC(2014,5,14,6,21)
+ return [[0,0,1128],[5,59,1137],[11,139,1163],[19,260,1204],
+  [32,479,1259],[49,802,1336],[63,1097,1412],[75,1361,1493]]
+  .map(([t,m,height])=>({
+   lat:49.218088-.886995*m/111195,lon:20.101272+.46178*m/72624,
+   height,time:new Date(epoch+t*1000)
+  }))
+}
+export function meadowShot(t){
+ const ease=x=>{x=clamp(x);return x*x*(3-2*x)}
+ const rise=ease((t-.045)/.42),turn=ease((t-.31)/.69)
+ return [-.034+.124*rise-.235*turn,.053-.079*rise+.052*turn,1.19+.25*rise-.32*turn]
+}
+
 export function tatraRoute(){
  return [[49.53,19.92,1510],[49.41,19.96,1850],[49.33,20.01,2410],
   [49.24,20.08,2790],[49.15,20.14,2760],[49.05,20.21,2100],[48.96,20.29,1770]]
@@ -403,7 +421,7 @@ export function steerFlight(state,keys,seconds,alpine){
 // Remember the exact ordered, clipped stamp centres and the continuous lot widths.
 // Do not compare input references: visible instances reuse and mutate typed arrays.
 // Max compositing is unchanged; different order may repaint but cannot skip a change.
-export function contactShadows(marks){
+export function contactShadows(marks,alpine=false){
  // Store packed integer texel offsets (up to 512²−1), not global coordinates.
  let centers=new Int32Array(256),sizes=new Float64Array(64),lastTrees=-1,lastLots=-1
  const offsets=[],ink=[]
@@ -415,7 +433,7 @@ export function contactShadows(marks){
  return function refresh(ox,oy,groves,n,plots,m){
   let total=0,nTrees=0,nLots=0,dirty=false
   function collect(points,count,stride){
-   const sx=1/1120,sy=1/1000
+   const sx=1/(alpine?174:1120),sy=1/(alpine?200:1000)
    for(let k=0;k<count*stride;k+=stride){
     const x=256+Math.round((points[k]-ox)/sx*200),y=256+Math.round((points[k+1]-oy)/sy*200)
     if(!(x>=5&&y>=5&&x<507&&y<507))continue
