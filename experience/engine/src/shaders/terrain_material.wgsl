@@ -266,17 +266,26 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // Reference 01-Finland patchwork: straw / fresh-green / dark damp patches (2-10 m).
     let patch_n = value_noise(world.xz * 0.16);
     let patch2 = value_noise(world.xz * 0.85 + vec2<f32>(31.0, 17.0));
-    // V18: Multi-biome organic patchwork derived from biome.ground_main / ground_high / ground_low
-    let dark_patch = mix(meadow * 0.68, wetland, 0.42);
-    let light_patch = mix(meadow * 1.18, shallow, 0.38);
-    var patch_col = mix(dark_patch, light_patch, smoothstep(0.28, 0.78, patch_n));
-    patch_col = mix(patch_col, dark_patch * 0.92, smoothstep(0.65, 0.90, patch2) * 0.45);
-    let straw_patch = smoothstep(0.55, 0.85, patch_n) * (1.0 - smoothstep(0.60, 0.90, patch2));
-    patch_col = mix(patch_col, shallow * 1.05, straw_patch * 0.45);
-    var albedo = mix(patch_col, meadow, 0.35);
-    albedo = mix(albedo, wetland, visual_wetness * 0.72);
-    albedo = mix(albedo, shallow, pale_band * 0.80);
+    // V20: Macro-scale ecological mosaic (50-240 m) so bird's-eye soaring views break homogeneity
+    let macro_a = value_noise(world.xz * 0.014 + vec2<f32>(7.3, -11.2));
+    let macro_b = value_noise(world.xz * 0.036 + vec2<f32>(macro_a * 2.4, -macro_a * 1.8));
+    let dune_ripple = 0.5 + 0.5 * sin(world.x * 0.16 + world.z * 0.09 + macro_a * 4.5);
+    let arid_strength = clamp(biome.bounce_and_tint.w * 3.2, 0.0, 1.0);
+    // Multi-biome organic patchwork derived from biome.ground_main / ground_high / ground_low
+    let dark_patch = mix(meadow * 0.66, wetland, 0.46);
+    let light_patch = mix(meadow * 1.18, shallow, 0.42);
+    var patch_col = mix(dark_patch, light_patch, smoothstep(0.24, 0.80, patch_n * 0.62 + macro_b * 0.38));
+    patch_col = mix(patch_col, dark_patch * 0.90, smoothstep(0.62, 0.90, patch2) * 0.45);
+    let straw_patch = smoothstep(0.52, 0.84, patch_n) * (1.0 - smoothstep(0.58, 0.88, patch2));
+    patch_col = mix(patch_col, shallow * 1.06, straw_patch * 0.48 + dune_ripple * arid_strength * 0.16);
+    var albedo = mix(patch_col, meadow, 0.30);
+    albedo = mix(albedo, wetland, clamp(visual_wetness * 0.76 + (1.0 - smoothstep(0.22, 0.48, macro_b)) * visual_wetness * 0.24, 0.0, 1.0));
+    albedo = mix(albedo, shallow, pale_band * 0.78);
     albedo = mix(albedo, rock, rock_factor);
+    // High-altitude snow dusting when biome.ground_high is snow-bright (Alpine Pass)
+    let snow_cap_enable = smoothstep(0.66, 0.78, biome.ground_high.b);
+    let snow_mask = snow_cap_enable * smoothstep(band_high - 4.0, band_rock + 6.0, height) * (1.0 - smoothstep(SLOPE_STEEP, SLOPE_ROCK * 1.4, slope));
+    albedo = mix(albedo, biome.ground_high.rgb * 1.08, snow_mask * 0.85);
 
     // 高频轻扰反照率；地形顶点色为 [1,1,1]，albedo 与 input.color 相乘。
     let albedo_variation = 1.0 + (n_high - 0.5) * HIGH_ALBEDO_VARIATION;
