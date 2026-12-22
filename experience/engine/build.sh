@@ -27,7 +27,8 @@ if [[ "$ACTUAL_BINDGEN" != "$EXPECTED_BINDGEN" ]]; then
   exit 1
 fi
 
-cargo build --release --target wasm32-unknown-unknown \
+RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+simd128" \
+  cargo build --release --target wasm32-unknown-unknown \
   --manifest-path "$ENGINE_DIR/Cargo.toml"
 
 WASM="$ENGINE_DIR/target/wasm32-unknown-unknown/release/tidal_engine.wasm"
@@ -51,7 +52,7 @@ if command -v wasm-opt >/dev/null; then
   if wasm-opt \
       --enable-sign-ext --enable-bulk-memory --enable-mutable-globals \
       --enable-nontrapping-float-to-int --enable-reference-types \
-      --enable-multivalue \
+      --enable-multivalue --enable-simd \
       -Oz "$PKG_WASM" -o "$TMP_OPT"; then
     AFTER=$(stat -c%s "$TMP_OPT" 2>/dev/null || stat -f%z "$TMP_OPT")
     if [[ "$AFTER" -lt "$BEFORE" ]]; then

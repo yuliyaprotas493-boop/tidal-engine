@@ -1515,9 +1515,11 @@ impl Engine {
                 if let Some(bird) = &self.replay_bird { props.push(&bird.mesh); }
             }
         } else if (if self.biome_auto_advance || self.biome_blend_t >= 0.5 { self.active_biome } else { self.biome_from }) == crate::biome::BiomeId::Finland {
+            let frustum = crate::culling::Frustum::from_view_proj(view_proj);
             for m in &self.prop_meshes { props.push(m); }
-            // m25: M01-M10 GLB models, per-placement near=LOD0 / far=LOD1.
+            // m25: M01-M10 GLB models, frustum-culled + per-placement near=LOD0 / far=LOD1.
             for m in &self.model_lods {
+                if !frustum.intersects_sphere(m.center, 18.0) { continue; }
                 let (mesh, used_lod1) = m.choose(self.position);
                 if used_lod1 { model_lod1 += 1; model_tris += m.lod1_tris; }
                 else { model_lod0 += 1; model_tris += m.lod0_tris; }

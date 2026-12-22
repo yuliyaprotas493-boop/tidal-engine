@@ -658,12 +658,12 @@ impl FlockLifecycle {
         }
     }
 
-    pub fn instances(&self) -> Vec<BirdInstanceState> {
+    #[inline]
+    pub fn instances(&self) -> [BirdInstanceState; FLOCK_SIZE] {
         let sentinel_idx = ((self.total_time / 4.2) as usize) % self.agents.len();
-        self.agents
-            .iter()
-            .enumerate()
-            .map(|(i, a)| BirdInstanceState {
+        core::array::from_fn(|i| {
+            let a = &self.agents[i];
+            BirdInstanceState {
                 position: a.position,
                 yaw: a.yaw,
                 pitch: a.pitch,
@@ -673,8 +673,8 @@ impl FlockLifecycle {
                 head_dip: a.head_dip,
                 grounded: a.grounded,
                 sentinel: self.phase == LifecyclePhase::Foraging && i == sentinel_idx,
-            })
-            .collect()
+            }
+        })
     }
 
     pub fn snapshot_json(&self) -> String {
