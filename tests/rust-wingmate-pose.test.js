@@ -32,3 +32,11 @@ test('incompatible attachments, clips or unavailable binary leave original Three
   const old=sk.update,g=createPoseGroup(w,clips);assert.equal(g.pose(sk,0,0,0),false);assert.equal(sk.update,old);assert(sk.bones.every(b=>b.matrixAutoUpdate))
  }
 })
+
+test('idle preparation does not take over the mixer, palette, or any bones before a visible draw',async()=>{
+ const {createPoseGroup}=await import('../experience/web/wingmate-pose.mjs')
+ const w=(await WebAssembly.instantiate(fs.readFileSync(path.join(base,'wingmate-pose.wasm')))).instance.exports
+ const {sk,clips}=fixture(),old=sk.update,g=createPoseGroup(w,clips),rest=sk.boneMatrices.slice()
+ assert.equal(g.warm(sk),true);assert.equal(sk.update,old);assert.deepEqual(sk.boneMatrices,rest);assert(sk.bones.every(b=>b.matrixAutoUpdate&&b.matrixWorldAutoUpdate))
+ assert(g.pose(sk,.25,.75,.5));assert.notEqual(sk.update,old);sk.update();assert.equal(sk.boneMatrices[12],4.25);g.dispose();assert.equal(sk.update,old)
+})

@@ -15,7 +15,9 @@ export async function run(layer){
  const skins=()=>{const result=[];layer.scene.traverse(z=>{if(z.isSkinnedMesh&&z.visible&&z.geometry.hasAttribute('featherPart')&&z.parent?.parent?.parent?.visible!==false)result.push(z.skeleton)});return result};
  function frame(buf){r.render(layer.scene,layer.camera);g.readPixels(0,0,g.drawingBufferWidth,g.drawingBufferHeight,g.RGBA,g.UNSIGNED_BYTE,buf)}
  const delta=(x,y)=>{let n=0,m=0;for(let i=0;i<size;i+=4){let v=0;for(let k=0;k<4;k++)v=Math.max(v,Math.abs(x[i+k]-y[i+k]));if(v)n++;m=Math.max(m,v)}return [n,m]};
- await wait(400);
+ // Let actual visible frames trigger the idle accelerator, not a fixed sleep before any bird is drawn.
+ for(let i=0;i<7;i++){draw(b,1,.23);frame(control);await wait(40)}
+ await wait(450);
  const results=[];
  for(const count of [1,3,7])for(const phase of [.29,.79]){
   b.hide();draw(a,count,phase);frame(before);

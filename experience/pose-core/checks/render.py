@@ -10,7 +10,10 @@ class H(http.server.SimpleHTTPRequestHandler):
   if name in ['/experience/flight-studio/flock.js','/experience/web/pose-test-reference.js']:
    f='experience/flight-studio/flock.js' if 'flock.js' in name else 'experience/web/wingmates.js'
    t=(repo/f).read_text().replace('this.canvas=canvas;this.scene=','globalThis.$layer=this;this.canvas=canvas;this.scene=')
-   if 'pose-test-reference' in name: t=t.replace(".get('boneCore')==='rust'",".get('boneCore')==='never-reference'")
+   if 'pose-test-reference' in name:
+    setting="const setting=new URLSearchParams(location.search).get('boneCore');"
+    assert setting in t
+    t=t.replace(setting,"const setting='js';")
    self.send_response(200);self.send_header('Content-Type','text/javascript');self.end_headers();self.wfile.write(t.encode());return
   super().do_GET()
  def translate_path(self,path):
@@ -37,4 +40,4 @@ for mode,data in out.items():
  for row in data['rows']:
   assert row['diff']==[0,0] and row['positive'][0]>100 and row['gl']==0,(mode,row)
   assert row['using']==(row['count'] if mode=='rust' else 0),(mode,'fallback',row)
-print('Exact rendered pixels, meaningful positive control, missing-WASM fallback, and zero default requests verified.')
+print('Exact rendered pixels, meaningful positive control, missing-WASM fallback, and zero opt-out requests verified.')
