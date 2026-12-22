@@ -609,6 +609,38 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     var lit_fog = apply_fog(base, world);
+
+    // V32: Cool alpine/Nordic valley-floor depth mist separating 3D mountain ridges
+    let r_world = length(world.xz);
+    if (r_world > 860.0 && height < 175.0) {
+        let valley_w = smoothstep(860.0, 1650.0, r_world) * (1.0 - smoothstep(88.0, 175.0, height));
+        let dist_w = smoothstep(450.0, 2200.0, dist_cam);
+        let mist_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.42);
+        lit_fog = mix(lit_fog, mist_col, clamp(valley_w * dist_w * 0.36, 0.0, 0.42));
+    }
+
+    // V32: Volumetric terrain sunbeam shafts (3-tap cloud-gap forward scattering along view ray)
+    let sun_align_t = max(dot(view_dir, sun_dir), 0.0);
+    let precip_sup_t = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
+    if (sun_dir.y > 0.03 && sun_align_t > 0.25 && dist_cam > 140.0 && precip_sup_t > 0.15) {
+        let march_d = min(dist_cam, 3400.0);
+        let sun_inv_yt = 1.0 / max(sun_dir.y, 0.14);
+        var beam_lit = 0.0;
+        var beam_occ = 0.0;
+        let fracs = array<f32, 3>(0.28, 0.56, 0.84);
+        for (var k = 0; k < 3; k = k + 1) {
+            let pk = camera.camera_position.xyz + view_dir * (march_d * fracs[k]);
+            let dh = max(560.0 - pk.y, 0.0);
+            let cd = cloud_deck_density(pk.xz + sun_dir.xz * min(dh * sun_inv_yt, 2200.0));
+            beam_lit += (1.0 - cd) * 0.3333;
+            beam_occ += cd * 0.3333;
+        }
+        let broken_t = smoothstep(0.08, 0.34, beam_occ) * (1.0 - smoothstep(0.80, 0.98, beam_occ));
+        let shaft_w = pow(sun_align_t, 5.0) * smoothstep(140.0, 1400.0, march_d) * beam_lit * broken_t * precip_sup_t;
+        let beam_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.92, 0.78)), 0.35);
+        lit_fog += beam_tint * shaft_w * 0.22 * clamp(scene.sun_color_intensity.w, 0.2, 1.3);
+    }
+
     let edge_r = max(abs(world.x), abs(world.z));
     let horizon_fade = max(smoothstep(1400.0, 3600.0, dist_cam), smoothstep(3200.0, 4400.0, edge_r));
     let horizon_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);

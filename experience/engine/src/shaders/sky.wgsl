@@ -447,9 +447,32 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         col = mix(col, pass_col, pass_w);
     }
 
+    // V32: Volumetric crepuscular sunbeams (god-rays) streaming through 3D cloud gaps
+    let precip_suppress = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
+    if (sun_dir.y > 0.02 && precip_suppress > 0.15) {
+        let ray_phase = pow(sun_cos, 6.0) * 0.62 + pow(sun_cos, 22.0) * 0.38;
+        if (ray_phase > 0.01) {
+            var shaft_sum = 0.0;
+            var cloud_contrast = 0.0;
+            let sun_inv_y = 1.0 / max(sun_dir.y, 0.12);
+            let ts = array<f32, 4>(450.0, 1100.0, 2200.0, 3800.0);
+            for (var k = 0; k < 4; k = k + 1) {
+                let p_k = cam_pos + view_dir * ts[k];
+                let dh = max(560.0 - p_k.y, 0.0);
+                let cloud_hit = p_k.xz + sun_dir.xz * min(dh * sun_inv_y, 2600.0);
+                let cd = world_cloud_density(cloud_hit);
+                shaft_sum += (1.0 - cd) * 0.25;
+                cloud_contrast += cd * 0.25;
+            }
+            let broken_sky = smoothstep(0.06, 0.34, cloud_contrast) * (1.0 - smoothstep(0.78, 0.98, cloud_contrast));
+            let godray_amp = ray_phase * shaft_sum * broken_sky * precip_suppress * smoothstep(0.02, 0.16, sun_dir.y);
+            let beam_col = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.93, 0.80)), 0.35);
+            col += beam_col * godray_amp * 0.34 * clamp(scene.sun_color_intensity.w, 0.2, 1.35);
+        }
+    }
+
     // Subtle crisp solar aureole (suppressed under heavy rain/snow/overcast)
     let sun_core = pow(sun_cos, 220.0) * 0.28 + pow(sun_cos, 18.0) * 0.07;
-    let precip_suppress = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
     col += scene.sun_color_intensity.rgb * sun_core * (1.0 - dens * 0.75) * precip_suppress * smoothstep(-0.04, 0.06, sun_dir.y);
     return output_color(col);
 }
