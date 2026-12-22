@@ -1,4 +1,4 @@
-import {groundPathExtinction,cloudDirectRatio} from './passage-weather.mjs'
+import {groundPathExtinction,cloudDirectRatio,riverWaveState} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
 import {surveyGround,surveyShader,combinedFootprints,remeshSurveyFan} from './survey-ground.mjs'
@@ -302,6 +302,7 @@ const points=[[2,5730],[1,3779],[2,5905],[1,3294],[2,6205],[1,3459],[2,6405],[1,
 }
 
 const ground=`
+uniform vec4 riverWaves;
 ${birdReceiver}
 ${studyHabitatGLSL}
 uniform sampler2D fieldOptics,landmarks,siteRoad;uniform float opticalReady;uniform vec4 roadRect;uniform float landmarkReady;
@@ -541,12 +542,24 @@ void main(){
    // Water capillaries are metres, not the regional 10–20 m noise wavelength.
    // Water orientation is earth-fixed, with a filtered footprint at distance.
    vec2 metres=(uv0-publicRect.xy)/scaleUV*1000.;
+   if(weatherAir.w>.5){
+    // Fixed east/north coordinates: a moving eye or a turn must not turn the river.
+    vec2 axis=vec2(.92387953,.38268343),crossAxis=vec2(-axis.y,axis.x);
+    // A filtered metre-scale phase envelope breaks endless, parallel crests.
+    // Evaluate a packet on the existing noise atlas; no extra map or draw pass.
+    float packet=textureLod(grainMap,(metres*.39+.5)/512.,max(0.,log2(max(.001,footprintKm*390.)))).r;
+    vec2 phase=vec2(dot(metres,axis)*4.35,dot(metres,crossAxis)*6.90)+ripple*4.+(packet-.5)*vec2(5.6,-4.2);
+    vec2 keep=1.-smoothstep(vec2(.65),vec2(2.90),fwidth(phase));
+    vec2 s=(cos(phase)*riverWaves.xz+sin(phase)*riverWaves.yw)*keep*(.42+.91*packet);
+    slopes+=bankWeight*mappedWet*(1.-smoothstep(.20,.40,dist))*(s.x*axis+s.y*crossAxis);
+   }else{
    vec2 flow=normalize(vec2(.7,.3)+.18*wind);
    vec2 axes=vec2(dot(metres,flow),dot(metres,vec2(-flow.y,flow.x)));
    vec2 phase=vec2(dot(axes,vec2(4.2,1.1)),dot(axes,vec2(1.4,-6.8)))+wind*7.;
    vec2 signal=cos(phase)*(1.-smoothstep(vec2(.65),vec2(2.9),fwidth(phase)));
    vec2 tangent=.042*signal.x*vec2(.967,.253)+.026*signal.y*vec2(.202,-.979);
    slopes+=bankWeight*mappedWet*(1.-smoothstep(.20,.40,dist))*(flow*tangent.x+vec2(-flow.y,flow.x)*tangent.y);
+   }
   }
   slopes*=mix(1.,.47+.115*weatherSight.w+min(.38,weatherAir.z*.09),weatherAir.w);
   // Keep the water texture's east/north slopes fixed in the world as the
@@ -917,7 +930,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine,mapReady,cpu)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
- un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
+ un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  // The optional self-hosted survey is selected from fixed public tutorial
@@ -1268,6 +1281,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(weather){
    un.pathExtinction.value=groundPathExtinction(weather,un.eyeAGL.value);
    const e=weather.windEastMps,n=weather.windNorthMps;
+   if(un.publicEncoding.value.z>0.)riverWaveState(e,n,layer.flock.time+dt,un.riverWaves.value);
    wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
    wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';
    un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
