@@ -254,15 +254,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     flow = flow / max(length(flow), 0.0001);
     let flow_p = vec2<f32>(-flow.y, flow.x);
 
-    // Distance-damped multi-octave wave height gradient (crisp near, silky far)
-    let aa = 1.0 / (1.0 + dist * 0.012);
-    let p_swell = wp.xz * 0.28 + flow * (-t * speed * 0.45);
-    let p_cap   = wp.xz * 1.15 + flow * (-t * speed * 1.05) + flow_p * (t * 0.32);
+    // V39: Photographic 3-scale capillary micro-ripples (silky high-frequency wind facets like real alpine lakes)
+    let aa = 1.0 / (1.0 + dist * 0.010);
+    let aa_hi = 1.0 / (1.0 + dist * 0.028);
+    let p_swell = wp.xz * 0.30 + flow * (-t * speed * 0.42);
+    let p_cap   = wp.xz * 1.45 + flow * (-t * speed * 1.08) + flow_p * (t * 0.35);
+    let p_micro = wp.xz * 4.20 + flow * (-t * speed * 1.65) - flow_p * (t * 0.62);
 
-    let h0 = fbm3(p_swell) * 0.65 + noise2(p_cap) * 0.35 * aa;
-    let eps = 0.22;
-    let hx = fbm3(p_swell + vec2<f32>(eps * 0.28, 0.0)) * 0.65 + noise2(p_cap + vec2<f32>(eps * 1.15, 0.0)) * 0.35 * aa;
-    let hz = fbm3(p_swell + vec2<f32>(0.0, eps * 0.28)) * 0.65 + noise2(p_cap + vec2<f32>(0.0, eps * 1.15)) * 0.35 * aa;
+    let h0 = fbm3(p_swell) * 0.52 + noise2(p_cap) * 0.30 * aa + noise2(p_micro) * 0.18 * aa_hi;
+    let eps = 0.16;
+    let hx = fbm3(p_swell + vec2<f32>(eps * 0.30, 0.0)) * 0.52
+           + noise2(p_cap + vec2<f32>(eps * 1.45, 0.0)) * 0.30 * aa
+           + noise2(p_micro + vec2<f32>(eps * 4.20, 0.0)) * 0.18 * aa_hi;
+    let hz = fbm3(p_swell + vec2<f32>(0.0, eps * 0.30)) * 0.52
+           + noise2(p_cap + vec2<f32>(0.0, eps * 1.45)) * 0.30 * aa
+           + noise2(p_micro + vec2<f32>(0.0, eps * 4.20)) * 0.18 * aa_hi;
 
     // V21: Macro wind-gust patches break uniform noise during soaring bird's-eye flight
     let gust_p = wp.xz * 0.028 + flow * (-t * 0.06);
@@ -313,42 +319,54 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     let hemi = hemisphere_ambient(n);
     let ndotl = max(dot(n, sun_dir), 0.0);
-    let sun_proj_w = sun_dir.xz / max(sun_dir.y, 0.24);
-    let w_cloud_uv = (wp.xz + sun_proj_w * 950.0) * 0.0022 + vec2<f32>(t * 0.009, t * 0.004);
-    let w_cloud_n = fbm3(w_cloud_uv) * 0.72 + noise2(w_cloud_uv * 2.4 + vec2<f32>(4.2, -2.7)) * 0.28;
-    let w_cloud_th = clamp(0.54 - biome.sky_horizon.w * 0.16, 0.30, 0.72);
-    let w_cloud_shad = mix(0.42, 1.0, 1.0 - smoothstep(w_cloud_th, w_cloud_th + 0.22, w_cloud_n));
+    // V39: Water cloud shadows locked 1:1 to V38 3D volumetric cumulus islands
+    let sun_proj_w = sun_dir.xz / max(sun_dir.y, 0.22);
+    let w_drift = vec2<f32>(t * 8.5, t * 3.2);
+    let w_pm = (wp.xz + sun_proj_w * max(640.0 - wp.y, 0.0) + w_drift) * 0.00048;
+    let w_cloud_n = fbm3(w_pm) * 0.72 + noise2(w_pm * 2.15 + vec2<f32>(11.2, 4.8)) * 0.28;
+    let w_cloud_th = 0.52 + clamp(biome.sky_horizon.w * 0.12, -0.08, 0.10);
+    let w_cloud_shad = mix(0.34, 1.0, 1.0 - smoothstep(w_cloud_th, w_cloud_th + 0.15, w_cloud_n));
     let shad = shadow_factor(wp) * w_cloud_shad;
     let base_lit = (body_col + shallow_lin * caustic * 0.55) * (hemi + sun_direct(ndotl) * shad);
 
-    // 2. V33: Sky + world-locked V30 3D cumulus reflection + 3D outer mountain silhouette reflection
+    // 2. V39: Deep photographic cobalt sky + V38 cumulus + crisp snow-capped hero massif mirror reflection
     let refl_dir = reflect(-view_dir, n);
     let r_elev = clamp(refl_dir.y, 0.0, 1.0);
-    var sky_refl = mix(biome.sky_horizon.rgb, biome.sky_zenith.rgb, pow(r_elev, 0.65));
-    // World-locked reflected 3D cumulus clouds (matches V30 cloud deck coordinates)
-    let r_cloud_t = min((560.0 - wp.y) / max(refl_dir.y, 0.10), 6500.0);
+    let clear_w = 1.0 - clamp(abs(camera.camera_position.w) * 0.85, 0.0, 0.85);
+    let cobalt_w = srgb_to_linear(vec3<f32>(0.09, 0.26, 0.62));
+    let zen_refl = mix(biome.sky_zenith.rgb, mix(biome.sky_zenith.rgb * vec3<f32>(0.58, 0.78, 1.28), cobalt_w, 0.45), 0.72 * clear_w);
+    var sky_refl = mix(biome.sky_horizon.rgb, zen_refl, pow(r_elev, 0.54));
+    // World-locked reflected V38 3D cumulus clouds (dark slate bellies + luminous sunlit crowns)
+    let r_cloud_t = min((680.0 - wp.y) / max(refl_dir.y, 0.09), 8500.0);
     let r_cloud_xz = wp.xz + refl_dir.xz * r_cloud_t;
-    let r_cq = (r_cloud_xz + vec2<f32>(t * 4.2, t * 1.8)) * 0.00145;
-    let r_cth = clamp(0.52 - biome.sky_horizon.w * 0.16, 0.28, 0.72);
-    let r_cloud = smoothstep(r_cth, r_cth + 0.22, fbm3(r_cq));
-    let r_cloud_col = mix(srgb_to_linear(vec3<f32>(0.58, 0.63, 0.72)), srgb_to_linear(vec3<f32>(0.94, 0.95, 0.97)), 0.55 + 0.45 * max(sun_dir.y, 0.0));
-    sky_refl = mix(sky_refl, r_cloud_col, r_cloud * 0.68 * smoothstep(0.03, 0.24, r_elev));
-    // Reflected distant 3D mountain range silhouette (Alpine / Karst / Nordic fells)
-    if (r_elev < 0.26) {
+    let r_cq = (r_cloud_xz + w_drift) * 0.00048;
+    let r_cov = fbm3(r_cq) * 0.70 + noise2(r_cq * 2.15 + vec2<f32>(11.2, 4.8)) * 0.30;
+    let r_cloud = smoothstep(w_cloud_th, w_cloud_th + 0.15, r_cov);
+    let r_cloud_col = mix(srgb_to_linear(vec3<f32>(0.22, 0.29, 0.42)), srgb_to_linear(vec3<f32>(0.98, 0.98, 0.97)), 0.45 + 0.55 * max(sun_dir.y, 0.0));
+    sky_refl = mix(sky_refl, r_cloud_col, r_cloud * 0.78 * smoothstep(0.03, 0.22, r_elev));
+    // Reflected monumental North Snow-Capped Hero Massif + flanking peaks shimmering across lake ripples
+    if (r_elev < 0.36) {
         let m_az = atan2(refl_dir.x, -refl_dir.z);
-        let m_ridge = fbm3(vec2<f32>(m_az * 3.2 + 1.7, 0.8)) * 0.65 + fbm3(vec2<f32>(m_az * 7.8 - 2.4, 2.1)) * 0.35;
-        let m_peak_elev = (0.045 + biome.biome_fx.z * 0.115 + biome.biome_fx.z * biome.biome_fx.y * 0.085) * m_ridge;
-        let m_mask = (1.0 - smoothstep(m_peak_elev - 0.018, m_peak_elev + 0.014, r_elev)) * smoothstep(0.005, 0.03, m_peak_elev);
-        let m_base = mix(biome.ground_slope.rgb * 0.52, biome.sky_horizon.rgb * 0.72, 0.38);
-        let m_snow = srgb_to_linear(vec3<f32>(0.82, 0.86, 0.92)) * (0.45 + 0.55 * max(sun_dir.y, 0.0));
-        let snow_cap = smoothstep(m_peak_elev * 0.58, m_peak_elev * 0.92, r_elev) * biome.biome_fx.y;
-        sky_refl = mix(sky_refl, mix(m_base, m_snow, snow_cap * 0.72), m_mask * 0.78);
+        let hero_g = exp(-pow((m_az - 0.29) / 0.34, 2.0));
+        let hero_w = exp(-pow((m_az + 0.54) / 0.32, 2.0)) * 0.82;
+        let m_ridge = fbm3(vec2<f32>(m_az * 3.4 + 1.7, 0.8)) * 0.55 + fbm3(vec2<f32>(m_az * 8.2 - 2.4, 2.1)) * 0.45;
+        let m_amp = 0.10 + biome.biome_fx.z * 0.14 + biome.biome_fx.z * biome.biome_fx.y * 0.10;
+        let m_peak_elev = max(max(hero_g, hero_w) * m_amp * (0.78 + 0.28 * m_ridge), m_amp * 0.42 * m_ridge);
+        let m_mask = (1.0 - smoothstep(m_peak_elev - 0.012, m_peak_elev + 0.010, r_elev)) * smoothstep(0.005, 0.025, m_peak_elev);
+        let m_base = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.48, biome.sky_horizon.rgb * 0.62, 0.30);
+        let m_snow = srgb_to_linear(vec3<f32>(0.90, 0.94, 0.99)) * (0.48 + 0.52 * max(sun_dir.y, 0.0));
+        let gully_r = sin(m_az * 24.0) * 0.08;
+        let snow_cap = smoothstep(m_peak_elev * (0.50 + gully_r), m_peak_elev * (0.82 + gully_r), r_elev) * max(biome.biome_fx.y, 0.38 * (1.0 - biome.biome_fx.x));
+        sky_refl = mix(sky_refl, mix(m_base, m_snow, snow_cap * 0.86), m_mask * 0.85);
     }
-    // V21: Biome-reactive shoreline terrain/foliage mirror reflection near shallow banks
-    let shore_band = (1.0 - smoothstep(0.02, 0.30, depth)) * (1.0 - smoothstep(0.04, 0.32, r_elev));
-    let biome_bank = clamp(biome.ground_main.rgb * 0.48, vec3<f32>(0.03), vec3<f32>(0.35));
-    let forest_mirror = biome_bank * (0.75 + 0.35 * noise2(wp.xz * 0.18));
-    sky_refl = mix(sky_refl, forest_mirror, shore_band * biome.water_deep.w);
+    // V40: Lush emerald-conifer & autumn-gold birch shoreline canopy mirror reflection
+    let shore_band = (1.0 - smoothstep(0.02, 0.36, depth)) * (1.0 - smoothstep(0.04, 0.34, r_elev));
+    let grove_w = smoothstep(0.45, 0.74, fbm3(wp.xz * 0.0045)) * (1.0 - biome.biome_fx.x * 0.90);
+    let emerald_bank = clamp(biome.ground_main.rgb * 0.46, vec3<f32>(0.03), vec3<f32>(0.32));
+    let autumn_bank = srgb_to_linear(vec3<f32>(0.58, 0.28, 0.07)) * (0.55 + 0.45 * max(sun_dir.y, 0.0));
+    let bank_mix = mix(emerald_bank, autumn_bank, grove_w * 0.65);
+    let forest_mirror = bank_mix * (0.70 + 0.42 * noise2(wp.xz * 0.22));
+    sky_refl = mix(sky_refl, forest_mirror, shore_band * clamp(biome.water_deep.w * 1.15, 0.0, 0.92));
 
     // Physical water Schlick Fresnel (F0 = 0.02)
     let cos_theta = max(dot(n, view_dir), 0.0);
@@ -445,29 +463,30 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     water_color = apply_fog(water_color, wp);
 
-    // V33: Seamless volumetric crepuscular sunbeams over water (matches terrain_material.wgsl V32)
+    // V39: 5-tap diagonal crepuscular god-rays over water synced to V38 cumulus gaps
     let ray_dir_w = -view_dir;
     let sun_align_w = max(dot(ray_dir_w, sun_dir), 0.0);
     let precip_sup_w = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
-    if (sun_dir.y > 0.03 && sun_align_w > 0.25 && dist > 140.0 && precip_sup_w > 0.15) {
-        let march_dw = min(dist, 3400.0);
+    if (sun_dir.y > 0.03 && sun_align_w > 0.22 && dist > 120.0 && precip_sup_w > 0.15) {
+        let march_dw = min(dist, 3800.0);
         let sun_inv_yw = 1.0 / max(sun_dir.y, 0.14);
         var beam_lit_w = 0.0;
         var beam_occ_w = 0.0;
-        let fracs_w = array<f32, 3>(0.28, 0.56, 0.84);
-        let w_cth = clamp(0.52 - biome.sky_horizon.w * 0.16, 0.28, 0.72);
-        for (var k = 0; k < 3; k = k + 1) {
+        let fracs_w = array<f32, 5>(0.18, 0.36, 0.54, 0.72, 0.90);
+        for (var k = 0; k < 5; k = k + 1) {
             let pk = camera.camera_position.xyz + ray_dir_w * (march_dw * fracs_w[k]);
-            let dh = max(560.0 - pk.y, 0.0);
-            let hxz = pk.xz + sun_dir.xz * min(dh * sun_inv_yw, 2200.0);
-            let cd = smoothstep(w_cth, w_cth + 0.22, fbm3((hxz + vec2<f32>(t * 4.2, t * 1.8)) * 0.00145));
-            beam_lit_w += (1.0 - cd) * 0.3333;
-            beam_occ_w += cd * 0.3333;
+            let dh = max(640.0 - pk.y, 0.0);
+            let hxz = pk.xz + sun_dir.xz * min(dh * sun_inv_yw, 2600.0);
+            let bp = (hxz + w_drift) * 0.00048;
+            let bc = fbm3(bp) * 0.72 + noise2(bp * 2.15 + vec2<f32>(11.2, 4.8)) * 0.28;
+            let cd = smoothstep(w_cloud_th, w_cloud_th + 0.15, bc);
+            beam_lit_w += (1.0 - cd) * 0.20;
+            beam_occ_w += cd * 0.20;
         }
-        let broken_w = smoothstep(0.08, 0.34, beam_occ_w) * (1.0 - smoothstep(0.80, 0.98, beam_occ_w));
-        let shaft_w = pow(sun_align_w, 5.0) * smoothstep(140.0, 1400.0, march_dw) * beam_lit_w * broken_w * precip_sup_w;
-        let beam_tint_w = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.92, 0.78)), 0.35);
-        water_color += beam_tint_w * shaft_w * 0.22 * clamp(scene.sun_color_intensity.w, 0.2, 1.3);
+        let broken_w = smoothstep(0.06, 0.30, beam_occ_w) * (1.0 - smoothstep(0.82, 0.98, beam_occ_w));
+        let shaft_w = pow(sun_align_w, 4.2) * smoothstep(120.0, 1200.0, march_dw) * beam_lit_w * broken_w * precip_sup_w;
+        let beam_tint_w = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.93, 0.76)), 0.42);
+        water_color += beam_tint_w * shaft_w * 0.32 * clamp(scene.sun_color_intensity.w, 0.2, 1.35);
     }
     let edge_r = max(abs(wp.x), abs(wp.z));
     let horizon_fade = max(smoothstep(1400.0, 3600.0, dist), smoothstep(3200.0, 4400.0, edge_r));

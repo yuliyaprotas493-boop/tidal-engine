@@ -124,8 +124,10 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let view_dir = to_pt / max(dist, 0.001);
     let sun_dir = normalize(camera.sun_exposure.xyz);
     let sun_align = max(dot(view_dir, sun_dir), 0.0);
-    let mie = pow(sun_align, 6.0) * 0.42 + pow(sun_align, 2.0) * 0.12;
-    let fog_col = mix(scene.fog_color_density.rgb, scene.sun_color_intensity.rgb * 0.85, mie * clamp(sun_dir.y * 3.0 + 0.25, 0.0, 1.0));
+    let mie = pow(sun_align, 6.0) * 0.46 + pow(sun_align, 2.0) * 0.16;
+    let golden_w = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
+    let warm_amber = mix(scene.sun_color_intensity.rgb * 0.88, srgb_to_linear(vec3<f32>(1.00, 0.66, 0.32)) * 1.15, golden_w * 0.78);
+    let fog_col = mix(scene.fog_color_density.rgb, warm_amber, clamp(mie * clamp(sun_dir.y * 3.0 + 0.35, 0.0, 1.0) + golden_w * 0.28 * pow(sun_align, 1.5), 0.0, 0.92));
     let h = max(wp.y - scene.fog_params.z, 0.0);
     // V34: Valley haze hugs low elevations while towering mountain peaks pierce cleanly into crisp alpine air
     let valley_weight = exp(-max(scene.fog_params.y, 0.0038) * h);
@@ -564,10 +566,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let wet_surface = clamp(bog_pool_mask * 1.15 + bog_mud_collar * 0.55 + rivulet * 0.85 + rain_puddle, 0.0, 1.25) * (1.0 - snow_w * 0.85);
     albedo *= (1.0 - wet_surface * 0.22);
 
-    // V30: Physically sun-projected shadow from the EXACT same 3D cloud deck (y = 590 m)
-    let sun_proj = sun_dir.xz / max(sun_dir.y, 0.24);
-    let cloud_cover = cloud_deck_density(uv + sun_proj * max(590.0 - height, 0.0));
-    let cloud_shadow = mix(1.0, 0.38, cloud_cover);
+    // V39: Physically sun-projected shadow locked 1:1 to V38 3D volumetric cumulus islands (y = 640 m)
+    let sun_proj = sun_dir.xz / max(sun_dir.y, 0.22);
+    let c_drift = vec2<f32>(scene.time_params.x * 8.5, scene.time_params.x * 3.2);
+    let c_pm = (uv + sun_proj * max(640.0 - height, 0.0) + c_drift) * 0.00048;
+    let c_wx = vs_gnoise(c_pm * 0.9 + vec2<f32>(3.1, -5.4)) - 0.5;
+    let c_wz = vs_gnoise(c_pm * 0.9 + vec2<f32>(-7.2, 4.6)) - 0.5;
+    let c_cov = vs_gnoise(c_pm + vec2<f32>(c_wx, c_wz) * 0.65) * 0.68 + vs_gnoise(c_pm * 2.15 + vec2<f32>(11.2, 4.8)) * 0.32;
+    let c_th = 0.52 + clamp(biome.sky_horizon.w * 0.12, -0.08, 0.10);
+    let cloud_cover = smoothstep(c_th, c_th + 0.15, c_cov);
+    let cloud_shadow = mix(1.0, 0.30, cloud_cover);
 
     let s_dir_xz = sun_dir.xz / max(length(sun_dir.xz), 0.001);
     let sun_slope_tan = clamp(sun_dir.y / max(length(sun_dir.xz), 0.15), 0.12, 1.8);
@@ -681,12 +689,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             * smoothstep(0.46, 0.76, normal.y)
             * (1.0 - biome.biome_fx.x * 0.88);
         if (forest_env > 0.01) {
-            let crown_dapple = fbm3_aa(uv_org, 0.065, fp);
-            let conifer_dark = srgb_to_linear(vec3<f32>(0.055, 0.095, 0.055));
-            let conifer_tip  = srgb_to_linear(vec3<f32>(0.115, 0.175, 0.088));
-            let forest_alb = mix(conifer_dark, conifer_tip, smoothstep(0.28, 0.78, crown_dapple));
-            let forest_lit = forest_alb * (hemi * 0.85 + sun_direct(max(dot(normal, sun_dir), 0.0)) * shad * (0.65 + 0.55 * crown_dapple));
-            base = mix(base, forest_lit, clamp(forest_env * 0.86, 0.0, 0.88));
+            // V40: 3D bumpy tree-canopy micro-relief + interwoven emerald conifer & autumn-gold birch/larch bands
+            let crown_dapple = fbm3_aa(uv_org, 0.072, fp);
+            let crown_dx = fbm3_aa(uv_org + vec2<f32>(6.5, 0.0), 0.072, fp) - crown_dapple;
+            let crown_dz = fbm3_aa(uv_org + vec2<f32>(0.0, 6.5), 0.072, fp) - crown_dapple;
+            let n_canopy = normalize(normal + vec3<f32>(-crown_dx * 2.4, 0.0, -crown_dz * 2.4));
+            let grove_patch = fbm3_aa(uv_org, 0.0042, fp);
+            let autumn_w = smoothstep(0.46, 0.74, grove_patch) * (1.0 - smoothstep(210.0, 320.0, height)) * (1.0 - biome.biome_fx.x * 0.90);
+            let conifer_dark = srgb_to_linear(vec3<f32>(0.042, 0.088, 0.048));
+            let conifer_tip  = srgb_to_linear(vec3<f32>(0.115, 0.205, 0.085));
+            let autumn_deep  = srgb_to_linear(vec3<f32>(0.42, 0.17, 0.045));
+            let autumn_gold  = srgb_to_linear(vec3<f32>(0.76, 0.42, 0.095));
+            let green_alb = mix(conifer_dark, conifer_tip, smoothstep(0.24, 0.78, crown_dapple));
+            let gold_alb  = mix(autumn_deep, autumn_gold, smoothstep(0.26, 0.80, crown_dapple));
+            let forest_alb = mix(green_alb, gold_alb, autumn_w * 0.68);
+            let canopy_ao = 0.48 + 0.62 * smoothstep(0.18, 0.82, crown_dapple);
+            let canopy_ndotl = max(dot(n_canopy, sun_dir), 0.0);
+            let forest_lit = forest_alb * (hemi * 0.78 * canopy_ao + sun_direct(canopy_ndotl) * shad * (0.72 + 0.58 * crown_dapple));
+            base = mix(base, forest_lit, clamp(forest_env * 0.90, 0.0, 0.92));
         }
 
         // Tier 3 & 4: Alpine rock strata, Nyquist-antialiased cliff micro-relief, snowfields & glacial blue ice
@@ -699,15 +719,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let rill = 0.82 + 0.18 * fbm3_aa(vec2<f32>(world.x * 0.018, height * 0.006), 1.0, fp);
             let rock_dark = mix(srgb_to_linear(vec3<f32>(0.14, 0.16, 0.19)), srgb_to_linear(biome.ground_slope.rgb) * 0.70, 0.42) * strata * rill;
             let scree_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.84, rock_dark, 0.42);
-            let snow_line = mix(420.0, 920.0, biome.biome_fx.x) - biome.biome_fx.y * 170.0;
-            let snow_noise = (fbm3_aa(uv_org, 0.0045, fp) - 0.5) * 140.0;
-            let snow_mask = smoothstep(snow_line, snow_line + 210.0, height + snow_noise)
-                * smoothstep(0.32, 0.68, n_m.y) * (1.0 - biome.biome_fx.x * 0.82);
-            let snow_albedo = srgb_to_linear(vec3<f32>(0.91, 0.94, 0.98));
-            let glacier_ice = srgb_to_linear(vec3<f32>(0.54, 0.76, 0.88));
+            // V39: Photographic Fuji/Rainier radial snow-gully fingers & dark basalt/granite ribs
+            let v_grand = world.xz - vec2<f32>(760.0, -2520.0);
+            let v_west  = world.xz - vec2<f32>(-1380.0, -2280.0);
+            let pk_vec = select(v_west, v_grand, length(v_grand) < length(v_west));
+            let pk_az = atan2(pk_vec.y, pk_vec.x);
+            let gully_w = fbm3_aa(uv_org, 0.0028, fp) * 2.8;
+            let radial_gully = sin(pk_az * 14.0 + gully_w) * 0.58 + sin(pk_az * 29.0 - gully_w * 1.4) * 0.42;
+            let snow_line = mix(385.0, 900.0, biome.biome_fx.x) - biome.biome_fx.y * 165.0;
+            let snow_noise = (fbm3_aa(uv_org, 0.0048, fp) - 0.5) * 115.0 + radial_gully * 165.0;
+            let snow_mask = smoothstep(snow_line, snow_line + 145.0, height + snow_noise)
+                * smoothstep(0.28, 0.62, n_m.y) * (1.0 - biome.biome_fx.x * 0.82);
+            let rib_dark = smoothstep(0.15, 0.72, -radial_gully) * smoothstep(260.0, 620.0, height);
+            let rock_rib = mix(rock_dark, srgb_to_linear(vec3<f32>(0.09, 0.11, 0.14)), rib_dark * 0.55);
+            let snow_albedo = srgb_to_linear(vec3<f32>(0.93, 0.96, 1.00));
+            let glacier_ice = srgb_to_linear(vec3<f32>(0.50, 0.74, 0.88));
             let cirque_ice = smoothstep(520.0, 780.0, height) * smoothstep(0.45, 0.85, snow_mask) * smoothstep(0.55, 0.80, micro_r1) * (1.0 - biome.biome_fx.x);
-            let snow_glac = mix(snow_albedo, glacier_ice, cirque_ice * 0.42);
-            let m_albedo = mix(mix(scree_col, rock_dark, cliff_steep), snow_glac, snow_mask);
+            let snow_glac = mix(snow_albedo, glacier_ice, cirque_ice * 0.38);
+            let m_albedo = mix(mix(scree_col, rock_rib, clamp(cliff_steep + rib_dark * 0.45, 0.0, 1.0)), snow_glac, snow_mask);
             // 2-tap analytical massif self-shadowing
             let sun_h = max(sun_dir.y, 0.15);
             let s1 = outer_mountain_lift(world.xz + sun_dir.xz * 260.0, 95.0) + 95.0;
@@ -715,11 +744,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let occ1 = smoothstep(0.0, 140.0, s1 - (height + 260.0 * sun_h));
             let occ2 = smoothstep(0.0, 220.0, s2 - (height + 640.0 * sun_h));
             let m_shad = shad * (1.0 - clamp(max(occ1, occ2) * 0.78, 0.0, 0.80));
-            // V38: Cinema-grade sunlight-vs-shadow cleavage (rich cool indigo shadow vs punchy sunlit ridges)
-            let m_hemi = mix(hemi * vec3<f32>(0.46, 0.60, 0.92), hemi * 1.08, clamp(n_m.y, 0.0, 1.0));
-            let alpen_w = (1.0 - smoothstep(0.04, 0.36, sun_dir.y)) * smoothstep(-0.06, 0.06, sun_dir.y) * smoothstep(420.0, 820.0, height) * snow_mask;
-            let alpen_tint = vec3<f32>(1.18, 0.62, 0.40) * alpen_w * max(dot(n_m, sun_dir), 0.0) * m_shad * 0.52;
-            let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * 1.24 * m_shad + alpen_tint);
+            // V38+V40: Cool violet-indigo shadow ambient vs punchy sunlit ridges + golden-rose Alpenglow
+            let golden_m = (1.0 - smoothstep(0.04, 0.36, sun_dir.y)) * smoothstep(-0.06, 0.06, sun_dir.y);
+            let shad_tint = mix(vec3<f32>(0.44, 0.58, 0.92), vec3<f32>(0.52, 0.46, 0.88), golden_m * 0.75);
+            let m_hemi = mix(hemi * shad_tint, hemi * 1.10, clamp(n_m.y, 0.0, 1.0));
+            let alpen_w = golden_m * smoothstep(380.0, 780.0, height) * snow_mask;
+            let alpen_tint = vec3<f32>(1.26, 0.62, 0.38) * alpen_w * max(dot(n_m, sun_dir), 0.0) * m_shad * 0.62;
+            let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * 1.26 * m_shad + alpen_tint);
             base = mix(base, m_lit, m_env * (1.0 - forest_env * 0.65));
         }
     }
@@ -747,26 +778,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         lit_fog = mix(lit_fog, mist_col, clamp(valley_w * dist_w * 0.36, 0.0, 0.42));
     }
 
-    // V32: Volumetric terrain sunbeam shafts (3-tap cloud-gap forward scattering along view ray)
+    // V39: 5-tap diagonal crepuscular god-rays (耶稣光) synced to V38 3D cumulus cloud gaps
     let sun_align_t = max(dot(view_dir, sun_dir), 0.0);
     let precip_sup_t = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
-    if (sun_dir.y > 0.03 && sun_align_t > 0.25 && dist_cam > 140.0 && precip_sup_t > 0.15) {
-        let march_d = min(dist_cam, 3400.0);
+    if (sun_dir.y > 0.03 && sun_align_t > 0.22 && dist_cam > 120.0 && precip_sup_t > 0.15) {
+        let march_d = min(dist_cam, 3800.0);
         let sun_inv_yt = 1.0 / max(sun_dir.y, 0.14);
         var beam_lit = 0.0;
         var beam_occ = 0.0;
-        let fracs = array<f32, 3>(0.28, 0.56, 0.84);
-        for (var k = 0; k < 3; k = k + 1) {
+        let fracs = array<f32, 5>(0.18, 0.36, 0.54, 0.72, 0.90);
+        for (var k = 0; k < 5; k = k + 1) {
             let pk = camera.camera_position.xyz + view_dir * (march_d * fracs[k]);
-            let dh = max(560.0 - pk.y, 0.0);
-            let cd = cloud_deck_density(pk.xz + sun_dir.xz * min(dh * sun_inv_yt, 2200.0));
-            beam_lit += (1.0 - cd) * 0.3333;
-            beam_occ += cd * 0.3333;
+            let dh = max(640.0 - pk.y, 0.0);
+            let bp = (pk.xz + sun_dir.xz * min(dh * sun_inv_yt, 2600.0) + c_drift) * 0.00048;
+            let bc = vs_gnoise(bp) * 0.68 + vs_gnoise(bp * 2.15 + vec2<f32>(11.2, 4.8)) * 0.32;
+            let cd = smoothstep(c_th, c_th + 0.15, bc);
+            beam_lit += (1.0 - cd) * 0.20;
+            beam_occ += cd * 0.20;
         }
-        let broken_t = smoothstep(0.08, 0.34, beam_occ) * (1.0 - smoothstep(0.80, 0.98, beam_occ));
-        let shaft_w = pow(sun_align_t, 5.0) * smoothstep(140.0, 1400.0, march_d) * beam_lit * broken_t * precip_sup_t;
-        let beam_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.92, 0.78)), 0.35);
-        lit_fog += beam_tint * shaft_w * 0.22 * clamp(scene.sun_color_intensity.w, 0.2, 1.3);
+        let broken_t = smoothstep(0.06, 0.30, beam_occ) * (1.0 - smoothstep(0.82, 0.98, beam_occ));
+        let shaft_w = pow(sun_align_t, 4.2) * smoothstep(120.0, 1200.0, march_d) * beam_lit * broken_t * precip_sup_t;
+        let beam_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.93, 0.76)), 0.42);
+        lit_fog += beam_tint * shaft_w * 0.32 * clamp(scene.sun_color_intensity.w, 0.2, 1.35);
     }
 
     let edge_r = max(abs(world.x), abs(world.z));
