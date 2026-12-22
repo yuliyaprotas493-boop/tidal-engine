@@ -27,6 +27,7 @@ pub const POST_Z: f32 = 1.15;
 pub const CAMERA_START_X: f32 = 0.0;
 pub const CAMERA_START_Z: f32 = 3.0;
 
+pub mod corridor_landmarks;
 pub mod foliage;
 pub mod frame;
 pub mod geese;
