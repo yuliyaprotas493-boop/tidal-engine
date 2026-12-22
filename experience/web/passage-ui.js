@@ -1,7 +1,10 @@
+import {flockGame} from './formation.mjs'
 import {voyageLog,mapView} from './passage-log.js'
 import {passage,readPassage,fieldNotes,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
+ const game=flockGame(box),exitLabel=$('passageExit').textContent
+ let playingGame=false
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
@@ -34,6 +37,17 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  screen.ondblclick=()=>clean.click()
  function leave(){
   if(loading)return
+  if(playingGame){
+   cancelAnimationFrame(frame);play(false);game.hide()
+   box.classList.remove('piloting')
+   playingGame=false;render=null;record=null;speed.value='180'
+   $('passageIntro').hidden=false;$('passageControls').hidden=true
+   screen.hidden=air.hidden=escort.hidden=clean.hidden=true
+   $('passageExit').textContent=exitLabel
+   $('passageID').textContent='潮汐重影　/　3104'
+   status.textContent='白额雁 · 请选择航程'
+   return
+  }
   cancelAnimationFrame(frame);play(false);box.close();scenery(false);clean.hidden=true
   if(localFile)return location.reload()
   boot(render?record:null,Math.round(ms))
@@ -43,6 +57,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  function play(on){clock.reset();clock.rate(+speed.value,performance.now());running=on;sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
+  const before=ms
   ms=Math.min(end,ms+step.travel)
   if(touring&&!steady.matches)rig.aim(...tourShot((ms-start)/(end-start)))
   const moving=rig.step(cameraTime?Math.max(0,(now-cameraTime)/1000):0,steady.matches||!!drag||touring)
@@ -51,11 +66,12 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   clean.hidden=ms===end
   const stamp=Math.round(ms),p=route.at(stamp)
   // 全屏观景不重绘隐藏的高程图，恢复仪表或抵达终点时立即同步。
-  const panel=!box.classList.contains('view-only')
+  const panel=!playingGame&&!box.classList.contains('view-only')
   if(panel)log(stamp)
   if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
   if(p){
+   if(playingGame)game.paint(p,(ms-before)/440000,(ms-start)/(end-start),running)
    const {pitch,side,range}=rig.camera
    p.escort=companions;p.side=side;p.range=range
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
@@ -103,27 +119,47 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(!running)redraw()
  }
  screen.onpointerdown=e=>{
-  if(!e.isPrimary)return
+  if(playingGame||!e.isPrimary)return
   drag={x:e.clientX,y:e.clientY};screen.setPointerCapture(e.pointerId)
  }
  screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{if(e.isPrimary)drag=null}
  screen.onpointermove=e=>{
-  if(!drag||!e.isPrimary)return
+  if(playingGame||!drag||!e.isPrimary)return
   rig.drag((e.clientX-drag.x)*3/innerWidth,(e.clientY-drag.y)*.65/innerHeight)
   drag={x:e.clientX,y:e.clientY};custom()
  }
  screen.onwheel=e=>{
   e.preventDefault()
+  if(playingGame)return
   rig.zoom(Math.exp(Math.sign(e.deltaY)*.1));custom()
  }
  box.onkeydown=e=>{
   e.stopPropagation()
   if(!render||e.repeat||e.altKey)return
+  if(playingGame){
+   if(e.code==='Space'&&e.target===view){e.preventDefault();$('flockPause').click()}
+   return
+  }
   if(e.code==='KeyF'&&view===screen&&!e.ctrlKey&&!e.metaKey)escort.click()
   if(e.code==='KeyC'&&view===screen&&!e.ctrlKey&&!e.metaKey)shot.click()
   if(e.code==='KeyH'&&!clean.hidden&&!e.ctrlKey&&!e.metaKey)clean.click()
   if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
   if(e.key==='Escape'&&box.classList.contains('view-only')){e.preventDefault();scenery(false)}
+ }
+ $('gameStart').onclick=()=>{
+  if(loading)return
+  $('mapOnly').checked=false
+  if(view!==screen){world=null;view=screen}
+  rig.aim(0,-.09,1);rig.step(0,true)
+  playingGame=true;touring=false;speed.value='440'
+  launch(null)
+ }
+ $('flockPause').onclick=()=>{
+  if(ms===end)return
+  play(!running);view.focus();redraw()
+ }
+ $('flockAgain').onclick=()=>{
+  game.reset();ms=start;play(true);view.focus();redraw()
  }
  const input=$('passageFile')
  input.onchange=()=>{if(input.files[0])launch(input.files[0])}
@@ -133,6 +169,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  $('passageDemo').onclick=()=>{if(!loading){touring=false;launch(localFile)}}
  if(localFile){
+  $('gameStart').hidden=true
   $('passageLocal').hidden=true
   $('passageDemo').textContent='跟随 3104 启程'
   $('passageExit').hidden=true
@@ -169,11 +206,16 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    route=passage(arr,greatCircle,GAP)
    start=ms=+arr[0].time;end=+arr.at(-1).time;slider.max=end-start
    if(Number.isFinite(at))ms=Math.max(start,Math.min(end,at))
+   if($('mapOnly').checked!==(view!==screen)){world=null;view=screen}
    if(!world&&!$('mapOnly').checked){
     try{
      const {makeWorld}=await import('./passage-world.js')
      world=await makeWorld(screen)
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
+   }
+   if(playingGame&&!world){
+    playingGame=false
+    throw Error('雁阵挑战需要三维加速。可选轻量航图体验模拟航线。')
    }
    if(!world){
     view=$('mapCanvas')
@@ -183,9 +225,14 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
     $('passageID').textContent+=' · 航图'
     $('passageCredits').textContent='航图模式 · 线条为定位之间的估算路径 · ESA WorldCover 2021 © ESA'
    }
+   if(playingGame){
+    game.reset();box.classList.add('piloting')
+    $('passageExit').textContent='退出挑战'
+   }
    air.hidden=false
    escort.hidden=shot.hidden=view!==screen
    formation(demo&&view===screen)
+   if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
    if(touring&&view===screen){
     shot.textContent=steady.matches?'第三人称':'自动跟飞'
     scenery(true)
@@ -194,7 +241,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false
    screen.hidden=view!==screen;view.hidden=false;play(ms<end);view.focus();redraw()
-  }catch(error){status.textContent=error.message;screen.hidden=true}
+  }catch(error){playingGame=false;game.hide();box.classList.remove('piloting');status.textContent=error.message;screen.hidden=true}
   finally{loading=false;input.disabled=false;$('passageDemo').disabled=false}
  }
 }

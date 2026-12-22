@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-world.js','passage-log.js','passage.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-world.js','passage-log.js','passage.mjs','formation.mjs']]
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):

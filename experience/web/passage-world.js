@@ -274,13 +274,16 @@ function escortMesh(scene,un){
  }))
  mesh.frustumCulled=false
  scene.add(mesh)
- return (enabled,time,wind,turn,side)=>{
+ return (enabled,time,wind,turn,side,pilot)=>{
   mesh.visible=enabled
   if(!enabled)return
   angle.value=side;bank.value=turn
   slots.forEach((slot,i)=>{
    const p=escortSlot(i,time,wind,turn)
-   slot.set(p.x,p.y,p.z,p.beat)
+   // 掉队时两侧尾雁逐渐退到主鸟附近，归队后再并回队列。
+   const gap=pilot?.gap??0,x=pilot?.x??0
+   const wait=i>=5?T.MathUtils.smoothstep(gap,5,22):0
+   slot.set(p.x-x*(1-.74*wait),p.y-.38*wait,p.z-gap*(1-.81*wait),p.beat)
   })
  }
 }
@@ -412,7 +415,7 @@ export async function makeWorld(canvas){
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
   // 航向只改变镜头和模型的相对位置，不写入历史定位。
-  const bank=T.MathUtils.clamp(p.bank,-1,1)
+  const bank=T.MathUtils.clamp(p.bank+(p.pilot?.v??0)*.17,-1,1)
   if(dt)lag=T.MathUtils.damp(lag,bank,3.6,dt)
   else if(previousStamp!==p.ms)lag=bank
   previousStamp=p.ms
@@ -422,7 +425,9 @@ export async function makeWorld(canvas){
   un.roll.value=roll
   const w=Math.round(quality*Math.min(1600,innerWidth*devicePixelRatio,Math.sqrt(1300000*innerWidth/innerHeight))),h=Math.round(w*innerHeight/innerWidth)
   const u=(p.lon-15)/18,v=(p.lat-51)/9
-  un.origin.value.set(u,v);un.scaleUV.value.set(1/(2001.51*Math.cos(p.lat*Math.PI/180)),1/1000.755)
+  un.scaleUV.value.set(1/(2001.51*Math.cos(p.lat*Math.PI/180)),1/1000.755)
+  const lateral=(p.pilot?.x??0)*.001
+  un.origin.value.set(u+lateral*Math.cos(p.yaw)*un.scaleUV.value.x,v-lateral*Math.sin(p.yaw)*un.scaleUV.value.y)
   un.heading.value.set(Math.sin(heading),Math.cos(heading))
   const up=p.sun.up,az=p.sun.az-heading
   const day=T.MathUtils.smoothstep(up,-.16,.18)
@@ -434,21 +439,21 @@ export async function makeWorld(canvas){
   const wind=passageWind(hours,p.yaw)
   un.wind.value.set(wind.x,wind.y)
   const turn=steady?0:lag
-  escort(!!p.escort,layer.flock.time+dt,wind,turn,p.side-follow)
+  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?p.bank:turn,p.side-follow,p.pilot)
   canvas.dataset.escort=p.escort?'7':'0'
   canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
-  trees.instanceCount=visibleGroves(cells.array,codes,width,height,u,v,
+  trees.instanceCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density)
   if(trees.instanceCount){
    cells.clearUpdateRanges()
    cells.addUpdateRange(0,trees.instanceCount*2)
    cells.needsUpdate=true
   }
-  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:p.bank,lift:p.effort??0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
   return coverAt(p)
  }
  return {render,coverAt}

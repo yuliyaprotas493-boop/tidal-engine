@@ -774,6 +774,19 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 @media(max-width:540px){#journeyReport{top:39%;max-height:43dvh}#journeyMoments button{font-size:12px;padding:4px}#journey small{font-size:10px}#journey header,#journey footer{padding:12px 4vw}#passageIntro label{display:inline-block}}
 #journey #airToggle{position:absolute;right:5vw;top:17vh;z-index:2;font-size:12px;padding:5px 11px}
 #journey.view-only #airToggle{display:none}
+#journey #gameStart{background:#ffd192;color:#182330;font-weight:700;margin:0 6px 10px 0}
+#journey.piloting :is(#viewOnly,#passageControls,#passageStatus,#escortMode,#journeyReport){display:none!important}
+#flockHud{position:absolute;left:50%;bottom:3vh;transform:translateX(-50%);width:min(92vw,390px);padding:9px 12px;box-sizing:border-box;text-align:center;color:#f3efe4;background:#06121eca;border:1px solid #d5e6ee38;border-radius:16px;font-size:12px;user-select:none}
+#flockHud progress{display:block;width:100%;height:5px;accent-color:#efcb95}
+#flockHint{font-size:16px;color:#ffcb87;font-weight:600}
+#flockHud[data-aligned="true"] #flockHint{color:#b2e6d3}
+#flockHud meter{width:38%;margin-right:12px}
+#journey #flockHud button{font-size:13px;padding:4px 10px}
+#flockActions{display:flex;gap:6px;margin-top:6px}
+#journey #flockActions button{flex:1;touch-action:none;min-height:42px;background:#314456}
+#journey #flockActions button:active{background:#80552c}
+#journey #flockActions [data-flight="push"]{flex:1.7}
+@media(max-height:480px){#flockHud{bottom:1vh;padding:4px 9px;line-height:1.25}#flockHint{font-size:14px}#journey #flockActions button{min-height:32px}}
 #journey #tourStart{background:#efcb95;color:#172638;border:0;font-weight:700;margin-bottom:10px}
 #journey #passageDemo{background:#13212ec9;color:white}
 #journey #viewOnly{position:absolute;right:5vw;bottom:3vh;z-index:2;min-height:36px;color:#f2eada;border-color:#ffffff35;background:#09111ca6}
@@ -800,10 +813,19 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <canvas id="mapCanvas" hidden tabindex="0"></canvas><canvas id="passageCanvas" tabindex="0"></canvas>
 <header><button id="passageExit">进入观测站</button><strong id="passageID">潮汐重影　/　3104</strong><button hidden id="escortMode" title="F 键切换模拟雁阵与单飞"></button><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
 <section id="passageIntro"><strong>11 小时　/　23 次定位</strong><h1>随它飞过这一夜</h1>
-<p>跟随白额雁飞过林地与湖泊。90 秒伴飞使用教学航线。载入 3104 档案可回放约 860 公里的真实记录，数据只在本机读取。</p>
-<button id="tourStart">90 秒伴飞</button> <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
+<p>挑战中用 ← → 抵消横风，按住 ↑ 振翅追赶。跟群至少 60% 并在队内抵达。挑战与 90 秒伴飞使用教学航线。载入 3104 档案可回放约 860 公里的真实记录，数据只在本机读取。</p>
+<button id="gameStart" title="左右调整方向，按住上键振翅。保持跟群至少 60% 并在队内抵达。">雁阵挑战</button> <button id="tourStart">90 秒伴飞</button> <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
 <div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。按 H 显示仪表，C 切换镜头，F 切换雁阵。</small></section>
 <section id="journeyReport" hidden><strong>飞行手记　/　UTC</strong><h2 id="journeyEnd"></h2><div id="journeyTotal"></div><small>点选时间重看这一段。地表和日照为估算。</small><div id="journeyMoments"></div></section>
+<section hidden id="flockHud" aria-label="雁阵挑战">
+<progress id="flockProgress" aria-label="航程" max="1"></progress>
+<div id="flockHint"></div><div id="flockStats"></div>
+体力 <meter id="flockEnergy" low="24" high="55" optimum="100" max="100" aria-label="体力"></meter>
+<button id="flockPause">暂停</button><button id="flockAgain">再飞一次</button>
+<div id="flockActions"><button data-flight="left">← 左</button>
+<button data-flight="push">↑ 按住振翅</button>
+<button data-flight="right">右 →</button></div>
+</section>
 <button id="airToggle" title="模拟风声" hidden aria-pressed="false">风声关</button>
 <button id="viewOnly" hidden aria-pressed="false" title="H 键切换观景">观景</button>
 <footer id="passageControls" hidden><canvas id="journeyPlot" width="388" height="112" aria-label="航点椭球高变化"></canvas><div id="journeyFix"></div><div id="passageNote"></div><span id="passageTime"></span><span id="passageDistance"></span>
