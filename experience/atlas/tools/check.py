@@ -38,6 +38,18 @@ with sync_playwright() as p:
     )
     tiles = []
     t.on("request", lambda r: tiles.append(r.url) if "/tiles/" in r.url else None)
+    # A static canvas must stop scheduling its own RAFs, not merely skip GPU draws.
+    t.add_init_script("""{
+      const raf = window.requestAnimationFrame.bind(window);
+      let callbacks = 0;
+      window.requestAnimationFrame = cb => raf(cb.name === 'frame' ?
+        now => { callbacks++; cb(now); } : cb);
+      window.atlasQuiet = () => new Promise(resolve => {
+        let start=callbacks, beats=0;
+        function tick(){ if(++beats===10) resolve(start===callbacks); else raf(tick); }
+        raf(tick);
+      });
+    }""")
     t.goto(sys.argv[1])
 
     def ready():
@@ -76,10 +88,11 @@ with sync_playwright() as p:
     advance(n + 4)
     t.click("#fly")
     require(t.inner_text("#coord") != pos, "相机未前移")
-    t.wait_for_timeout(500)
+    # Wait for TAA's finite settling frames, then observe ten real browser ticks.
+    t.wait_for_function("() => window.atlasQuiet()", polling=150)
     n = frames()
-    t.wait_for_timeout(400)
-    require(n == frames(), "暂停后仍绘制")
+    require(t.evaluate("() => window.atlasQuiet()") and n == frames(),
+            "暂停后仍轮询或绘制")
     t.mouse.move(500, 350)
     t.mouse.down()
     t.mouse.move(590, 335)
