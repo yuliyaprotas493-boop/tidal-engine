@@ -1,5 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>潮汐重影 · Tidal Ghosts</title>
+<link rel="modulepreload" href="./pkg/tidal_engine.js">
+<link rel="preload" as="fetch" type="application/wasm" crossorigin href="./pkg/tidal_engine_bg.wasm">
 <style>
 :root{
   color-scheme:dark;
@@ -1790,9 +1792,8 @@ function syncChapterRibbon(snap){
 
 async function boot(){
   try{
-    const __b64=async u=>{const t=await (await fetch(u)).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
     const m=await import('./pkg/tidal_engine.js');
-    await m.default(await __b64('./pkg/tidal_engine_bg.wasm.b64'));
+    await m.default(); // Use the matching raw WASM and wasm-bindgen's streaming loader.
     await m.start($('scene'));
     engine=m;window.__tidal=m;
     $('scope').disabled=false;$('soarMode').disabled=false;$('cruiseMode').disabled=false;$('flockPhase').disabled=false;$('flockDisturb').disabled=false;
