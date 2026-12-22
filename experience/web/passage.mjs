@@ -84,7 +84,7 @@ export function fieldNotes(route,start,end,coverAt){
 
 // 独立的波罗的海内陆教学路线，不从任何个体定位重采样。
 export function teachingRoute(){
- return [[59,26,500],[58.3,25.2,790],[57.6,24.8,1120],[57,24.3,850],
+ return [[59,26,500],[58.3,25.2,790],[57.6,24.8,1120],[56.96,24.11,650],
   [56.4,24,680],[55.9,23.6,960],[55.2,23.1,1350],[54.7,22.4,800],
   [54,22,560],[53.5,21.6,450],[52.9,21,530],[52.2,20.6,430]].map(([lat,lon,height],i)=>
    ({lat,lon,height,time:new Date(Date.UTC(2014,8,30,17+i))}))
@@ -215,16 +215,20 @@ export function passageWind(hours,yaw){
 }
 
 // 主鸟在雁阵后方。外侧同伴减小转向偏移，横风使队列偏斜，逆风时收紧。
-export function escortSlot(i,time,wind,bank){
+export function escortSlot(i,time,wind,bank,effort=0){
  const row=Math.ceil(i/2),side=i===0?0:i%2?1:-1
  const t=time-.29*row,phase=i*2.4
+ // 同一侧由前向后传递短滑翔，逆风和爬升时缩短休息。
+ const load=Math.max(-1,Math.min(1,effort-.3*Math.tanh(wind.tail/8)))
+ const glide=(1-Math.max(0,load))*(1-Math.min(1,Math.abs(bank)))*
+  clamp((Math.sin(.91*t+side*.45)-.55+.22*Math.max(0,-load))*3)
  const spacing=2.55+.28*Math.tanh(wind.tail/8)
  const sway=Math.sin(t*.83+phase)
  const ahead=22-row*3.1+.37*Math.cos(t*.81+phase)
  return {x:side*row*spacing+.27*sway+ahead*(.012*wind.cross+.17*bank*(1-row*.13)),
-  y:1.48-.63*row+.24*Math.sin(t*.97+phase)+side*row*bank*.28,
+  y:1.48-.63*row-.14*row*effort+.24*Math.sin(t*.97+phase)+side*row*bank*.28,
   z:-ahead,beat:Math.sin(t*(21+i*.16)+phase)*(.56+.09*Math.tanh(-wind.tail/8))*
-   (.6+.4*Math.tanh(2+3*Math.sin(t*1.12+phase)))}
+   (1-.92*glide)*(1+.14*load)}
 }
 
 // 连续轨道镜头，机位变化不改变航线与时钟。
@@ -261,4 +265,43 @@ export function flightBudget(){
   }
   return scales[level]
  }
+}
+
+// 独立教学航线，横越高塔特拉山。高度是镜头设计值。
+export function tatraRoute(){
+ return [[49.53,19.92,1510],[49.41,19.96,1850],[49.33,20.01,2410],
+  [49.24,20.08,2790],[49.15,20.14,2760],[49.05,20.21,2100],[48.96,20.29,1770]]
+  .map(([lat,lon,height],i)=>({lat,lon,height,time:new Date(Date.UTC(2014,8,30,5,15*i))}))
+}
+
+// 只在分类为建成区的像素内布置街区，按近到远的方环遍历。
+export function townLots(out,codes,w,h,u,v,sx,sy,heading,aspect,radius){
+ const x0=Math.floor(u*w),y0=Math.floor((1-v)*h)
+ const east=Math.sin(heading),north=Math.cos(heading)
+ const rings=Math.ceil(radius*Math.max(w*sx,h*sy))+1
+ let count=0
+ function block(x,y){
+  if(x<0||y<0||x>=w||y>=h||codes[y*w+x]!==50)return
+  const dx=((x+.5)/w-u)/sx,dy=(1-(y+.5)/h-v)/sy
+  const front=dx*east+dy*north,right=dx*north-dy*east
+  if(front<-.25||Math.abs(right)>.75+Math.max(0,front)*aspect*.42||dx*dx+dy*dy>(radius+.28)**2)return
+  const dense=x>0&&x<w-1&&(codes[y*w+x-1]===50||codes[y*w+x+1]===50)
+  for(let k=0;k<36&&count*4<out.length;k++){
+   const seed=jitter(x*36+k,y)
+   if(seed>(dense ? .84 : .43))continue
+   const i=count++*4
+   out[i]=(x+(k%6+.48+.22*(seed-.5))/6)/w
+   out[i+1]=1-(y+(Math.floor(k/6)+.5)/6)/h
+   out[i+2]=jitter(y*36+k,x)
+   out[i+3]=dense?1:0
+  }
+ }
+ for(let r=0;r<=rings&&count*4<out.length;r++){
+  for(let k=-r;k<=r;k++){
+   block(x0+k,y0-r)
+   if(r)block(x0+k,y0+r)
+   if(Math.abs(k)<r){block(x0-r,y0+k);block(x0+r,y0+k)}
+  }
+ }
+ return count
 }

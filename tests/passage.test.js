@@ -223,3 +223,39 @@ test('缩短林地绘制半径后保留相同的近景地理锚点',async()=>{
  assert.ok(low.size>100&&low.size<full.size)
  for(const cell of low)assert.ok(full.has(cell))
 })
+
+test('城镇仅按建成区布设，绘制上限有效，远景不延伸到水面',async()=>{
+ const {townLots}=await api
+ const w=3600,h=3000,codes=new Uint8Array(w*h).fill(80)
+ const out=new Float32Array(4*128)
+ const count=()=>townLots(out,codes,w,h,.5,.5,1/1120,1/1000,0,1.6,4)
+ assert.equal(count(),0)
+ for(let i=1491;i<=1498;i++)codes.fill(50,i*w+1796,i*w+1804)
+ assert.equal(count(),128)
+ for(let k=0;k<128;k++){
+  const index=Math.floor((1-out[4*k+1])*h)*w+Math.floor(out[4*k]*w)
+  assert.equal(codes[index],50)
+ }
+ const first=out.slice()
+ count()
+ assert.deepEqual(out,first)
+})
+
+test('塔特拉山为独立教学路线，地形与低地回放分开',async()=>{
+ const {tatraRoute,teachingRoute}=await api
+ const points=tatraRoute()
+ assert.equal(+points.at(-1).time-points[0].time,5400000)
+ assert.ok(points.every(p=>p.lat>48.4&&p.lat<50.2&&p.lon>18.8&&p.lon<21.2))
+ assert.ok(teachingRoute().every(p=>p.lat>51))
+ const data=require('node:fs').readFileSync(require('node:path').join(__dirname,'../experience/web/tatra.png'))
+ assert.equal(data.readUInt32BE(16),1536)
+ assert.equal(data.readUInt32BE(20),1536)
+ assert.equal(data[25],0)
+})
+
+test('同伴在爬升和转向时缩短滑翔，下降时减少翼拍',async()=>{
+ const {escortSlot}=await api
+ const wing=(effort,bank)=>Math.abs(escortSlot(0,1.7,{tail:0,cross:0},bank,effort).beat)
+ assert.ok(wing(1,0)>wing(-1,0))
+ assert.ok(wing(-1,1)>wing(-1,0))
+})
