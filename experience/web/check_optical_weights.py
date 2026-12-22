@@ -10,7 +10,7 @@ HOOK = """const glp=WebGL2RenderingContext.prototype,store=glp.texStorage2D,uplo
 const textures=new WeakMap; window.maps=new Map;
 glp.texStorage2D=function(t,n,f,w,h){
  if(t===this.TEXTURE_2D&&w===3600&&h===3000){
-   const item={n,f,w,h,count:0};textures.set(this.getParameter(this.TEXTURE_BINDING_2D),item);maps.set(f,item);}
+   const item={n:Math.trunc(n),f,w,h,count:0};textures.set(this.getParameter(this.TEXTURE_BINDING_2D),item);maps.set(f,item);}
  return store.apply(this,arguments);};
 glp.texSubImage2D=function(...args){
  const m=textures.get(this.getParameter(this.TEXTURE_BINDING_2D)),view=args.find(ArrayBuffer.isView);
