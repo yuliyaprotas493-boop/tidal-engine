@@ -657,7 +657,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
   <div class="route-meta"><span class="timevalue" id="timeText">--:--:-- UTC</span><div><button id="play" class="btn primary" disabled aria-pressed="false">播放</button>
   <button id="reverse" class="btn" disabled aria-pressed="false">倒放</button>
   <label for="playbackRate" class="note">倍速</label>
-  <select id="playbackRate" disabled><option value="180">180×</option><option value="360" selected>360×</option><option value="720">720×</option><option value="1440">1440×</option></select>
+  <select id="playbackRate" disabled><option value="180">180×</option><option value="360" selected>360×</option><option value="440">440 倍</option><option value="720">720×</option><option value="1440">1440×</option></select>
   <label class="motion-choice" for="motionEnabled"><input id="motionEnabled" type="checkbox" checked disabled> <span id="motionBadge">拍翼动作 · 示意</span></label><div class="note" id="fixReadout" role="status">等待本地 23 点轨迹</div></div></div>
   <input id="timeline" type="range" min="0" max="39600000" value="0" disabled class="slider" style="grid-column:1/-1" aria-label="3104 UTC 时间轴">
   <div class="foot" style="grid-column:1/-1"><span id="pointInfo">真实 GPS 点 · 高度为椭球高 · 中间点仅做球面估算。3D 为示意压缩投影（真实 860.14 km 跨度→场景 220 m；轨迹 y = 固定显示偏移 +18 m，非高度；真实椭球高 422.8–1603.0 m 仅作读数）</span><span>23 fixes · ~30 min sample = 860.14 km　/　12 hourly fixes = 858.24 km (separate downsample)</span></div>
@@ -762,6 +762,10 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #passageNote{color:#ffdbab}
 @media(max-height:590px){#journeyPlot,#passageControls small{display:none}#journeyReport{top:43%;max-height:42dvh}#passageIntro{margin:18vh 7vw 0}#passageIntro p{margin:12px 0}}
 @media(max-width:540px){#journeyReport{top:39%;max-height:43dvh}#journeyMoments button{font-size:12px;padding:4px}#journey small{font-size:10px}#journey header,#journey footer{padding:12px 4vw}#passageIntro label{display:inline-block}}
+#journey #airToggle{position:absolute;right:5vw;top:17vh;z-index:2;font-size:12px;padding:5px 11px}
+#journey.view-only #airToggle{display:none}
+#journey #tourStart{background:#efcb95;color:#172638;border:0;font-weight:700;margin-bottom:10px}
+#journey #passageDemo{background:#13212ec9;color:white}
 #journey #viewOnly{position:absolute;right:5vw;bottom:3vh;z-index:2;min-height:36px;color:#f2eada;border-color:#ffffff35;background:#09111ca6}
 #journey.view-only #passageControls,#journey.view-only #passageExit,#journey.view-only #passageStatus{display:none}
 #journey.view-only header{background:none;font-size:11px;opacity:.85}
@@ -786,14 +790,15 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <canvas id="mapCanvas" hidden tabindex="0"></canvas><canvas id="passageCanvas" tabindex="0"></canvas>
 <header><button id="passageExit">进入观测站</button><strong id="passageID">潮汐重影　/　3104</strong><button hidden id="escortMode" title="F 键切换模拟雁阵与单飞"></button><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
 <section id="passageIntro"><strong>11 小时　/　23 次定位</strong><h1>随它飞过这一夜</h1>
-<p>从暮色追到清晨。沿 860 公里的记录连续伴飞，沿途地表随位置变化。选择已核验的 3104 摘录，数据只在本机读取。</p>
-<button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
-<div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。模拟航线为独立教学路线。</small></section>
+<p>跟随白额雁飞过林地与湖泊。90 秒伴飞使用教学航线。载入 3104 档案可回放约 860 公里的真实记录，数据只在本机读取。</p>
+<button id="tourStart">90 秒伴飞</button> <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
+<div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。按 H 显示仪表，C 切换镜头，F 切换雁阵。</small></section>
 <section id="journeyReport" hidden><strong>飞行手记　/　UTC</strong><h2 id="journeyEnd"></h2><div id="journeyTotal"></div><small>点选时间重看这一段。地表和日照为估算。</small><div id="journeyMoments"></div></section>
+<button id="airToggle" title="模拟风声" hidden aria-pressed="false">风声关</button>
 <button id="viewOnly" hidden aria-pressed="false" title="H 键切换观景">观景</button>
 <footer id="passageControls" hidden><canvas id="journeyPlot" width="388" height="112" aria-label="航点椭球高变化"></canvas><div id="journeyFix"></div><div id="passageNote"></div><span id="passageTime"></span><span id="passageDistance"></span>
 <input type="range" id="passageRange" min="0" step="1" aria-label="航程时间">
-<button id="passageToggle">暂停</button> <select id="passageSpeed" aria-label="时间倍率"><option value="1">实时</option><option value="60">60 倍</option><option value="180" selected>180 倍</option><option value="720">720 倍</option><option value="1440">1440 倍</option></select>
+<button id="passageToggle">暂停</button> <select id="passageSpeed" aria-label="时间倍率"><option value="1">实时</option><option value="60">60 倍</option><option value="180" selected>180 倍</option><option value="440">440 倍</option><option value="720">720 倍</option><option value="1440">1440 倍</option></select>
 <button id="passageShot" title="按 C 切换跟飞、两侧和近景">第三人称</button>
 <small id="passageCredits">拖动环视 · 滚轮远近 · C 切换机位 · ESA WorldCover 2021 © ESA / AWS Terrain Tiles · Mapzen · 镜头高度、振翅、植被、光照为模拟</small></footer>
 </dialog>

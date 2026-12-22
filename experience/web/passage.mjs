@@ -219,3 +219,14 @@ export function escortSlot(i,time,wind,bank){
   z:-ahead,beat:Math.sin(t*(21+i*.16)+phase)*(.56+.09*Math.tanh(-wind.tail/8))*
    (.6+.4*Math.tanh(2+3*Math.sin(t*1.12+phase)))}
 }
+
+// 连续轨道镜头，机位变化不改变航线与时钟。
+export function tourShot(progress){
+ const keys=[[0,0,-.09,1],[.12,.22,-.13,1.23],[.24,1.16,-.11,.82],
+  [.38,0,-.23,1.36],[.52,-.21,-.045,1],[.66,-1.14,-.12,.81],
+  [.79,-.16,-.24,1.29],[.91,.12,-.075,.79],[1,0,-.09,1]]
+ const t=Math.max(0,Math.min(1,progress))
+ const i=Math.max(1,keys.findIndex(k=>k[0]>=t)),a=keys[i-1],b=keys[i]
+ const u=(t-a[0])/(b[0]-a[0])
+ return [1,2,3].map(j=>a[j]+(b[j]-a[j])*u*u*(3-2*u))
+}

@@ -1,5 +1,5 @@
 import {voyageLog,mapView} from './passage-log.js'
-import {passage,readPassage,fieldNotes,teachingRoute,flightProfile,flightEffort,flightClock,escortCamera} from './passage.mjs'
+import {passage,readPassage,fieldNotes,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  let view=screen
@@ -11,6 +11,18 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  let cameraTime=0,preset=0
  speed.onchange=()=>clock.rate(+speed.value,performance.now())
  let record=null,world=null
+ let touring=false,sound,audible=false
+ const air=$('airToggle')
+ air.onclick=()=>{
+  try{
+   sound??=airSound()
+   sound.resume()
+   audible=!audible
+   air.textContent=audible?'风声开':'风声关'
+   air.setAttribute('aria-pressed',String(audible))
+   sound.update(audible&&running)
+  }catch{air.textContent='音频不可用';air.disabled=true}
+ }
  const clean=$('viewOnly')
  function scenery(on){
   box.classList.toggle('view-only',on)
@@ -27,11 +39,12 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  $('passageExit').onclick=leave
  box.oncancel=e=>{e.preventDefault();leave()}
- function play(on){clock.reset();clock.rate(+speed.value,performance.now());running=on;toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){clock.reset();clock.rate(+speed.value,performance.now());running=on;sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
   ms=Math.min(end,ms+step.travel)
-  const moving=rig.step(cameraTime?Math.max(0,(now-cameraTime)/1000):0,steady.matches||!!drag)
+  if(touring&&!steady.matches)rig.aim(...tourShot((ms-start)/(end-start)))
+  const moving=rig.step(cameraTime?Math.max(0,(now-cameraTime)/1000):0,steady.matches||!!drag||touring)
   cameraTime=now
   if(ms===end){play(false);scenery(false)}
   clean.hidden=ms===end
@@ -42,6 +55,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(p){
    const {pitch,side,range}=rig.camera
    p.escort=companions;p.side=side;p.range=range
+   sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
    const cover=render(p,step.seconds,0,pitch,step.seconds)
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
@@ -57,7 +71,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
  toggle.onclick=()=>{if(ms===end)ms=start;play(!running);redraw()}
  slider.oninput=()=>{play(false);ms=start+Number(slider.value);redraw()}
- document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0})
+ document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0;sound?.update(audible&&running&&!document.hidden)})
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
  const escort=$('escortMode')
  let companions=false
@@ -72,11 +86,13 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  const shots=[[0,-.09,1],[1.26,-.135,.76],[-1.26,-.135,.76],[0,-.21,.68]]
  const titles=['第三人称','右侧','左侧','近景']
  shot.onclick=()=>{
+  touring=false
   preset=(preset+1)%shots.length
   rig.aim(...shots[preset]);shot.textContent=titles[preset]
   cameraTime=performance.now();view.focus();redraw()
  }
  function custom(){
+  touring=false
   preset=-1;shot.textContent='复位'
   cameraTime=performance.now()
   if(!running)redraw()
@@ -106,7 +122,11 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  const input=$('passageFile')
  input.onchange=()=>{if(input.files[0])launch(input.files[0])}
- $('passageDemo').onclick=()=>launch(localFile)
+ $('tourStart').onclick=()=>{
+  if(loading)return
+  touring=true;speed.value='440';launch(localFile)
+ }
+ $('passageDemo').onclick=()=>{if(!loading){touring=false;launch(localFile)}}
  if(localFile){
   $('passageLocal').hidden=true
   $('passageDemo').textContent='跟随 3104 启程'
@@ -122,7 +142,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    play(ms<end);view.focus();redraw()
   }else if(data)launch(null,data,at)
   else if(render){
-   render=null;record=null;escort.hidden=true;screen.hidden=view.hidden=true
+   render=null;record=null;air.hidden=escort.hidden=true;screen.hidden=view.hidden=true
    $('passageIntro').hidden=false;$('passageControls').hidden=true
    $('journeyReport').hidden=true
    status.textContent='白额雁 · 请选择航程'
@@ -158,13 +178,39 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
     $('passageID').textContent+=' · 航图'
     $('passageCredits').textContent='航图模式 · 线条为定位之间的估算路径 · ESA WorldCover 2021 © ESA'
    }
+   air.hidden=false
    escort.hidden=shot.hidden=view!==screen
    formation(demo&&view===screen)
+   if(touring&&view===screen){
+    shot.textContent=steady.matches?'第三人称':'自动跟飞'
+    scenery(true)
+   }
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false
    screen.hidden=view!==screen;view.hidden=false;play(ms<end);view.focus();redraw()
   }catch(error){status.textContent=error.message;screen.hidden=true}
   finally{loading=false;input.disabled=false;$('passageDemo').disabled=false}
+ }
+}
+
+// 仅在用户操作后启动。风噪为合成示意，不使用外部录音。
+function airSound(){
+ const ctx=new AudioContext(),src=ctx.createBufferSource()
+ const buffer=ctx.createBuffer(1,ctx.sampleRate*4,ctx.sampleRate)
+ const data=buffer.getChannelData(0)
+ for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+ src.buffer=buffer;src.loop=true
+ const tone=ctx.createBiquadFilter(),gain=ctx.createGain()
+ tone.type='lowpass';tone.Q.value=.3;gain.gain.value=0
+ src.connect(tone).connect(gain).connect(ctx.destination)
+ src.start()
+ return {
+  resume:()=>ctx.resume(),
+  update(on,effort=0,bank=0){
+   const t=ctx.currentTime
+   tone.frequency.setTargetAtTime(480+180*bank+130*effort,t,.35)
+   gain.gain.setTargetAtTime(on ? .27+.06*effort:0,t,.09)
+  }
  }
 }

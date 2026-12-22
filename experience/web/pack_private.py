@@ -1,4 +1,4 @@
-"""仅在本人设备生成离线 HTML。输出内含定位，禁止放进公开仓。"""
+"""--demo 生成无定位档案的教学版。传入私人档案时禁止分享输出。"""
 from pathlib import Path
 from base64 import b64encode
 import json, sys, hashlib, re
@@ -8,10 +8,12 @@ studio=web.parent/'flight-studio'
 out=Path(sys.argv[2]).resolve()
 if web.parents[1] in out.parents or out.suffix.lower()!='.html':
     raise SystemExit('请指定仓库之外的新 HTML 文件')
-rows=json.loads(Path(sys.argv[1]).read_text())
-raw=json.dumps(rows,separators=(',',':'))
-if hashlib.sha256(raw.replace('.0,',',').replace('.0]',']').encode()).hexdigest()!='c173eaa69ce7991a3228418802cf18547174cbba301bce58661f25f990cf53ef':
-    raise SystemExit('需要已核验的 3104 track-points.json')
+public=sys.argv[1]=='--demo'
+if not public:
+    rows=json.loads(Path(sys.argv[1]).read_text())
+    raw=json.dumps(rows,separators=(',',':'))
+    if hashlib.sha256(raw.replace('.0,',',').replace('.0]',']').encode()).hexdigest()!='c173eaa69ce7991a3228418802cf18547174cbba301bce58661f25f990cf53ef':
+        raise SystemExit('需要已核验的 3104 track-points.json')
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
@@ -42,6 +44,11 @@ doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewp
 doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
 doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+ui
 doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'+js
-doc+='startPassage({parseTrack,greatCircle,GAP,localFile:new Blob(['+json.dumps(raw)+'])})</script></html>'
+if public:
+    doc=doc.replace('3104 私人离线版','秋迁伴飞 · 教学版')
+    doc=doc.replace('进入观测站','返回首页')
+    doc+='startPassage({parseTrack,greatCircle,GAP,boot:()=>location.reload()})</script></html>'
+else:
+    doc+='startPassage({parseTrack,greatCircle,GAP,localFile:new Blob(['+json.dumps(raw)+'])})</script></html>'
 with out.open('x',encoding='utf-8') as f:
     f.write(doc)

@@ -170,3 +170,16 @@ test('七只同伴在极限转向及侧风下保持翼展间距，可重复取�
   }
  }
 })
+
+test('90 秒伴飞镜头连续，起止回到第三人称，不超出手动镜头范围',async()=>{
+ const {tourShot}=await api
+ assert.deepEqual(tourShot(0),[0,-.09,1])
+ assert.deepEqual(tourShot(1),tourShot(0))
+ let prev=tourShot(0)
+ for(let k=1;k<=5400;k++){
+  const shot=tourShot(k/5400),[a,p,r]=shot
+  assert.ok(Math.abs(a)<=1.55&&p>=-.38&&p<=.015&&r>=.66&&r<=1.65)
+  assert.ok(shot.every((x,i)=>Math.abs(x-prev[i])<.005))
+  prev=shot
+ }
+})

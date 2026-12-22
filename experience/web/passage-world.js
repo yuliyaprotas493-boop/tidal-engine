@@ -91,10 +91,14 @@ void main(){
  float grain=1.-smoothstep(.008,.09,length(fwidth(p)));
  float fine=mix(.5,noise(p*32.),grain),coarse=noise(p*.91);
  vec2 bend=vec2(noise(p*4.),noise(p*6.+7.))-.5;
- vec2 warped=uv0+(bend*.16+.05*(fine-.5))/vec2(1120.,1000.);
+ // 湖岸保留分类约束，低频曲折叠加近景小尺度侵蚀。
+ vec2 shore=vec2(noise(p*1.42+12.),noise(p*1.76-18.))-.5;
+ vec2 warped=uv0+(bend*.128+shore*.21+.045*(fine-.5))*scaleUV;
  vec4 layers=texture2D(biomes,warped);
  float code=floor(texture2D(cover,uv0).r*255.+.5);
- float forest=smoothstep(.18,.83,layers.r),water=smoothstep(.28,.72,layers.g);
+ float forest=smoothstep(.13,.91,layers.r);
+ float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
+ float water=smoothstep(.32,.66,coast);
  float town=smoothstep(.19,.94,layers.b);
  // 田界和林冠采用不同的物理尺度。连续扭曲坐标，保留跨地块的道路和树篱。
  vec2 drift=vec2(noise(p*.22),noise(p*.29+37.))-.5;
@@ -147,7 +151,7 @@ void main(){
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
  float waveLod=clamp(log2(max(1.,length(fwidth(p))*90.)),0.,5.);
- if(layers.g>.24||code==90.){
+ if(layers.g>.17||code==90.){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
   vec3 refl=reflect(d,normalize(vec3(.015*bend.x+.032*ripple.x,1.,.016*bend.y+.035*ripple.y)));
   float grazing=pow(clamp(1.+d.y,0.,1.),4.);
@@ -159,8 +163,10 @@ void main(){
   vec3 lake=mix(vec3(.006,.021,.034),vec3(.024,.084,.072),shallows);
   lake=mix(lake,reflection,.48+.47*grazing);
   lake+=vec3(1.,.67,.35)*pow(max(0.,dot(refl,sun)),220.)*.75;
-  float bank=1.-smoothstep(.015,.18,abs(layers.g-.43));
-  c*=1.-bank*.23;
+  float bank=1.-smoothstep(.018,.19,abs(coast-.39));
+  vec3 reeds=mix(vec3(.06,.054,.029),vec3(.24,.196,.09),textureFine)*light;
+  c=mix(c,reeds,bank*(.38+.48*fine));
+  lake+=vec3(.028,.035,.029)*bank*(.24+fine)*shade;
   c=mix(c,lake,water);
   if(code==90.)c=mix(c,lake,.36);
  }
@@ -343,6 +349,8 @@ export async function makeWorld(canvas){
   float extent=(1.-smoothstep(1.3,2.57,length(offset)))*density;
   // 不同地块的树高和受光变化，避免整片林地像复制出来的同一排树。
   float stand=texture2D(grainMap,st*3.2).r;
+  vec4 edge=textureLod(biomes,st,0.);
+  extent*=smoothstep(.24,.87,edge.r)*(1.-smoothstep(.08,.38,edge.g));
   float width=extent*(14.+stand*6.+shade*13.);
   float crownH=position.y*extent*(12.+stand*12.+rnd(key+4.)*18.);
   vec2 index=floor(4.*vec2(shade,rnd(key+5.)));
