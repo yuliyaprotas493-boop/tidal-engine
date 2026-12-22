@@ -464,10 +464,11 @@ pub fn scatter_biome_props(
                 });
             }
             BiomeId::Adriatic => {
-                let (part, yaw_use, y_off) = if i < 2 {
-                    ("B05_AdriaticStoneVilla", if i == 0 { 22.0 } else { -35.0 }, -0.05)
-                } else {
-                    ("B04_AdriaticOliveTerrace", yaw, 0.0)
+                let (part, yaw_use, y_off) = match i {
+                    0 => ("B05_AdriaticStoneVilla", 22.0, -0.05),
+                    1 => ("B17_AdriaticHarborPierBoat", -24.0, 0.0),
+                    2 => ("B04_AdriaticOliveTerrace", yaw, 0.0),
+                    _ => ("B05_AdriaticStoneVilla", -35.0, -0.05),
                 };
                 out.push(BiomePlacement {
                     source: BiomeAssetSource::HeroKit,
@@ -481,13 +482,14 @@ pub fn scatter_biome_props(
                 });
             }
             BiomeId::Levant => {
+                let part = if i % 2 == 0 { "B18_LevantPapyrusStorkMarsh" } else { "B06_LevantAcaciaWadi" };
                 out.push(BiomePlacement {
                     source: BiomeAssetSource::HeroKit,
-                    part: "B06_LevantAcaciaWadi",
+                    part,
                     x: ax,
                     z: az,
                     yaw_deg: yaw,
-                    scale: 1.05 + 0.28 * rand01(s + 1),
+                    scale: 1.05 + 0.24 * rand01(s + 1),
                     y_off: 0.0,
                     tint: [1.0, 1.0, 1.0],
                 });
@@ -528,13 +530,14 @@ pub fn scatter_biome_props(
                 });
             }
             BiomeId::Alpine => {
+                let part = if i == 1 { "B16_AlpineIbexStoneCairn" } else { "B11_AlpineCragLarch" };
                 out.push(BiomePlacement {
                     source: BiomeAssetSource::HeroKit,
-                    part: "B11_AlpineCragLarch",
+                    part,
                     x: ax,
                     z: az,
                     yaw_deg: yaw,
-                    scale: 1.05 + 0.25 * rand01(s + 1),
+                    scale: 1.04 + 0.22 * rand01(s + 1),
                     y_off: -0.03,
                     tint: [1.0, 1.0, 1.0],
                 });
@@ -658,13 +661,19 @@ pub fn scatter_biome_props(
                     }
                 }
                 BiomeId::Levant => {
-                    if haw < 2.4 && r_pick < 0.22 {
+                    if haw < 3.0 && r_pick < 0.24 {
                         BiomePlacement {
-                            source: BiomeAssetSource::ReusedMarshPools,
-                            part: "M22_V3_PoolCluster",
-                            x, z, yaw_deg, scale: sc_var * 0.92, y_off: 0.02, tint: [1.12, 1.02, 0.82],
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B18_LevantPapyrusStorkMarsh",
+                            x, z, yaw_deg, scale: sc_var * 1.02, y_off: 0.01, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if r_pick < 0.42 {
+                    } else if r_pick < 0.34 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B20_EgyptDesertDuneShrubs",
+                            x, z, yaw_deg, scale: sc_var * 0.96, y_off: -0.02, tint: [0.95, 0.94, 0.92],
+                        }
+                    } else if r_pick < 0.48 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B06_LevantAcaciaWadi",
@@ -685,13 +694,19 @@ pub fn scatter_biome_props(
                     }
                 }
                 BiomeId::Egypt => {
-                    if haw < 5.5 && r_pick < 0.34 {
+                    if haw < 5.5 && r_pick < 0.28 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B07_EgyptDatePalm",
                             x, z, yaw_deg, scale: sc_var * 1.12, y_off: 0.0, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if haw < 2.6 && r_pick < 0.42 && (gx + gz).rem_euclid(5) == 0 {
+                    } else if r_pick < 0.40 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B20_EgyptDesertDuneShrubs",
+                            x, z, yaw_deg, scale: sc_var * 1.06, y_off: -0.02, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if haw < 2.6 && r_pick < 0.46 && (gx + gz).rem_euclid(5) == 0 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B13_NileFeluccaBoat",
@@ -718,13 +733,19 @@ pub fn scatter_biome_props(
                     }
                 }
                 BiomeId::Wadden => {
-                    if haw < 2.6 && r_pick < 0.28 {
+                    if haw < 2.4 && r_pick < 0.24 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B09_WaddenGroynesDike",
                             x, z, yaw_deg: (gx as f32 * 12.0).rem_euclid(360.0), scale: sc_var * 1.04, y_off: 0.0, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if haw < 3.2 && r_pick < 0.46 {
+                    } else if haw < 3.4 && r_pick < 0.42 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B15_WaddenSaltmarshFlock",
+                            x, z, yaw_deg, scale: sc_var * 1.05, y_off: 0.01, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if haw < 4.0 && r_pick < 0.50 {
                         BiomePlacement {
                             source: BiomeAssetSource::ReusedMarshPools,
                             part: "M22_V2_FenChain",
@@ -745,13 +766,19 @@ pub fn scatter_biome_props(
                     }
                 }
                 BiomeId::Alpine => {
-                    if r_pick < 0.34 {
+                    if r_pick < 0.30 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B11_AlpineCragLarch",
                             x, z, yaw_deg, scale: sc_var * 1.08, y_off: -0.04, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if slope > 0.0020 || r_pick < 0.52 {
+                    } else if r_pick < 0.42 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B16_AlpineIbexStoneCairn",
+                            x, z, yaw_deg, scale: sc_var * 1.02, y_off: -0.02, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if slope > 0.0020 || r_pick < 0.54 {
                         BiomePlacement {
                             source: BiomeAssetSource::ReusedBoulders,
                             part: rock_part,
@@ -772,13 +799,25 @@ pub fn scatter_biome_props(
                     }
                 }
                 BiomeId::Sahel => {
-                    if r_pick < 0.24 {
+                    if r_pick < 0.22 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B12_SahelBaobab",
                             x, z, yaw_deg, scale: sc_var * 1.06, y_off: 0.0, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if r_pick < 0.42 {
+                    } else if r_pick < 0.36 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B19_SahelTermiteMoundGrass",
+                            x, z, yaw_deg, scale: sc_var * 1.05, y_off: -0.02, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if haw < 3.0 && r_pick < 0.46 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B18_LevantPapyrusStorkMarsh",
+                            x, z, yaw_deg, scale: sc_var * 0.98, y_off: 0.01, tint: [1.08, 0.98, 0.84],
+                        }
+                    } else if r_pick < 0.56 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B06_LevantAcaciaWadi",

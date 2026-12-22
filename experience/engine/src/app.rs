@@ -112,6 +112,10 @@ struct Engine {
     forward: f32,
     strafe: f32,
     turn: f32,
+    soaring_mode: bool,
+    soaring_alt_m: f32,
+    fly_vertical: f32,
+    flyway_cruise: bool,
     sun_phase: f32,
     flow_speed: f32,
     wind_strength: f32,
@@ -426,6 +430,10 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         forward: 0.0,
         strafe: 0.0,
         turn: 0.0,
+        soaring_mode: false,
+        soaring_alt_m: 22.0,
+        fly_vertical: 0.0,
+        flyway_cruise: false,
         sun_phase: 0.36,
         flow_speed: DEFAULT_FLOW_SPEED,
         wind_strength: DEFAULT_WIND_STRENGTH,
@@ -460,6 +468,42 @@ pub fn set_input(forward: f32, strafe: f32, turn: f32) {
 }
 
 #[wasm_bindgen]
+pub fn set_fly_vertical(v: f32) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.fly_vertical = v.clamp(-1.0, 1.0);
+    });
+}
+
+#[wasm_bindgen]
+pub fn set_soaring_mode(on: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.soaring_mode = on;
+        if !on {
+            e.flyway_cruise = false;
+            let ground = e.terrain.sample_height(e.position.x, e.position.z);
+            e.position.y = ground + EYE_HEIGHT_M;
+        } else {
+            e.soaring_alt_m = e.soaring_alt_m.clamp(8.0, 120.0);
+            let ground = e.terrain.sample_height(e.position.x, e.position.z);
+            e.position.y = ground + e.soaring_alt_m;
+            if e.pitch > -0.10 { e.pitch = -0.22; }
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn set_flyway_cruise(on: bool) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.flyway_cruise = on;
+        if on {
+            e.soaring_mode = true;
+            if e.soaring_alt_m < 18.0 { e.soaring_alt_m = 26.0; }
+            e.pitch = -0.24;
+        }
+    });
+}
+
+#[wasm_bindgen]
 pub fn set_resolution(width: u32, height: u32) {
     if let Some(canvas) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("scene")).and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok()) {
         canvas.set_width(width.clamp(320, 2560));
@@ -478,7 +522,7 @@ pub fn set_scope(on: bool) {
 #[wasm_bindgen]
 pub fn reset_view() {
     ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
-        e.position = Vec3::new(0.0, e.terrain.sample_height(0.0, 3.0) + EYE_HEIGHT_M, 3.0);
+        e.soaring_mode = false; e.flyway_cruise = false; e.soaring_alt_m = 22.0; e.position = Vec3::new(0.0, e.terrain.sample_height(0.0, 3.0) + EYE_HEIGHT_M, 3.0);
         e.yaw = 0.0;
         e.pitch = DEFAULT_PITCH_RAD;
         e.forward = 0.0;
@@ -998,6 +1042,34 @@ impl Engine {
                 self.last_replay_frame_utc_ms = None;
                 self.follow_cam.reset();
             }
+        } else if self.soaring_mode {
+            self.yaw += self.turn * dt * 1.45;
+            if self.flyway_cruise {
+                // Auto-glide latitude smoothly north-to-south across all 8 biomes (69.1°N -> 15.2°N)
+                let mut next_lat = self.flyway_lat_deg - dt * 1.35;
+                if next_lat < 15.2 { next_lat = 69.08; }
+                let (north, south, t, _) = crate::biome::BiomeUniform::from_latitude_deg(next_lat as f64);
+                self.biome_from = north;
+                self.active_biome = south;
+                self.biome_blend_t = t;
+                self.biome_auto_advance = false;
+                self.flyway_lat_deg = next_lat;
+            }
+            let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
+            let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
+            let fwd_input = if self.flyway_cruise && self.forward.abs() < 0.05 { 0.35 } else { self.forward };
+            let displacement = (forward * fwd_input + right * self.strafe) * (20.0 * dt);
+            let mut nx = (self.position.x + displacement.x).clamp(-TILE_HALF_M * 0.42, TILE_HALF_M * 0.42);
+            let mut nz = (self.position.z + displacement.z).clamp(-TILE_HALF_M * 0.42, TILE_HALF_M * 0.42);
+            if self.flyway_cruise && (nx.abs() > 140.0 || nz < -150.0 || nz > 90.0) {
+                nx = 0.0;
+                nz = 24.0;
+            }
+            self.soaring_alt_m = (self.soaring_alt_m + self.fly_vertical * 16.0 * dt).clamp(5.0, 120.0);
+            let ground = self.terrain.sample_height(nx, nz).max(WATER_LEVEL_M);
+            let target_y = ground + self.soaring_alt_m;
+            let smooth_y = self.position.y + (target_y - self.position.y) * (1.0 - (-dt * 5.0).exp());
+            self.position = Vec3::new(nx, smooth_y.max(ground + 4.0), nz);
         } else {
             self.yaw += self.turn * dt * 1.55;
             let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
