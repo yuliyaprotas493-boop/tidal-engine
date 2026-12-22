@@ -64,7 +64,8 @@ jobs:
         run: |
           set -euo pipefail
           node --test tests/*.test.js
-          python3 -m pip install --quiet numpy
+          python3 -m pip install --quiet numpy pillow
+          python3 experience/web/check_tatra.py
           python3 experience/atlas/tools/test_bounce.py
           python3 experience/atlas/tools/verify.py
 
