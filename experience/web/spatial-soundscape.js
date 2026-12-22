@@ -486,6 +486,62 @@
         } catch (_) {}
         return;
       }
+      if (kind === 'curlew_song') {
+        try {
+          var tc0 = ctx.currentTime || 0;
+          var cPan = (payload && typeof payload.pan === 'number') ? Math.max(-0.85, Math.min(0.85, payload.pan)) : 0;
+          var notes = [1420, 1680, 1920, 1560];
+          for (var ni = 0; ni < notes.length; ni++) {
+            var tn = tc0 + ni * 0.16;
+            var co = ctx.createOscillator();
+            var cg = ctx.createGain();
+            co.type = 'sine';
+            co.frequency.setValueAtTime(notes[ni] * 0.94, tn);
+            co.frequency.exponentialRampToValueAtTime(notes[ni], tn + 0.12);
+            cg.gain.setValueAtTime(0.0006, tn);
+            cg.gain.linearRampToValueAtTime(0.028, tn + 0.04);
+            cg.gain.exponentialRampToValueAtTime(0.0006, tn + 0.15);
+            co.connect(cg);
+            if (typeof ctx.createStereoPanner === 'function') {
+              var sp = ctx.createStereoPanner();
+              sp.pan.value = cPan;
+              cg.connect(sp); sp.connect(masterFilter);
+            } else {
+              cg.connect(masterFilter);
+            }
+            co.start(tn); co.stop(tn + 0.17);
+          }
+        } catch (_) {}
+        return;
+      }
+      if (kind === 'water_bird_splash') {
+        try {
+          var ts = ctx.currentTime || 0;
+          var sPan = (payload && typeof payload.pan === 'number') ? Math.max(-0.85, Math.min(0.85, payload.pan)) : 0;
+          var len = Math.max(1024, Math.floor((ctx.sampleRate || 44100) * 0.28));
+          var buf = ctx.createBuffer(1, len, ctx.sampleRate || 44100);
+          var dat = buf.getChannelData(0);
+          for (var i = 0; i < len; i++) dat[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35)) * 0.5;
+          var src = ctx.createBufferSource();
+          src.buffer = buf;
+          var filt = ctx.createBiquadFilter();
+          filt.type = 'bandpass'; filt.frequency.value = 1150; filt.Q.value = 1.1;
+          var sg = ctx.createGain();
+          sg.gain.setValueAtTime(0.001, ts);
+          sg.gain.linearRampToValueAtTime(0.042, ts + 0.03);
+          sg.gain.exponentialRampToValueAtTime(0.001, ts + 0.27);
+          src.connect(filt); filt.connect(sg);
+          if (typeof ctx.createStereoPanner === 'function') {
+            var sp2 = ctx.createStereoPanner();
+            sp2.pan.value = sPan;
+            sg.connect(sp2); sp2.connect(masterFilter);
+          } else {
+            sg.connect(masterFilter);
+          }
+          src.start(ts); src.stop(ts + 0.29);
+        } catch (_) {}
+        return;
+      }
       if (kind === 'dive_pullout') {
         try {
           var td = ctx.currentTime || 0;

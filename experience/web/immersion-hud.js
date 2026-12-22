@@ -1184,6 +1184,29 @@
     };
   }
 
+  // Natural documentary sunlit atmospheric glare / crepuscular lens sweep (strictly 0 in night & 3104 replay)
+  function computeSunGlare(yawRad, sunPhase, pitchDeg, night, replayActive) {
+    var zero = { intensity: 0, xNorm: 0, warm: false };
+    if (replayActive || night) return zero;
+    var heading = headingDegFromYaw(yawRad);
+    var sp = num(sunPhase);
+    if (heading === null || sp === null) return zero;
+    // Sun sweeps East (95°) -> South (180°) -> West (265°) across sunPhase 0.08..0.92
+    var sunAz = 95 + Math.max(0, Math.min(1, sp)) * 170;
+    var diff = ((sunAz - heading + 540) % 360) - 180;
+    if (Math.abs(diff) > 68) return zero;
+    var align = Math.cos((diff / 68) * (Math.PI * 0.5));
+    var golden = 1 - Math.min(1, Math.abs(sp - 0.5) * 1.15);
+    var lowSunBoost = (sp < 0.28 || sp > 0.72) ? 1.0 : (0.45 + 0.35 * (1 - golden));
+    var pitchGate = (typeof pitchDeg === 'number' && pitchDeg < -28) ? 0.25 : 1.0;
+    var intensity = Number(clamp01(align * align * lowSunBoost * pitchGate * 0.65).toFixed(3));
+    return {
+      intensity: intensity,
+      xNorm: Number(Math.max(-1, Math.min(1, diff / 68)).toFixed(3)),
+      warm: (sp < 0.28 || sp > 0.72)
+    };
+  }
+
   // Real-time spatial proximity to live 3D flock & raptor + low-altitude micro-fauna gating
   function computeWildlifeProximity(radar, yawRad, airborne, aglM, replayActive) {
     var empty = {
@@ -1307,6 +1330,14 @@
           payload: { pan: Number((Math.sin(nowMs * 0.003) * 0.65).toFixed(2)) }
         });
       }
+      // 2d. Shoreline skimming waterbird splash & melodic curlew song near water edge
+      if (ctx.shorelineSkim && ctx.season !== 'winter' && (nowMs - lastMicroMs >= 4800)) {
+        lastMicroMs = nowMs;
+        events.push({
+          kind: (callSeq % 2 === 0) ? 'water_bird_splash' : 'curlew_song',
+          payload: { pan: Number((Math.cos(nowMs * 0.0021) * 0.68).toFixed(2)) }
+        });
+      }
 
       // 3. Organic biome-specific multi-species calls (attenuates cleanly above 420m AGL)
       if ((aglM === null || aglM < 420) && (nowMs - lastCallMs >= minGapMs)) {
@@ -1350,6 +1381,7 @@
     EXPEDITION_MOMENTS: EXPEDITION_MOMENTS,
     createExpeditionTracker: createExpeditionTracker,
     BIOME_WILDLIFE_GUILDS: BIOME_WILDLIFE_GUILDS,
+    computeSunGlare: computeSunGlare,
     computeCascadeProximity: computeCascadeProximity,
     computeWildlifeProximity: computeWildlifeProximity,
     createWildlifeChorus: createWildlifeChorus,
