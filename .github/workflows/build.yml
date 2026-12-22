@@ -106,6 +106,16 @@ jobs:
           name: tidal-engine-web-${{ github.sha }}
           path: |
             experience/web/index.html
+            experience/web/passage*.js
+            experience/web/passage.mjs
+            experience/web/formation.mjs
+            experience/web/local-ground.mjs
+            experience/web/*.png
+            experience/web/landcover/*.png
+            experience/flight-studio/flock.js
+            experience/flight-studio/ecology.mjs
+            experience/flight-studio/lib/
+            experience/flight-studio/models/white-fronted-goose.glb
             experience/web/pkg/tidal_engine.js
             experience/web/pkg/tidal_engine_bg.wasm
             experience/atlas/web/index.html

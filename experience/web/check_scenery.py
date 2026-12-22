@@ -12,6 +12,8 @@ with sync_playwright() as pw:
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.set_default_timeout(60000)
     page.goto(sys.argv[1].rstrip('/')+'/web/?journey=1')
+    page.wait_for_selector('#flockHud[data-offset]')
+    page.click('#passageExit')
     page.click('#passageDemo')
     page.wait_for_selector('#passageCanvas[data-sample]')
     page.click('#passageToggle')

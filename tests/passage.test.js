@@ -259,3 +259,23 @@ test('同伴在爬升和转向时缩短滑翔，下降时减少翼拍',async()=>
  assert.ok(wing(1,0)>wing(-1,0))
  assert.ok(wing(-1,1)>wing(-1,0))
 })
+
+test('在线近景覆盖低地区域，跨越经纬边界时一次读取相邻四块',async()=>{
+ const {coverWindow}=await import('../experience/web/local-ground.mjs')
+ const {readFileSync}=require('node:fs'),{join}=require('node:path')
+ const tiles=coverWindow(.5,2/3).tiles.map(t=>t.key).sort()
+ assert.deepEqual(tiles,['56-23','56-24','57-23','57-24'])
+ for(let y=51;y<60;y++)for(let x=15;x<33;x++){
+  const b=readFileSync(join(__dirname,'../experience/web/landcover',y+'-'+x+'.png'))
+  assert.equal(b.readUInt32BE(16),1500)
+  assert.equal(b.readUInt32BE(20),1500)
+ }
+})
+test('近景分类覆盖区域底图，林木和建筑中心避开水面',async()=>{
+ const {visibleGroves,groveCapacity,townLots}=await api
+ const out=new Float32Array(2*groveCapacity),codes=new Uint8Array(256)
+ codes.fill(10)
+ assert.equal(visibleGroves(out,codes,16,16,.5,.5,1/1120,1/1000,0,-.3,0,1.6,560,2.57,()=>80),0)
+ codes.fill(50)
+ assert.equal(townLots(out,codes,16,16,.5,.5,1/1120,1/1000,0,1.6,4,()=>80),0)
+})

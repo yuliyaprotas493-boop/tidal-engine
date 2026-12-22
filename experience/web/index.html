@@ -1,17 +1,5 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>潮汐重影 · Tidal Ghosts</title>
-<template id="stationPreloads">
-<link rel="modulepreload" href="./pkg/tidal_engine.js">
-<link rel="preload" as="fetch" type="application/wasm" crossorigin href="./pkg/tidal_engine_bg.wasm">
-</template>
-<script>
-const startsInPassage = !location.search || new URLSearchParams(location.search).has('journey');
-function preloadStation(){
-  const t=document.getElementById('stationPreloads');
-  if(t)t.replaceWith(t.content);
-}
-if(!startsInPassage)preloadStation();
-</script>
 <style>
 :root{
   color-scheme:dark;
@@ -471,6 +459,7 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
 body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!important;pointer-events:none!important}
 </style><link rel="icon" href="data:,"></head>
 <body>
+<template id="archivedStation">
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · RESEARCH LAB</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>TRACK B</span></div></header>
 <main class="wrap">
 <div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">北卡累利阿 · 草甸</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">芬兰观测点</button><button id="scope" class="mode-btn" disabled aria-pressed="false">望远镜 3×</button><a class="mode-btn" href="../atlas/web/" style="text-decoration:none">区域航览</a><button id="soarMode" class="mode-btn" disabled aria-pressed="false">自由飞翔 (F)</button><button id="cruiseMode" class="mode-btn" disabled aria-pressed="false">自动迁徙巡航</button><button id="ambientAudio" class="mode-btn" aria-pressed="false" title="合成声景 · 非真实录音：随高度、俯冲空速、积云层与八大生态区连续变化">自然声景(合成)</button><button id="flockPhase" class="mode-btn" disabled title="点击切到下一生态阶段">雁群：巡航结队</button><button id="flockDisturb" class="mode-btn" disabled title="触发群体警戒与集体起飞">惊扰起飞</button><button class="mode-btn" id="panelJourney">连续伴飞</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">伴飞 3104</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
@@ -736,6 +725,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <script src="./immersion-hud.js"></script>
 <script src="./acceptance-probe.js"></script>
 
+</template>
 <script type="importmap">{"imports":{"three":"../flight-studio/lib/three.module.min.js"}}</script>
 <style>
 #journey{position:fixed;inset:0;width:100vw;height:100dvh;max-height:none;max-width:none;border:0;padding:0;margin:0;background:radial-gradient(ellipse at 67% 94%,#855947,#24384a 37%,#09131f 80%);color:#f5f1df;font:14px/1.65 system-ui;overflow:auto}
@@ -805,7 +795,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #journey #tourStart{background:#efcb95;color:#172638;border:0;font-weight:700;margin-bottom:10px}
 #journey #passageDemo{background:#13212ec9;color:white}
 #journey #viewOnly{position:absolute;right:5vw;bottom:3vh;z-index:2;min-height:36px;color:#f2eada;border-color:#ffffff35;background:#09111ca6}
-#journey.view-only #passageControls,#journey.view-only #passageExit,#journey.view-only #passageStatus{display:none}
+#journey.view-only #passageControls,#journey.view-only #passageStatus{display:none}
 #journey.view-only header{background:none;font-size:11px;opacity:.85}
 #journey.view-only #viewOnly{opacity:.62;font-size:12px}
 #journey.view-only #viewOnly:is(:hover,:focus){opacity:1}
@@ -823,22 +813,29 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 @media(max-width:410px){
  #journey #passageControls :is(button,select),#journey #viewOnly{font-size:12px;padding:5px 8px}
 }
+#journey #passageIntro{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:22px;margin:0;max-height:88dvh;overflow:auto;background:#061522f5;box-sizing:border-box;border:1px solid #ffffff26;border-radius:18px;z-index:9}
+#journey #passageIntro h1{font-size:26px;margin:0 0 12px}
+#journey #continueFlight{float:right}
+#journey.menu-open>:not(canvas):not(#passageIntro){visibility:hidden}
+#journey.menu-open canvas{pointer-events:none}
+#flightError{color:#ffc899}
 </style>
 <dialog id="journey" aria-label="3104 连续夜航">
 <canvas id="mapCanvas" hidden tabindex="0"></canvas><canvas id="passageCanvas" tabindex="0"></canvas>
-<header><button id="passageExit">进入观测站</button><strong id="passageID">潮汐重影　/　3104</strong><button hidden id="escortMode" title="F 键切换模拟雁阵与单飞"></button><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
-<section id="passageIntro"><strong>11 小时　/　23 次定位</strong><h1>随它飞过这一夜</h1>
+<header><button id="passageExit">飞行菜单</button><strong id="passageID">潮汐重影　/　3104</strong><button hidden id="escortMode" title="F 键切换模拟雁阵与单飞"></button><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
+<section id="passageIntro" hidden><button id="continueFlight">继续飞行</button><h1>飞行菜单</h1><div id="flightError" role="alert"></div>
 <p>挑战中用 ← → 抵消横风，按住 ↑ 振翅追赶。跟群至少 60% 并在队内抵达。挑战与 90 秒伴飞使用教学航线。载入 3104 档案可回放约 860 公里的真实记录，数据只在本机读取。</p>
-<button id="gameStart" title="左右调整方向，按住上键振翅。保持跟群至少 60% 并在队内抵达。">雁阵挑战</button> <button id="tatraStart">飞越塔特拉山</button> <button id="tourStart">90 秒伴飞</button> <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
+<button id="gameStart" title="左右调整方向，按住上键振翅。保持跟群至少 60% 并在队内抵达。">重新挑战</button> <button id="tatraStart">飞越塔特拉山</button> <button id="tourStart">90 秒伴飞</button> <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
 <div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。按 M 打开地图，按 ? 查看操作。</small></section>
 <section id="journeyReport" hidden><strong>飞行手记　/　UTC</strong><h2 id="journeyEnd"></h2><div id="journeyTotal"></div><small>点选时间重看这一段。地表和日照为估算。</small><div id="journeyMoments"></div></section>
 <nav id="flightTools" hidden aria-label="飞行工具">
 <button id="mapKey" aria-controls="flightInset" aria-expanded="false" aria-keyshortcuts="M">地图 M</button>
 <button id="helpKey" aria-controls="flightHelp" aria-expanded="false" aria-label="操作帮助">?</button>
+<button id="lowFlight" aria-pressed="false" hidden title="L 键切换低空慢飞">低飞 L</button>
 <button id="quickPause" aria-keyshortcuts="Space">暂停</button>
 <figure id="flightInset" hidden><button id="mapScale" aria-label="放大附近航线" aria-pressed="false"><canvas width="320" height="320" id="insetPlot" aria-label="北向航线图，金色为已飞航段，虚线为剩余航段"></canvas></button><figcaption id="insetText"></figcaption></figure>
 <div id="flightHelp" hidden>
-<b>飞行操作</b><br>M　开关地图，点图放大<br>空格　暂停或继续<br>
+<b>飞行操作</b><br>M　开关地图，点图放大<br>L　低地教学慢飞<br>空格　暂停或继续<br>
 <div id="cameraKeys">C　切换镜头<br>R　回到后方<br>F　切换雁阵<br>拖动环视，滚轮缩放<br><button id="resetView">复位镜头</button></div>
 <div id="gameKeys">← →　调整方向<br>↑　按住振翅</div>
 <div id="hideKeys">H　显示或隐藏仪表</div>
@@ -863,9 +860,56 @@ Esc　收起面板<br><button id="helpClose">知道了</button></div>
 </dialog>
 
 <script type="module">
+const FIRST=Date.UTC(2014,8,30,17), LAST=Date.UTC(2014,9,1,4), GAP=90*60*1000;
+function parseTrack(text){
+  const cleaned=text.replace(/^\uFEFF/,'').trim();
+  let rows;
+  if(cleaned[0]==='['){
+    const parsed=JSON.parse(cleaned);
+    if(!Array.isArray(parsed))throw Error('JSON 必须是时间、纬度、经度、椭球高四列的数组');
+    rows=parsed;
+  }else{
+    const [header,...lines]=cleaned.split(/\r?\n/);
+    if(!header?.includes(',')||lines.length!==23)throw Error('CSV 必须包含表头和 23 条记录');
+    rows=lines.map(line=>{
+      const a=line.split(',').map(s=>s.trim().replace(/^"|"$/g,''));
+      if(a.length<4||!a[0]||!a[1]||!a[2])throw Error('定位行字段不完整');
+      const time=a[0].replace(' ','T');const iso=/(?:Z|[+-]\d\d:\d\d)$/i.test(time)?time:time+'Z';
+      return [Date.parse(iso),Number(a[1]),Number(a[2]),a[3]===''?null:Number(a[3])];
+    });
+  }
+  if(rows.length!==23)throw Error('需要原始半小时采样的 23 个定位；不会自动补点');
+  const arr=rows.map((a,i)=>{
+    if(!Array.isArray(a)||a.length!==4)throw Error('第 '+(i+1)+' 行字段不完整');
+    const [time,lat,lon,height]=a;
+    if(!Number.isSafeInteger(time)||!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180||!(height===null||Number.isFinite(height)))throw Error('第 '+(i+1)+' 行时间或坐标无效');
+    if(i&&time<=rows[i-1][0])throw Error('定位时间不严格递增');
+    return {time:new Date(time),lat,lon,height};
+  });
+  const start=+arr[0].time, end=+arr.at(-1).time;
+  if(start<FIRST||start>=FIRST+60000||end<LAST||end>=LAST+60000||end-start!==LAST-FIRST)throw Error('起止不符合 2014-09-30 17:00 至 10-01 04:00 UTC / 11 小时');
+  let km=0,gaps=0;
+  for(let i=1;i<arr.length;i++){const a=arr[i-1],b=arr[i];if(+b.time-+a.time>GAP){gaps++;continue;}const rad=Math.PI/180;const t=Math.sin((b.lat-a.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lon-a.lon)*rad/2)**2;km+=2*6371.0088*Math.asin(Math.sqrt(Math.min(1,Math.max(0,t))));}
+  if(!gaps && Math.abs(km-860.14)>.35)throw Error('折线距离与 Fig1 的约 860.14 km 不符，不启用伴飞');
+  return {rows,arr,km,gaps};
+}
+let routeArc=null;
+function greatCircle(a,b,f){
+  const r=Math.PI/180;
+  if(routeArc?.a!==a||routeArc.b!==b){
+    const v=p=>[Math.cos(p.lat*r)*Math.cos(p.lon*r),Math.cos(p.lat*r)*Math.sin(p.lon*r),Math.sin(p.lat*r)];
+    const u=v(a),w=v(b),dot=Math.max(-1,Math.min(1,u[0]*w[0]+u[1]*w[1]+u[2]*w[2])),omega=Math.acos(dot),sin=Math.sin(omega);
+    routeArc={a,b,u,w,omega,sin};
+  }
+  const {u,w,omega,sin}=routeArc;
+  const q=sin<1e-8?u.map((x,i)=>x+(w[i]-x)*f):u.map((x,i)=>Math.sin((1-f)*omega)/sin*x+Math.sin(f*omega)/sin*w[i]);
+  return{lat:Math.atan2(q[2],Math.hypot(q[0],q[1]))/r,lon:Math.atan2(q[1],q[0])/r};
+}
+
+// 仅保留旧版研究工具源码，不初始化旧场景或加载资源。
+async function archivedLab(){
 const $=id=>document.getElementById(id);
 let engine=null,points=[],playing=false,reverse=false,flightMode=false,utc=0,last=0,raf=0,measure=false,perfStart=0,frameTimes=[],lastFrame=0,lastUi=0;
-const FIRST=Date.UTC(2014,8,30,17), LAST=Date.UTC(2014,9,1,4), GAP=90*60*1000;
 let rate=360, pending=null, loadGeneration=0, validated=false;
 
 // Accessibility & Sensory State
@@ -1096,38 +1140,6 @@ function renderMotionStatus(snapshot){
 }
 $('motionEnabled').addEventListener('change',syncBirdMotion);
 
-function parseTrack(text){
-  const cleaned=text.replace(/^\uFEFF/,'').trim();
-  let rows;
-  if(cleaned[0]==='['){
-    const parsed=JSON.parse(cleaned);
-    if(!Array.isArray(parsed))throw Error('JSON 必须是时间、纬度、经度、椭球高四列的数组');
-    rows=parsed;
-  }else{
-    const [header,...lines]=cleaned.split(/\r?\n/);
-    if(!header?.includes(',')||lines.length!==23)throw Error('CSV 必须包含表头和 23 条记录');
-    rows=lines.map(line=>{
-      const a=line.split(',').map(s=>s.trim().replace(/^"|"$/g,''));
-      if(a.length<4||!a[0]||!a[1]||!a[2])throw Error('定位行字段不完整');
-      const time=a[0].replace(' ','T');const iso=/(?:Z|[+-]\d\d:\d\d)$/i.test(time)?time:time+'Z';
-      return [Date.parse(iso),Number(a[1]),Number(a[2]),a[3]===''?null:Number(a[3])];
-    });
-  }
-  if(rows.length!==23)throw Error('需要原始半小时采样的 23 个定位；不会自动补点');
-  const arr=rows.map((a,i)=>{
-    if(!Array.isArray(a)||a.length!==4)throw Error('第 '+(i+1)+' 行字段不完整');
-    const [time,lat,lon,height]=a;
-    if(!Number.isSafeInteger(time)||!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180||!(height===null||Number.isFinite(height)))throw Error('第 '+(i+1)+' 行时间或坐标无效');
-    if(i&&time<=rows[i-1][0])throw Error('定位时间不严格递增');
-    return {time:new Date(time),lat,lon,height};
-  });
-  const start=+arr[0].time, end=+arr.at(-1).time;
-  if(start<FIRST||start>=FIRST+60000||end<LAST||end>=LAST+60000||end-start!==LAST-FIRST)throw Error('起止不符合 2014-09-30 17:00 至 10-01 04:00 UTC / 11 小时');
-  let km=0,gaps=0;
-  for(let i=1;i<arr.length;i++){const a=arr[i-1],b=arr[i];if(+b.time-+a.time>GAP){gaps++;continue;}const rad=Math.PI/180;const t=Math.sin((b.lat-a.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lon-a.lon)*rad/2)**2;km+=2*6371.0088*Math.asin(Math.sqrt(Math.min(1,Math.max(0,t))));}
-  if(!gaps && Math.abs(km-860.14)>.35)throw Error('折线距离与 Fig1 的约 860.14 km 不符，不启用伴飞');
-  return {rows,arr,km,gaps};
-}
 function updatePlaybackUI(){
   syncBirdMotion();
   $('play').textContent=playing&&!reverse?'暂停':'播放';
@@ -1180,18 +1192,6 @@ function sampleAt(t){
   return {point:greatCircle(a,b,(t-+a.time)/dt),state:'estimated'};
 }
 function fmt(t){return new Date(t).toISOString().slice(0,19).replace('T',' ')+' UTC'}
-let routeArc=null;
-function greatCircle(a,b,f){
-  const r=Math.PI/180;
-  if(routeArc?.a!==a||routeArc.b!==b){
-    const v=p=>[Math.cos(p.lat*r)*Math.cos(p.lon*r),Math.cos(p.lat*r)*Math.sin(p.lon*r),Math.sin(p.lat*r)];
-    const u=v(a),w=v(b),dot=Math.max(-1,Math.min(1,u[0]*w[0]+u[1]*w[1]+u[2]*w[2])),omega=Math.acos(dot),sin=Math.sin(omega);
-    routeArc={a,b,u,w,omega,sin};
-  }
-  const {u,w,omega,sin}=routeArc;
-  const q=sin<1e-8?u.map((x,i)=>x+(w[i]-x)*f):u.map((x,i)=>Math.sin((1-f)*omega)/sin*x+Math.sin(f*omega)/sin*w[i]);
-  return{lat:Math.atan2(q[2],Math.hypot(q[0],q[1]))/r,lon:Math.atan2(q[1],q[0])/r};
-}
 let routeLayout=null;
 function getRouteLayout(w,h){
   if(routeLayout?.source===points&&routeLayout.w===w&&routeLayout.h===h)return routeLayout;
@@ -2592,36 +2592,9 @@ async function boot(){
   }
   if(!raf)raf=requestAnimationFrame(tick);
 }
-// 观测站只启动一次，历史时间轴在两种视图间同步。模拟航线不写回科研面板。
-let station,openPassage
-async function returnToStation(record,at){
-  if(record){
-    loadGeneration++
-    pending=record
-  }
-  if(!station)preloadStation()
-  station??=boot()
-  await station
-  if(!record||pending!==record||!engine)return
-  try{
-    if(!validated||points!==record.arr)installTrack()
-    utc=at
-    engine.seek_replay_time?.(utc)
-    drawTime()
-  }catch(error){$('fixReadout').textContent=error.message}
 }
-async function enterPassage(){
-  if($('journey').open)return
-  pauseReplay()
-  document.exitPointerLock?.()
-  engine?.set_input?.(0,0,0)
-  if(openPassage)return openPassage(pending,validated?utc:undefined)
-  const {startPassage}=await import('./passage-ui.js')
-  if($('journey').open)return
-  openPassage=startPassage({parseTrack,greatCircle,GAP,boot:returnToStation,initial:pending,position:validated?utc:undefined})
-}
-$('panelJourney').onclick=$('followJourney').onclick=enterPassage
-if(startsInPassage)enterPassage()
-else returnToStation()
+// 唯一入口。直接在当前画布开始飞行。
+const {startPassage}=await import('./passage-ui.js')
+startPassage({parseTrack,greatCircle,GAP})
 </script>
 </body></html>

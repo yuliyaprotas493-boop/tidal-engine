@@ -1,9 +1,9 @@
 import {flockGame} from './formation.mjs'
 import {makeInset,voyageLog,mapView} from './passage-log.js'
 import {passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
-export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
+export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
- const game=flockGame(box),exitLabel=$('passageExit').textContent,credits=$('passageCredits').textContent
+ const game=flockGame(box),credits=$('passageCredits').textContent
  let alpine=false,playingGame=false
  let view=screen
  let demo=false,points,log
@@ -11,6 +11,16 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  const status=$('passageStatus'),slider=$('passageRange'),toggle=$('passageToggle')
  const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
+ let low=false,descent=0
+ const lowKey=$('lowFlight')
+ function lowFlight(on){
+  low=on
+  lowKey.textContent=on?'升高 L':'低飞 L'
+  lowKey.setAttribute('aria-pressed',String(on))
+  speed.disabled=on
+  clock.rate(low?3:+speed.value,performance.now())
+ }
+ lowKey.onclick=()=>{lowFlight(!low);view.focus()}
  let cameraTime=0,preset=0
  speed.onchange=()=>clock.rate(+speed.value,performance.now())
  let record=null,world=null
@@ -85,31 +95,22 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  $('helpClose').onclick=()=>setHelp(false)
  $('resetView').onclick=()=>{setHelp(false);preset=-1;shot.click()}
  $('quickPause').onclick=()=>{toggle.click();view.focus()}
+ const intro=$('passageIntro')
+ let wasRunning=false
  function leave(){
   if(loading)return
-  dismissTools()
-  if(alpine||playingGame){
-   if(alpine){
-    world?.dispose();world=null;alpine=touring=false
-    box.classList.remove('view-only')
-    clean.textContent='观景';clean.setAttribute('aria-pressed','false')
-    rig.aim(0,-.09,1);rig.step(0,true);shot.textContent='第三人称';preset=0
-    $('journeyReport').hidden=true
-   }
-   cancelAnimationFrame(frame);play(false);game.hide()
-   box.classList.remove('piloting')
-   playingGame=false;render=null;record=null;speed.value='180'
-   $('passageIntro').hidden=false;$('passageControls').hidden=true
-   screen.hidden=air.hidden=escort.hidden=clean.hidden=true
-   $('passageExit').textContent=exitLabel
-   $('passageID').textContent='潮汐重影　/　3104'
-   status.textContent='白额雁 · 请选择航程'
+  if(!intro.hidden){
+   if(!render)return
+   box.classList.remove('menu-open');intro.hidden=true
+   play(wasRunning&&ms<end);view.focus();redraw()
    return
   }
-  cancelAnimationFrame(frame);play(false);box.close();scenery(false);clean.hidden=true
-  if(localFile)return location.reload()
-  boot(render?record:null,Math.round(ms))
+  wasRunning=running||resume
+  dismissTools();cancelAnimationFrame(frame);play(false)
+  intro.hidden=false;box.classList.add('menu-open')
+  $('continueFlight').hidden=false;$('continueFlight').focus()
  }
+ $('continueFlight').onclick=leave
  $('passageExit').onclick=leave
  box.oncancel=e=>{
   e.preventDefault()
@@ -117,10 +118,11 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   else if(!map.hidden)setMap(false)
   else leave()
  }
- function play(on){clock.reset();clock.rate(+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
+  if(!intro.hidden)return
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
-  const before=ms
+  descent+=((low?1:0)-descent)*(1-Math.exp(-step.seconds*1.5))
   ms=Math.min(end,ms+step.travel)
   if(touring&&!steady.matches){
    const camera=tourShot((ms-start)/(end-start))
@@ -129,7 +131,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   }
   const moving=rig.step(cameraTime?Math.max(0,(now-cameraTime)/1000):0,steady.matches||!!drag||touring)
   cameraTime=now
-  if(ms===end){play(false);scenery(false)}
+  if(ms===end){play(false);lowFlight(false);scenery(false)}
   clean.hidden=ms===end
   tools.hidden=ms===end
   if(ms===end)dismissTools()
@@ -141,9 +143,9 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
   if(p){
-   if(playingGame)game.paint(p,(ms-before)/440000,(ms-start)/(end-start),running)
+   if(playingGame)game.paint(p,step.seconds,(ms-start)/(end-start),running)
    const {pitch,side,range}=rig.camera
-   p.escort=companions;p.side=side;p.range=range
+   p.descent=descent;p.escort=companions;p.side=side;p.range=range
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
    const cover=render(p,step.seconds,0,pitch,step.seconds)
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
@@ -160,7 +162,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(running||moving)frame=requestAnimationFrame(draw)
  }
  function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
- toggle.onclick=()=>{if(ms===end)ms=start;play(!running);redraw()}
+ toggle.onclick=()=>{if(ms===end){lowFlight(false);descent=0;ms=start}play(!running);redraw()}
  slider.oninput=()=>{play(false);ms=start+Number(slider.value);redraw()}
  document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0;sound?.update(audible&&running&&!document.hidden)})
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
@@ -205,7 +207,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  box.onkeydown=e=>{
   e.stopPropagation()
-  if(!render||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return
+  if(!intro.hidden||!render||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return
   if(e.key==='Escape'&&(!help.hidden||!map.hidden)){
    e.preventDefault()
    if(!help.hidden)setHelp(false)
@@ -216,6 +218,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(ms!==end&&e.code==='KeyM'){$('mapKey').click();return}
   if(ms!==end&&(e.key==='?'||e.code==='Slash')){$('helpKey').click();return}
   if(!help.hidden)return
+  if(e.code==='KeyL'&&!lowKey.hidden&&ms!==end){lowKey.click();return}
   if(e.code==='KeyR'&&!playingGame&&view===screen){$('resetView').click();return}
   if(playingGame){
    if(e.code==='Space'&&e.target===view){e.preventDefault();$('flockPause').click()}
@@ -227,81 +230,73 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
   if(e.key==='Escape'&&box.classList.contains('view-only')){e.preventDefault();scenery(false)}
  }
- $('tatraStart').onclick=()=>{
+ function choose(mode,file){
   if(loading)return
-  world?.dispose?.();world=null;view=screen
-  alpine=true;touring=true;speed.value='60';$('mapOnly').checked=false
-  launch(null)
+  const nextAlpine=mode==='mountain'
+  const nextGame=mode==='game'
+  const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
+  if(nextAlpine!==alpine||mapOnly!==(view!==screen)){
+   world?.dispose?.();world=null;view=screen
+  }
+  render=null;record=null
+  game.hide();box.classList.remove('piloting','menu-open','view-only')
+  intro.hidden=true;screen.hidden=$('mapCanvas').hidden=true
+  $('journeyReport').hidden=true;$('passageControls').hidden=true
+  air.hidden=escort.hidden=clean.hidden=true
+  clean.textContent='观景';clean.setAttribute('aria-pressed','false')
+  rig.aim(0,-.09,1);rig.step(0,true);shot.textContent='第三人称';preset=0
+  lowFlight(false);descent=0
+  playingGame=nextGame;alpine=nextAlpine;touring=alpine||mode==='tour'
+  speed.value=alpine?'60':playingGame||touring?'440':'180'
+  $('mapOnly').checked=mapOnly
+  launch(file)
  }
- $('gameStart').onclick=()=>{
-  if(loading)return
-  $('mapOnly').checked=false
-  if(view!==screen){world=null;view=screen}
-  rig.aim(0,-.09,1);rig.step(0,true)
-  playingGame=true;touring=false;speed.value='440'
-  launch(null)
- }
+ $('tatraStart').onclick=()=>choose('mountain')
+ $('gameStart').onclick=()=>choose('game')
  $('flockPause').onclick=()=>{
   if(ms===end)return
   play(!running);view.focus();redraw()
  }
  $('flockAgain').onclick=()=>{
-  game.reset();ms=start;play(true);view.focus();redraw()
+  lowFlight(false);descent=0;game.reset();ms=start;play(true);view.focus();redraw()
  }
  const input=$('passageFile')
- input.onchange=()=>{if(input.files[0])launch(input.files[0])}
- $('tourStart').onclick=()=>{
-  if(loading)return
-  touring=true;speed.value='440';launch(localFile)
- }
- $('passageDemo').onclick=()=>{if(!loading){touring=false;launch(localFile)}}
+ input.onchange=()=>{if(input.files[0])choose('track',input.files[0])}
+ $('tourStart').onclick=()=>choose('tour',localFile)
+ $('passageDemo').onclick=()=>choose('demo',localFile)
  if(localFile){
   $('gameStart').hidden=$('tatraStart').hidden=true
   $('passageLocal').hidden=true
   $('passageDemo').textContent='跟随 3104 启程'
-  $('passageExit').hidden=true
+
   $('passageIntro').querySelector('small').textContent='个人离线版 · 内含原始定位，请勿公开转发'
   $('passageIntro').querySelector('p').textContent='从暮色追到清晨。沿着真实定位飞过 860 公里。定位之间为推算，终点不代表已降落。'
  }
- function open(data,at){
-  if(box.open)return
-  box.showModal()
-  if(render&&record===data){
-   if(data&&Number.isFinite(at))ms=Math.max(start,Math.min(end,at))
-   play(ms<end);view.focus();redraw()
-  }else if(data)launch(null,data,at)
-  else if(render){
-   render=null;record=null;air.hidden=escort.hidden=true;screen.hidden=view.hidden=true
-   $('passageIntro').hidden=false;$('passageControls').hidden=true
-   $('journeyReport').hidden=true
-   status.textContent='白额雁 · 请选择航程'
-  }
- }
- open(initial??null,position)
- return open
- async function launch(file,data=null,at){
+ box.showModal()
+ choose(localFile?'tour':'game',localFile)
+ async function launch(file){
   if(loading)return
   dismissTools()
+  $('flightError').textContent=''
   input.value='';loading=true;input.disabled=true;$('passageDemo').disabled=true
   try{
    status.textContent='正在本机核验定位…'
-   demo=!file&&!data
-   record=demo?null:data??await readPassage(file,parseTrack)
+   demo=!file
+   record=demo?null:await readPassage(file,parseTrack)
    const arr=alpine?tatraRoute():demo?teachingRoute():record.arr
    points=arr
    $('passageID').textContent=demo?'教学模拟 · 非实测':'白额雁　/　3104'
    status.textContent='正在加载沿途地形…'
    route=passage(arr,greatCircle,GAP)
    start=ms=+arr[0].time;end=+arr.at(-1).time;slider.max=end-start
-   if(Number.isFinite(at))ms=Math.max(start,Math.min(end,at))
-   if($('mapOnly').checked!==(view!==screen)){world=null;view=screen}
    if(!world&&!$('mapOnly').checked){
     try{
      const {makeWorld}=await import('./passage-world.js')
      world=await makeWorld(screen,alpine)
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
    }
-   if((playingGame||alpine)&&!world){
+   if(playingGame&&!world)playingGame=false
+   if(alpine&&!world){
     alpine=touring=false
     playingGame=false
     throw Error('此模式需要三维加速。可选轻量航图体验模拟航线。')
@@ -316,13 +311,14 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    }
    if(playingGame){
     game.reset();box.classList.add('piloting')
-    $('passageExit').textContent='退出挑战'
+
    }
+   lowKey.hidden=!demo||alpine||view!==screen
    air.hidden=false
    escort.hidden=shot.hidden=view!==screen
    formation(demo&&view===screen)
    if(alpine){
-    $('passageExit').textContent='返回首页'
+
     $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · 山地植被、积雪与飞行路线为模拟'
    }else if(view===screen)$('passageCredits').textContent=credits
    if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
@@ -332,9 +328,13 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    }
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
-   $('passageIntro').hidden=true;$('passageControls').hidden=false
+   $('passageIntro').hidden=true;$('passageControls').hidden=false;clean.hidden=false
    screen.hidden=view!==screen;view.hidden=false;play(ms<end);view.focus();redraw()
-  }catch(error){playingGame=false;game.hide();box.classList.remove('piloting');status.textContent=error.message;screen.hidden=true}
+  }catch(error){
+   game.hide();box.classList.remove('piloting');screen.hidden=true
+   intro.hidden=false;$('continueFlight').hidden=true
+   $('flightError').textContent=error.message;box.classList.add('menu-open')
+  }
   finally{loading=false;input.disabled=false;$('passageDemo').disabled=false}
  }
 }

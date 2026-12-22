@@ -19,6 +19,8 @@ with sync_playwright() as pw:
             if r.url.startswith('http') and r.url != url else None)
     page.route(url, lambda r: r.fulfill(path=path, content_type='text/html'))
     page.goto(url)
+    page.wait_for_selector('#flockHud[data-offset]')
+    page.click('#passageExit')
     page.click('#tourStart')
     page.wait_for_selector('#passageCanvas[data-sample]')
     page.keyboard.press('h')

@@ -1,9 +1,11 @@
+import {localGround} from './local-ground.mjs'
 import {townLots,flightBudget,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
 uniform vec2 origin,scaleUV,heading;
-uniform sampler2D cover,relief,biomes,grainMap,materials,woodland;
+uniform vec4 detailBounds;
+uniform sampler2D detailMap,cover,relief,biomes,grainMap,materials,woodland;
 uniform vec2 wind;
 uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
 uniform float sidereal,vertical;
@@ -146,6 +148,13 @@ void main(){
  vec4 layers=texture2D(biomes,warped);
  float mask=texture2D(cover,warped).r;
  float wet=smoothstep(.27,.86,mask);
+ // 近处按真实分类采样。远处和未下载区域回到区域底图。
+ vec2 localUV=(uv0-detailBounds.xy)*detailBounds.zw;
+ vec4 patchData=texture2D(detailMap,localUV);
+ float blend=(1.-smoothstep(.38,.49,max(abs(localUV.x-.5),abs(localUV.y-.5))))*
+  (1.-smoothstep(5.,9.,dist))*smoothstep(.02,.24,patchData.a);
+ layers=mix(layers,vec4(patchData.rgb,smoothstep(.52,.91,patchData.a)),blend);
+ wet=mix(wet,1.-smoothstep(.26,.49,patchData.a),blend);
  float forest=smoothstep(.13,.91,layers.r);
  float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
  float water=smoothstep(.32,.66,coast);
@@ -379,6 +388,17 @@ export async function makeWorld(canvas,alpine=false){
  const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),raster.width,raster.height)
  biomes.flipY=true;biomes.generateMipmaps=true;biomes.needsUpdate=true
  biomes.magFilter=T.LinearFilter;biomes.minFilter=T.LinearMipmapLinearFilter
+ // 固定大小的高程预览用于低空镜头避地。只取周边最高值，不更改定位。
+ raster.width=1536;raster.height=1280
+ ctx.drawImage(dem.image,0,0,1536,1280)
+ const terrain=ctx.getImageData(0,0,1536,1280).data
+ function floorAt(u,v){
+  const i=Math.floor(u*1536),j=Math.floor((1-v)*1280)
+  let h=0
+  for(let x=i-1;x<=i+1;x++)for(let y=j-1;y<=j+1;y++)
+   h=Math.max(h,terrain[(y*1536+x)*4]*2||0)
+  return h
+ }
  raster.width=raster.height=1
  const grain=new Uint8Array(512*512)
  let seed=3104
@@ -390,7 +410,8 @@ export async function makeWorld(canvas,alpine=false){
  grainMap.wrapS=grainMap.wrapT=T.RepeatWrapping
  grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
- const un={woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
+ const nearby=localGround(T,canvas)
+ const un={detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
@@ -449,6 +470,8 @@ export async function makeWorld(canvas,alpine=false){
   // 不同地块的树高和受光变化，避免整片林地像复制出来的同一排树。
   float stand=texture2D(grainMap,st*3.2).r;
   vec4 edge=textureLod(biomes,st,0.);
+  vec4 patchData=textureLod(detailMap,(st-detailBounds.xy)*detailBounds.zw,0.);
+  if(patchData.a>.1)edge=patchData;
   extent*=smoothstep(.24,.87,edge.r)*(1.-smoothstep(.08,.38,edge.g));
   float width=extent*(10.+stand*7.+shade*11.);
   float crownH=position.y*extent*(12.+stand*12.+rnd(key+4.)*18.);
@@ -530,7 +553,7 @@ export async function makeWorld(canvas,alpine=false){
   return names[codes[y*width+x]]||'地表未知'
  }
  const budget=flightBudget()
- let density=1,lag=0,previousStamp=null
+ let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
   const quality=budget(elapsed)
@@ -559,7 +582,11 @@ export async function makeWorld(canvas,alpine=false){
   const slope=horizontal/(.074+Math.max(.001,up))
   un.cloudSun.value.set(Math.sin(p.sun.az)*slope,Math.cos(p.sun.az)*slope,T.MathUtils.smoothstep(up,-.00465,.00465))
   un.dawn.value=Math.max(0,Math.cos(p.sun.az-Math.PI/2))*Math.exp(-((up+.06)**2)/.014)
-  un.eye.value=Math.max(560,p.cameraHeight??1140)
+  const altitude=Math.max(560,p.cameraHeight??1140)
+  const floor=floorAt(u,v)
+  localFloor=Math.max(floor,T.MathUtils.damp(localFloor,floor,1.3,dt))
+  un.eye.value=T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
+  canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
   const wind=passageWind(hours,p.yaw)
   un.wind.value.set(wind.x,wind.y)
@@ -571,8 +598,9 @@ export async function makeWorld(canvas,alpine=false){
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
+  if(!alpine)nearby.update(u,v)
   trees.instanceCount=alpine?0:visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density)
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,nearby.sample)
   if(trees.instanceCount){
    cells.clearUpdateRanges()
    cells.addUpdateRange(0,trees.instanceCount*2)
@@ -581,16 +609,17 @@ export async function makeWorld(canvas,alpine=false){
   if(alpine)canvas.dataset.houses='0'
   else{
    houses.instanceCount=townLots(lots.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-    un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density)
+    un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density,nearby.sample)
    if(houses.instanceCount){
     lots.clearUpdateRanges();lots.addUpdateRange(0,houses.instanceCount*4);lots.needsUpdate=true
    }
    canvas.dataset.houses=String(houses.instanceCount)
   }
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
-  return coverAt(p)
+  return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
+  nearby.dispose()
   layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [land,dem,materials,woodland,grainMap,biomes,mask])t?.dispose()

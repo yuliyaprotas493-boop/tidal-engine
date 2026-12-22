@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-world.js','passage-log.js','passage.mjs','formation.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-world.js','passage-log.js','passage.mjs','formation.mjs','local-ground.mjs']]
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):
@@ -38,7 +38,7 @@ src=(web/'index.html').read_text()
 def excerpt(a,b):
     return src[src.index(a):src.index(b,src.index(a))]
 ui=excerpt('<style>\n#journey','</dialog>')+'</dialog>'
-js=re.search('const FIRST=.*?;',src)[0]+excerpt('function parseTrack','function updatePlaybackUI')+excerpt('let routeArc=null','let routeLayout=null')
+js=excerpt('const FIRST=','// 仅保留旧版研究工具源码')
 doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>潮汐重影 · 3104 私人离线版</title>
 <style>body{margin:0;background:#081323}button,select{font:inherit}*{box-sizing:border-box}</style>'''
 doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
@@ -46,8 +46,7 @@ doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+u
 doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'+js
 if public:
     doc=doc.replace('3104 私人离线版','秋迁伴飞 · 教学版')
-    doc=doc.replace('进入观测站','返回首页')
-    doc+='startPassage({parseTrack,greatCircle,GAP,boot:()=>location.reload()})</script></html>'
+    doc+='startPassage({parseTrack,greatCircle,GAP})</script></html>'
 else:
     doc+='startPassage({parseTrack,greatCircle,GAP,localFile:new Blob(['+json.dumps(raw)+'])})</script></html>'
 with out.open('x',encoding='utf-8') as f:

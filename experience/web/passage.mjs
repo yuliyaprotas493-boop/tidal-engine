@@ -161,7 +161,7 @@ function jitter(x,y){
  // 给单精度坐标留出边界，避免在显卡上取整到相邻格。
  return .005+.99*((n^(n>>>16))>>>0)/4294967296
 }
-export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,aspect,eye,radius=2.57){
+export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,aspect,eye,radius=2.57,sample){
  const east=Math.sin(yaw),north=Math.cos(yaw)
  const cp=Math.cos(pitch),sp=Math.sin(pitch)
  const cr=Math.cos(roll),sr=Math.sin(roll)
@@ -190,7 +190,7 @@ export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,as
    const low=below*cp+front*sp
    if(low*cr+right*sr>depth*f+.04)continue
    if(Math.abs(right*cr)>depth*fx+.04+Math.abs(sr)*(eye*.001+front*Math.abs(sp)))continue
-   if(codes[Math.floor((1-b)*height)*width+Math.floor(a*width)]!==10)continue
+   if((sample?.(a,b)||codes[Math.floor((1-b)*height)*width+Math.floor(a*width)])!==10)continue
    out[2*n]=a;out[2*n+1]=b;n++
   }
  }
@@ -275,23 +275,27 @@ export function tatraRoute(){
 }
 
 // 只在分类为建成区的像素内布置街区，按近到远的方环遍历。
-export function townLots(out,codes,w,h,u,v,sx,sy,heading,aspect,radius){
+export function townLots(out,codes,w,h,u,v,sx,sy,heading,aspect,radius,sample){
  const x0=Math.floor(u*w),y0=Math.floor((1-v)*h)
  const east=Math.sin(heading),north=Math.cos(heading)
  const rings=Math.ceil(radius*Math.max(w*sx,h*sy))+1
  let count=0
  function block(x,y){
-  if(x<0||y<0||x>=w||y>=h||codes[y*w+x]!==50)return
+  if(x<0||y<0||x>=w||y>=h)return
+  const town=codes[y*w+x]===50
+  if(!town&&!sample)return
   const dx=((x+.5)/w-u)/sx,dy=(1-(y+.5)/h-v)/sy
   const front=dx*east+dy*north,right=dx*north-dy*east
   if(front<-.25||Math.abs(right)>.75+Math.max(0,front)*aspect*.42||dx*dx+dy*dy>(radius+.28)**2)return
-  const dense=x>0&&x<w-1&&(codes[y*w+x-1]===50||codes[y*w+x+1]===50)
+  const dense=town&&x>0&&x<w-1&&(codes[y*w+x-1]===50||codes[y*w+x+1]===50)
   for(let k=0;k<36&&count*4<out.length;k++){
    const seed=jitter(x*36+k,y)
    if(seed>(dense ? .84 : .43))continue
-   const i=count++*4
+   const i=count*4
    out[i]=(x+(k%6+.48+.22*(seed-.5))/6)/w
    out[i+1]=1-(y+(Math.floor(k/6)+.5)/6)/h
+   if((sample?.(out[i],out[i+1])||codes[y*w+x])!==50)continue
+   count++
    out[i+2]=jitter(y*36+k,x)
    out[i+3]=dense?1:0
   }
