@@ -146,7 +146,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   paintMap?.focus(!zoom);updateMap(pilot||route.at(ms),ms,Infinity)
  }
  for(const [id,credit] of [['insetPlot','insetAttribution'],['mapCanvas','mapAttribution']]){
-  const el=$(id);el.addEventListener('mapsource',()=>{$(credit).hidden=!el.dataset.mapSource.includes('ETAK')
+  const el=$(id);el.addEventListener('mapsource',()=>{const source=el.dataset.mapSource,labels=[]
+   if(source.includes('OpenStreetMap'))labels.push('© OpenStreetMap contributors')
+   if(source.includes('正射')||source.includes('ETAK'))labels.push('© 爱沙尼亚土地与空间发展局 · 提取 2026-12-22')
+   const attribution=$(credit);attribution.hidden=!labels.length
+   if(labels.length){attribution.href='./cartography/credits.html';attribution.title='公共教学地图 · 许可、来源和实际覆盖，不同于2014年实测';attribution.textContent=labels.join(' / ')}
    if(id==='insetPlot'&&paintMap&&!map.hidden&&route){const p=pilot||route.at(ms);updateCaption(p)}
   })
  }

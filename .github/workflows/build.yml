@@ -129,6 +129,8 @@ jobs:
             experience/web/*.png
             experience/web/cartography/teaching.svg
             experience/web/cartography/README.md
+            experience/web/cartography/topo/*
+            experience/web/cartography/credits.html
             experience/web/koeru-wood-roofs.bin.gz
             experience/web/woodland.webp
             experience/web/estonia-structure.webp

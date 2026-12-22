@@ -11,16 +11,16 @@ export function chartProjection(lon,lat,mpp,w,h){
 }
 export function createChart(el,points,route,src,{mountain=false,publicDetail=false,inset=false,onChange}={}){
  const {width,height,codes}=src,[west,south,east,north]=mountain?[18.8,48.4,21.2,50.2]:[15,51,33,60]
- const g=el.getContext('2d'),bg=document.createElement('canvas'),ctx=bg.getContext('2d')
+ const g=el.getContext('2d'),bg=document.createElement('canvas'),ctx=bg.getContext('2d'),ras=document.createElement('canvas'),rc=ras.getContext('2d')
  const xs=points.map(p=>p.lon),ys=points.map(p=>p.lat),middle=[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2]
  let topo=null,loadingTopo=false,failedTopo=false,showTopo=false
  let lon=middle[0],lat=middle[1],mpp=1,widthCss=0,heightCss=0,ratio=1,hardCap=1,fitScale=1,mode=inset?'overview':'follow',last=null,stamp=0,dirty=true,frame=0,closed=false,near=!inset,currentDetail=0
  const cache=new Map(),pending=new Set(),failed=new Set(),pt=new Map(),abort=new AbortController(),sig=abort.signal
  // A separate, immutable index: a missing fix breaks the path and never creates a made-up segment.
  const trace=[];for(let i=0;i<points.length;i++){const p=points[i];if(i){const a=points[i-1];if(+p.time-+a.time>5400000)trace.push(null);else if(route)for(let j=1;j<8;j++){const ms=+a.time+(+p.time-+a.time)*j/8,mid=route.at(ms);if(mid)trace.push({lon:mid.lon,lat:mid.lat,ms})}}trace.push({lon:p.lon,lat:p.lat,ms:+p.time})}
- const minMpp=publicDetail&&!mountain&&!import.meta.url.startsWith('data:')?4:Math.max(8,(north-south)*M/height/4)
+ const originalMin=publicDetail&&!mountain&&/^https?:/.test(import.meta.url)?4:Math.max(8,(north-south)*M/height/4)
  const baseCode=(x,y)=>{const i=Math.floor((x-west)/(east-west)*width),j=Math.floor((north-y)/(north-south)*height);return i>=0&&i<width&&j>=0&&j<height?codes[j*width+i]:0}
- const detailEnabled=publicDetail&&!mountain&&!import.meta.url.startsWith('data:')
+ const detailEnabled=publicDetail&&!mountain&&/^https?:/.test(import.meta.url)
  function redraw(){if(!closed&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(!el.hidden&&el.getClientRects().length)draw(last,stamp)})}
  function requestTile(key){
   if(!detailEnabled||pending.has(key)||cache.has(key)||failed.has(key)||pending.size>=3)return
@@ -32,20 +32,22 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
   };img.onerror=()=>{pending.delete(key);failed.add(key)}
   img.src=new URL('./landcover/'+key+'.png',import.meta.url).href
  }
- function limits(){lon=clamp(lon,west,east);lat=clamp(lat,south,north);mpp=clamp(mpp,minMpp,Math.max(2500,fitScale*2))}
+ function limits(scale=true){lon=clamp(lon,west,east);lat=clamp(lat,south,north);mpp=clamp(mpp,scale?minimumScale():Math.min(mpp,minimumScale()),Math.max(2500,fitScale*2))}
  function dims(){
   const r=el.getBoundingClientRect(),w=Math.max(1,Math.round(r.width)),h=Math.max(1,Math.round(r.height))
   if(w<=1||h<=1)return false
-  const dpr=Math.min(window.devicePixelRatio||1,2.5,Math.sqrt(1700000/(w*h)))
+  // Ink and labels use real display pixels up to a 4K canvas; the sampled categorical
+  // overview does not need a 4K per-pixel JS loop just to fill large same-class areas.
+  const dpr=Math.min(window.devicePixelRatio||1,3,Math.sqrt(8294400/(w*h)))
   if(w!==widthCss||h!==heightCss||ratio!==dpr){const first=!widthCss;widthCss=w;heightCss=h;ratio=dpr
    hardCap=Math.max(1,Math.min(w,h));fitScale=Math.max(20,(Math.max(...xs)-Math.min(...xs))*M*Math.cos(middle[1]*rad)*1.22/w,(Math.max(...ys)-Math.min(...ys))*M*1.22/h)
    if(first||mode==='overview')mpp=near?Math.min(fitScale,25000/h):fitScale
-   bg.width=el.width=Math.max(1,Math.round(w*dpr));bg.height=el.height=Math.max(1,Math.round(h*dpr));limits();dirty=true
+   bg.width=el.width=Math.max(1,Math.round(w*dpr));bg.height=el.height=Math.max(1,Math.round(h*dpr));const rScale=Math.min(dpr,1,Math.sqrt(900000/(w*h)));ras.width=Math.max(1,Math.round(w*rScale));ras.height=Math.max(1,Math.round(h*rScale));limits();dirty=true
   }return true
  }
  function projection(){return chartProjection(lon,lat,mpp,widthCss,heightCss)}
  function zoom(f,x=widthCss/2,y=heightCss/2){if(!dims())return;const old=projection().geo(x,y);mpp*=f;limits();const newer=projection().geo(x,y);lon+=old[0]-newer[0];lat+=old[1]-newer[1];limits();mode='explore';near=mpp<fitScale*.93;dirty=true;redraw();onChange?.(near)}
- function pan(dx,dy){if(!widthCss)return;const pr=projection();lon-=dx/pr.sx;lat+=dy/pr.sy;limits();mode='explore';dirty=true;redraw()}
+ function pan(dx,dy){if(!widthCss)return;const pr=projection();lon-=dx/pr.sx;lat+=dy/pr.sy;limits(false);mode='explore';dirty=true;redraw()}
  function focus(on=true){if(!dims())return;mode=on?'follow':'overview';near=on;lon=on&&last?last.lon:middle[0];lat=on&&last?last.lat:middle[1];mpp=on?Math.min(fitScale,14000/heightCss):fitScale;limits();dirty=true;redraw();onChange?.(near)}
  // One fixed, local public extract. Never send the viewport (or track) to WFS / a tile provider.
  async function loadTopo(){
@@ -56,6 +58,79 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
    for(const k of ['fields','woods','water','roads','tracks','buildings']){const d=svg.getElementById(k)?.getAttribute('d');if(!d)throw Error('invalid chart');data[k]=new Path2D(d)}
    if(!closed){topo=data;dirty=true;redraw()}
   }catch{failedTopo=true}finally{loadingTopo=false}
+ }
+ // Cartographic data is shipped on our own origin; a private replay never asks for a spatial resource.
+ // These provider-independent coverage windows describe the product, not a position-dependent online query.
+ const localCharts=[['koeru',25.961,58.978,26.026,59.022],['riisa',24.952,58.478,25.000,58.505]]
+ const publicRoadTiles={"middle":[589125,590147,590148,590149,591170,591171,592191,592192,592193,592194,593213,593214,593215,594233,594234,594235,594236,594237,595257],"north":[595255,595256,596277,596278,596279,597297,597298,597299,597300,598320,598321,598322,599342,599343,599344],"south":[584016,584017,585037,585038,585039,585040,586059,586060,586061,587082,587083,588103,588104,588105,589126,589127],"tatra":[581982]}
+ const remoteInk=publicDetail&&/^https?:/.test(import.meta.url),readyLayers=new Map(),loadingLayers=new Set(),lastFailure=new Map()
+ let regionalInk=false,photoInk=false,highContours=false,roadInk=false
+ function inside(x,y,b){return x>=b[1]&&x<=b[3]&&y>=b[2]&&y<=b[4]}
+
+ // Shared public 10-m-class source; 0 remains unknown. Keep this deferred even in public mode.
+ let fineData=null,fineBox=null,fineCell=null,finePending=false,fineRetryAt=0,fineVisible=false
+ function requestFineCover(lo,hi){
+  if(mountain||!remoteInk||closed||mpp>130||fineData||finePending||performance.now()<fineRetryAt||
+     lo[0]>=25.060||hi[0]<=24.922||lo[1]>=58.529||hi[1]<=58.458)return
+  finePending=true
+  import('./study-cover.mjs').then(async m=>{
+   const raw=await m.readStudyClasses(sig);if(closed)return
+   fineData=raw;fineBox=m.RIISA;fineCell=m.studyCell;dirty=true;redraw()
+  }).catch(()=>{fineRetryAt=performance.now()+15000}).finally(()=>{finePending=false})
+ }
+ function minimumScale(){if(!remoteInk)return originalMin
+  if(mountain)return 30
+  if(inside(lon,lat,['',24.922,58.458,25.060,58.529])&&!localCharts.some(b=>inside(lon,lat,b)))return 8
+  if(localCharts.some(b=>inside(lon,lat,b))||inside(lon,lat,['',25.84,58.92,26.075,59.05]))return 3
+  return 16 // regional land-cover cells are ~37×74m: do not offer spurious street-level resolution
+ }
+ async function layer(name,photo=false){
+  if(readyLayers.has(name)||loadingLayers.has(name)||(lastFailure.get(name)||0)>Date.now()||closed||!remoteInk)return
+  loadingLayers.add(name)
+  try{const url=new URL('./cartography/topo/'+name+(photo?'.webp':'.json.gz'),import.meta.url)
+   const res=await fetch(url,{signal:sig,credentials:'same-origin'});if(!res.ok)throw Error('chart unavailable')
+   let value
+   if(photo){value=await createImageBitmap(await res.blob())}
+   else{const data=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json();if(data.version!==1||!data.bounds||!data.q)throw Error('unsupported chart')
+     value={...data,paths:Object.fromEntries(Object.entries(data.paths).map(([k,v])=>[k,new Path2D(v)]))}
+   }
+   if(closed){value.close?.();return}readyLayers.set(name,value);dirty=true;redraw()
+  }catch{if(!closed)lastFailure.set(name,Date.now()+15000)}finally{loadingLayers.delete(name)}
+ }
+ function cartoBackdrop(pr){
+  regionalInk=photoInk=highContours=roadInk=false;if(!remoteInk)return
+  const W=widthCss,H=heightCss,ux=bg.width/W,uy=bg.height/H
+  function bounds(b){const [x,y]=pr.screen(b[0],b[3]),[x1,y1]=pr.screen(b[2],b[1]);return [x,y,x1-x,y1-y]}
+  const visible=([x,y,w,h])=>x<W&&y<H&&x+w>0&&y+h>0
+  function vec(data,styles){const [x,y,w,h]=bounds(data.bounds),sx=w/((data.bounds[2]-data.bounds[0])*data.q),sy=h/((data.bounds[3]-data.bounds[1])*data.q)
+   ctx.save();ctx.setTransform(ux*sx,0,0,uy*sy,x*ux,y*uy);ctx.lineCap='round';ctx.lineJoin='round'
+   for(const [key,ink,width,fill] of styles){const p=data.paths[key];if(!p)continue;if(fill){ctx.fillStyle=fill;ctx.fill(p,'evenodd')}ctx.strokeStyle=ink;ctx.lineWidth=width/Math.sqrt(sx*sy);ctx.stroke(p)}
+   ctx.restore()
+  }
+  function caption(list,terrain){ctx.save();ctx.setTransform(ux,0,0,uy,0,0);ctx.font=(terrain?'10':'12')+'px system-ui';ctx.strokeStyle='#132733eb';ctx.fillStyle=terrain?'#f7deb2':'#f4eecf';ctx.lineWidth=2.8;ctx.lineJoin='round';const seen=new Set()
+   for(const [x,y,n,rank] of list){const [a,b]=pr.screen(x,y);if(a<16||b<20||a>W-45||b>H-14||(!terrain&&mpp>1200&&rank>4))continue;const id=Math.floor(a/96)+','+Math.floor(b/35);if(seen.has(id))continue;seen.add(id);const t=terrain?n+' m':n;ctx.strokeText(t,a+4,b);ctx.fillText(t,a+4,b)}
+   ctx.restore()
+  }
+  // Natural Earth is regional cartography at 1:10 million, not a source of street-scale positions.
+  if(mpp>90){const name='baltic-region',v=readyLayers.get(name);if(!v)layer(name);else{
+   vec(v,[['lakes','#729eb1',.7,'#37738b'],['coast','#98babd',.9],['rivers','#79b8cd',.85],['roads','#b4aa8f',.7],['highway','#ebcf96',1.25]]);caption(v.cities||[],false);regionalInk=true}}
+  if(mountain&&mpp<400){const name='tatra-contours',v=readyLayers.get(name);if(!v)layer(name);else{
+   const strokes=[['major','#d6b68c',1.15]];if(mpp<155)strokes.unshift(['minor','#b6a1888f',.70]);vec(v,strokes);caption(v.labels||[],true);highContours=true}}
+  if(!mountain&&mpp<=75){for(const [key,w,s,e,n] of localCharts){const b=bounds([w,s,e,n]);if(!visible(b))continue
+   const image=readyLayers.get(key);if(!image){layer(key,true);continue}
+   ctx.save();ctx.setTransform(ux,0,0,uy,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,...b);ctx.restore();photoInk=true
+  }}
+  // Offline-derived shared z10 extract. Fixed public map asset names, no coordinate queries.
+  if(mpp<=235&&!(mpp<75&&inside(lon,lat,['',25.84,58.92,26.075,59.05]))){
+   const gx=x=>Math.floor((x+180)/360*1024),gy=y=>Math.floor((1-Math.asinh(Math.tan(Math.max(-85,Math.min(85,y))*rad))/Math.PI)*512)
+   const sw=pr.geo(0,H),ne=pr.geo(W,0),x0=gx(sw[0]),x1=gx(ne[0]),y0=gy(ne[1]),y1=gy(sw[1])
+   for(const [group,tiles] of Object.entries(publicRoadTiles)){if(!tiles.some(v=>{const x=v>>10,y=v&1023;return x>=x0&&x<=x1&&y>=y0&&y<=y1}))continue
+    const key='route-'+group,data=readyLayers.get(key);if(!data){layer(key);continue}
+    if(!photoInk)vec(data,[['hydroArea','#5d8d9b',.65,'#3a6a81']])
+    vec(data,[['hydro','#68a8c0',1.1],['primary','#4e4b43',2.7],['primary','#d2b994',1.35],['motor','#4d4640',3.1],['motor','#eed089',1.9]])
+    caption(data.places||[],false);roadInk=true
+   }
+  }
  }
  function vectorInk(pr){
   const [left,top]=pr.screen(25.84,59.05),[right,bottom]=pr.screen(26.075,58.92),k=8192
@@ -73,7 +148,7 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
   ctx.restore();showTopo=true
  }
  function rebuild(){
-  const pr=projection(),lo=pr.geo(0,heightCss),hi=pr.geo(widthCss,0),W=bg.width,H=bg.height,tiles=[]
+  const pr=projection(),lo=pr.geo(0,heightCss),hi=pr.geo(widthCss,0),W=ras.width,H=ras.height,tiles=[]
   // Restrict fetching to the *visibly selected* teaching-map viewport, not private history/hidden UI.
   // At far scales avoid downloading 162 tiles to paint a thumbnail.
   if(detailEnabled&&mpp<190){
@@ -82,18 +157,25 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
    if(tiles.length<=4)for(const t of tiles.sort((a,b)=>Math.hypot(a.x+.5-lon,a.y+.5-lat)-Math.hypot(b.x+.5-lon,b.y+.5-lat)))requestTile(t.k)
    else tiles.length=0
   }
-  const data=ctx.createImageData(W,H),px=data.data,idx=new Int32Array(W),tileX=new Int32Array(W),bx=new Int32Array(W)
-  for(let i=0;i<W;i++){const x=lo[0]+(i+.5)/W*(hi[0]-lo[0]);idx[i]=Math.floor((x-west)/(east-west)*width);tileX[i]=Math.floor(x);bx[i]=Math.min(1499,Math.max(0,Math.floor((x-tileX[i])*1500)))}
+  requestFineCover(lo,hi);fineVisible=false
+  const f=fineBox&&fineData&&mpp<=130&&lo[0]<fineBox.east&&hi[0]>fineBox.west&&lo[1]<fineBox.north&&hi[1]>fineBox.south?fineBox:null
+  const fx=f?new Int32Array(W):null
+  const data=rc.createImageData(W,H),px=data.data,idx=new Int32Array(W),tileX=new Int32Array(W),bx=new Int32Array(W)
+  for(let i=0;i<W;i++){const x=lo[0]+(i+.5)/W*(hi[0]-lo[0]);if(f)fx[i]=x>=f.west&&x<f.east?Math.min(f.width-1,Math.floor((x-f.west)*12000)):-1;idx[i]=Math.floor((x-west)/(east-west)*width);tileX[i]=Math.floor(x);bx[i]=Math.min(1499,Math.max(0,Math.floor((x-tileX[i])*1500)))}
   const a=tiles.filter(t=>cache.has(t.k));currentDetail=a.length
   for(let j=0,k=0;j<H;j++){
    const y=hi[1]-(j+.5)/H*(hi[1]-lo[1]),row=Math.floor((north-y)/(north-south)*height),tileY=Math.floor(y),by=Math.min(1499,Math.max(0,Math.floor((tileY+1-y)*1500)))*1500
+   const frow=f&&y<=f.north&&y>f.south?Math.min(f.height-1,Math.floor((f.north-y)*12000))*f.width:-1
    let tx=null,tile=null;const valid=row>=0&&row<height
    for(let i=0;i<W;i++,k+=4){if(tileX[i]!==tx){tx=tileX[i];tile=a.length?cache.get(tileY+'-'+tx):null}
-    const code=tile?tile[by+bx[i]]:(valid&&idx[i]>=0&&idx[i]<width?codes[row*width+idx[i]]:0),base=code*4
+    const native=frow>=0&&fx[i]>=0?fineData[frow+fx[i]]:0
+    if(native)fineVisible=true
+    const code=native||(tile?tile[by+bx[i]]:(valid&&idx[i]>=0&&idx[i]<width?codes[row*width+idx[i]]:0)),base=code*4
     px[k]=colors[base];px[k+1]=colors[base+1];px[k+2]=colors[base+2];px[k+3]=255
    }
   }
-  ctx.putImageData(data,0,0);vectorInk(pr);dirty=false
+  rc.putImageData(data,0,0);ctx.setTransform(1,0,0,1,0,0);ctx.imageSmoothingEnabled=false;ctx.drawImage(ras,0,0,bg.width,bg.height);ctx.imageSmoothingEnabled=true
+  cartoBackdrop(pr);vectorInk(pr);dirty=false
  }
  function line(points,proj,color,wide,dash=[],until=Infinity,tail=null){
   g.beginPath();let started=false
@@ -119,8 +201,8 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
   for(const pt of points){const [x,y]=pr.screen(pt.lon,pt.lat);if(x<0||x>W||y<0||y>H)continue;g.beginPath();g.arc(x,y,2.3,0,7);g.fill();g.stroke()}
   if(position){const [x,y]=pr.screen(position.lon,position.lat);g.save();g.translate(x,y);g.rotate(position.yaw);g.beginPath();g.moveTo(0,-8);g.lineTo(5.5,6);g.lineTo(0,3);g.lineTo(-5.5,6);g.closePath();g.fillStyle='#ffcb64';g.strokeStyle='#122c38';g.lineWidth=2;g.fill();g.stroke();g.restore()}
   const n=nice(mpp*W*.14),l=n/mpp;g.fillStyle='#112533db';g.fillRect(4,H-23,l+14,19);g.fillRect(4,4,34,18);g.fillStyle='#fff6dc';g.font='600 '+cs+'px system-ui';g.fillText('北 ↑',8,17);g.fillText(n>=1000?(n/1000)+' km':n+' m',9,H-10);g.fillRect(9,H-7,l,1.5)
-  el.dataset.metersPerCssPixel=mpp.toFixed(3);el.dataset.chartCenter=lat.toFixed(5)+','+lon.toFixed(5);el.dataset.chartMode=mode;const source=(currentDetail?'WorldCover 2021 · 区域细分地类':mountain?'地形高程分区示意':'WorldCover 2021 · 区域概览地类')+(showTopo?' + ETAK 2026 局部地物':'')
-  if(el.dataset.mapSource!==source){el.dataset.mapSource=source;el.dispatchEvent(new Event('mapsource'))}
+  el.dataset.metersPerCssPixel=mpp.toFixed(3);el.dataset.chartCenter=lat.toFixed(5)+','+lon.toFixed(5);el.dataset.chartMode=mode;const source=(fineVisible?'WorldCover 2021 · 里萨原生10米级地类（非航片）':currentDetail?'WorldCover 2021 · 区域细分地类':mountain?'地形高程分区示意':'WorldCover 2021 · 区域概览地类')+(regionalInk?' + Natural Earth 1:1000万':'')+(photoInk?' + 官方正射影像（约5米；非2014）':'')+(roadInk?' + OpenStreetMap 区域道路 / 河湖':'')+(showTopo?' + ETAK 局部测绘地物':'')+(highContours?' + 100米等高线':'')+(!photoInk&&!showTopo&&mpp<80?' · 无街巷级或卫星细图':'')
+  el.dataset.featureScale=photoInk?'orthophoto':showTopo?'survey':highContours?'contours':roadInk?'mapped-roads':regionalInk?'regional':'cover';if(el.dataset.mapSource!==source){el.dataset.mapSource=source;el.dispatchEvent(new Event('mapsource'))}
  }
  function at(e){const r=el.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
  function gesture(){const a=[...pt.values()];return a.length===2?[(a[0][0]+a[1][0])/2,(a[0][1]+a[1][1])/2,Math.hypot(a[1][0]-a[0][0],a[1][1]-a[0][1])]:null}
@@ -131,6 +213,6 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
  for(const type of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(type,e=>pt.delete(e.pointerId),{signal:sig})
  el.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-180,180)*.004),...at(e))},{passive:false,signal:sig})
  el.addEventListener('keydown',e=>{if(['+','=','-','Home','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation();if(e.key==='Home')focus(true);else if(e.key==='+'||e.key==='=')zoom(.65);else if(e.key==='-')zoom(1/.65);else pan(e.key==='ArrowRight'?-48:e.key==='ArrowLeft'?48:0,e.key==='ArrowDown'?-48:e.key==='ArrowUp'?48:0)}},{signal:sig})
- function dispose(){closed=true;abort.abort();cancelAnimationFrame(frame);cache.clear();pending.clear();bg.width=bg.height=1}
- return {draw,zoom,focus,pan,dispose,coverAt:p=>baseCode(p.lon,p.lat)}
+ function dispose(){closed=true;abort.abort();cancelAnimationFrame(frame);cache.clear();pending.clear();for(const resource of readyLayers.values())resource.close?.();readyLayers.clear();fineData=fineBox=fineCell=null;bg.width=bg.height=ras.width=ras.height=1}
+ return {draw,zoom,focus,pan,dispose,coverAt:p=>{const i=fineCell?fineCell(p.lon,p.lat):-1;return (i>=0&&fineData?fineData[i]:0)||baseCode(p.lon,p.lat)}}
 }

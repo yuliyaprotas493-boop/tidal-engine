@@ -766,7 +766,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #journey #flightTools button{min-width:34px;min-height:34px;font-size:12px;padding:5px 10px;background:#071b2bcc}
 #journey #flightTools button[aria-expanded=true]{background:#ffd38b;color:#152434}
 #flightInset,#flightHelp{background:#061827ee;border:1px solid #c6deea55;border-radius:12px;padding:6px;margin:5px 0 0;box-shadow:0 6px 22px #0003}
-#flightInset{width:clamp(160px,min(30vw,34vh),286px);pointer-events:auto}
+#flightInset{width:min(82vw,47vh,600px);pointer-events:auto}
 #journey #insetPlot{position:static;width:100%;height:auto;aspect-ratio:1;display:block;border-radius:6px;touch-action:none;cursor:grab}
 #journey #insetPlot:active,#mapCanvas:active{cursor:grabbing}#mapCanvas{cursor:grab}#insetPlot:focus-visible{outline:2px solid #ffdc9d}
 #journey .chart-actions{display:flex;align-items:center;gap:4px;margin:4px 0}#journey .chart-actions button{min-width:30px;padding:4px 6px}#journey .chart-actions span{font-size:10px;color:#bdcfcd}
@@ -791,7 +791,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #manualStats:after{content:"空格爬升 · Shift 下降 · 松手滑翔 · Alt 环顾";display:block;text-align:center;color:#ffda99}
 #journey #manualFlight[aria-pressed=true]{color:#152434;background:#ffd38b}
 #journey.view-only:not(.piloting) #quickPause{display:inline-block}
-@media(max-height:500px){#journey #flightTools{top:58px}#flightInset{width:clamp(120px,min(25vw,31vh),200px)}}
+@media(max-height:500px){#journey #flightTools{top:58px}#flightInset{width:min(62vw,44vh,440px)}}
 @media(max-width:540px){#journey #flightTools{top:110px}#journey.view-only #flightTools,#journey.piloting #flightTools{top:65px}}
 #journey #airToggle{position:absolute;right:5vw;top:17vh;z-index:2;font-size:12px;padding:5px 11px}
 #journey.view-only #airToggle{display:none}
