@@ -5,6 +5,14 @@ import {RIISA,studyCell} from './study-cover.mjs';
 import {visibleGroves,groveCapacity} from './passage.mjs';
 import {readStemRows,standSeed,calcStems,treeField,woodlandTemplate,treeFrustum,treeInView} from './tree-sites.mjs';
 import {localHeight,wetRootMask} from './survey-ground.mjs';
+// Same f64 clip transform that the current GPU camera consumes. Includes aspect,
+// observation angle and bank: no fixed 16:9 assumptions on a resized canvas.
+export function woodView(camera) {
+ const sx=Math.hypot(camera[9],camera[13],camera[17]),sy=Math.hypot(camera[10],camera[14],camera[18])
+ const cp=Math.hypot(camera[12],camera[20])
+ return {yaw:camera[3]+Math.atan2(camera[12],-camera[20]),pitch:Math.atan2(camera[16],cp),
+   roll:Math.atan2(camera[13]/sx,camera[14]/sy),aspect:sy/sx,tan:1/sy}
+}
 export async function readWoodAtlas(){
  const res=await fetch(new URL('./woodland.webp',import.meta.url),{credentials:'omit'});if(!res.ok)throw Error('Missing woodland atlas');
  const bitmap=await createImageBitmap(await res.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'}),meta=readStemRows(bitmap);
@@ -23,13 +31,13 @@ export function makeWoodSites(raw,spec,classes,tail,stand,{meta}){
  const canopy={code:(u,v)=>stand?.[standCell(u,v)]||0};const siteCache=new Map();
  const field=treeField({grain,meta,floor,canopy,cover:habitat,habitat:()=>habitat,footprints:()=>roof?{mask:roof}:null});
  const cells=new Float32Array(2*groveCapacity),none=new Uint8Array(1);
- const template=woodlandTemplate();let lastCamera,lastDense,sites;
+ const template=woodlandTemplate();let lastCamera,lastLens,lastDense,sites;
  function instances(camera,dense=false){
-   const [lon,lat,height,yaw,pitch,vfov,refLat]=camera;
-   if(lastCamera&&lastDense===dense&&Math.abs(lon-lastCamera[0])*58000<18&&Math.abs(lat-lastCamera[1])*111195<18&&Math.abs(height-lastCamera[2])<12&&Math.abs(yaw-lastCamera[3])<.09&&Math.abs(pitch-lastCamera[4])<.07)return sites;
+   const [lon,lat,height,yaw,,,refLat]=camera,view=woodView(camera);
+   if(lastCamera&&lastDense===dense&&Math.abs(view.aspect-lastLens.aspect)<1e-8&&Math.abs(view.tan-lastLens.tan)<1e-8&&Math.abs(view.yaw-lastLens.yaw)<.09&&Math.abs(view.roll-lastLens.roll)<.05&&Math.abs(lon-lastCamera[0])*58000<18&&Math.abs(lat-lastCamera[1])*111195<18&&Math.abs(height-lastCamera[2])<12&&Math.abs(view.pitch-lastLens.pitch)<.07)return sites;
    const meterX=111195*Math.cos(refLat*Math.PI/180),u=(lon-15)/18,v=(lat-51)/9;
    const sx=1000/(18*meterX),sy=1000/(9*111195),radius=1.2;
-   const count=visibleGroves(cells,none,1,1,u,v,sx,sy,yaw,pitch,0,2.16,height,radius+.07,habitat);
+   const count=visibleGroves(cells,none,1,1,u,v,sx,sy,view.yaw,view.pitch,view.roll,Math.max(2.16,view.aspect*1.10),height,radius+.07,habitat);
    const list=[];let wet=0,nontree=0,far=0,culled=0;
    const clip=camera.slice(9),sn=Math.sin(yaw),cs=Math.cos(yaw);
    const planes=[];for(const i of [0,1,2])for(const sign of [-1,1]){
@@ -57,11 +65,11 @@ export function makeWoodSites(raw,spec,classes,tail,stand,{meta}){
        list.push((15+18*s.u-spec.w)*meterX,s.g,(51+9*s.v-spec.s)*111195,s.H,s.R,s.sp,s.colour,s.phase,...s.arc);
      }
    }
-   sites={data:new Float32Array(list),stands:count,rejectedWet:wet,rejectedNonTree:nontree,farGroups:far,culled};lastDense=dense;lastCamera=camera.slice(0,5);return sites;
+   sites={data:new Float32Array(list),stands:count,rejectedWet:wet,rejectedNonTree:nontree,farGroups:far,culled};lastDense=dense;lastLens=view;lastCamera=camera.slice(0,5);return sites;
  }
  function physical(camera){
-   const [lon,lat,eye,yaw,pitch,vfov,ref]=camera,met=111195*Math.cos(ref*Math.PI/180),list=[];
-   const view=treeFrustum(yaw,pitch,0,720/405,Math.tan(vfov/2));
+   const [lon,lat,eye,,,,ref]=camera,met=111195*Math.cos(ref*Math.PI/180),list=[];
+   const lens=woodView(camera),view=treeFrustum(lens.yaw,lens.pitch,lens.roll,lens.aspect,lens.tan);
    const u=(lon-15)/18,v=(lat-51)/9;
    for(const {s,x,z} of field.around(u,v,35)){
      if(!Number.isFinite(s.g)||Math.hypot(x,z,s.g+.52*s.H-eye)>29)continue;

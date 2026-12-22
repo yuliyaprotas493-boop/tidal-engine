@@ -183,7 +183,12 @@ struct Bough{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) loc
  if(i.part.z< -1.5){q.y=(.30+q.y*i.shape.x+dot(i.slope.xy,en))/i.site.w;}
  let xyz=i.site.xyz+vec3f(en.x,q.y*i.site.w,en.y)-f.eye.xyz;let p=vec3f(xyz.x*f.dimensions.z-xyz.z*f.eye.w,xyz.y,-xyz.x*f.eye.w-xyz.z*f.dimensions.z);
  let c=f.clipFromCamera*vec4f(p,1.);var o:Bough;o.pos=vec4f(c.xy,(c.z+c.w)*.5,c.w);
- o.uv=(vec2f(sp*4.+max(0.,i.part.z),0.)*64.+i.part.xy*63.+.5)/vec2f(768.,834.);
+ var tile=max(0.,i.part.z);
+ if(sp>1.5&&i.part.z>=0.) {
+  let shoot=length(vec2f(.24*i.shape.x,.064*i.site.w));
+  tile=tile-2.*floor(tile*.5)+select(0.,2.,shoot<.98);
+ }
+ o.uv=(vec2f(sp*4.+tile,0.)*64.+i.part.xy*63.+.5)/vec2f(768.,834.);
  o.local=vec3f(q.x*i.shape.x,q.y*i.site.w,q.z*i.shape.x);o.normal=vec3f(cs*gn.x-sn*gn.z,gn.y*select(5.8*i.shape.x/max(.01,i.site.w),1.,i.part.z< -1.5),sn*gn.x+cs*gn.z);
  let a=f.sun.xz;let dir=normalize(vec2f(cs*a.x+sn*a.y,-sn*a.x+cs*a.y)+vec2f(.0001));let dw=max(vec4f(dir,-dir),vec4f(0.));
  let open=smoothstep(-.17,.23,asin(clamp(f.sun.y,-1.,1.))-dot(dw*dw,i.arc)*1.570796-.44*(.60-q.y));
@@ -193,7 +198,7 @@ struct Bough{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) loc
  var tint:vec3f;let b=i.bot;
  if(b.x<0.){let slope=normalize(i.normal);let sunlit=.64+.36*max(0.,dot(slope,normalize(f.sun.xyz)));let bark=textureSampleLevel(atlas,samp,vec2f((i.local.x+i.local.z)*.41,i.local.y*.074),1.).g;
  tint=mix(vec3f(.088,.063,.044),vec3f(.147,.1,.068),smoothstep(.25,1.,b.y));if(b.y>1.5){tint=mix(vec3f(.12,.106,.075),vec3f(.235,.22,.186),.37+.45*b.z);}tint*=sunlit*(.65+.62*bark);
- }else{let x=textureSampleLevel(crownAtlas,samp,i.uv,0.);if(x.a<.32){discard;}tint=select(select(vec3f(.027,.056,.034),vec3f(.042,.064,.039),b.y>.5),vec3f(.091,.093,.043),b.y>1.5)*(.47+1.12*x.r);}
+ }else{let x=textureSampleLevel(crownAtlas,samp,i.uv,0.);let cut=select(.32,mix(.24,.32,smoothstep(.15,.62,x.b)),b.y>1.5);if(x.a<cut){discard;}tint=select(select(vec3f(.027,.056,.034),vec3f(.042,.064,.039),b.y>.5),vec3f(.091,.093,.043),b.y>1.5);if(b.y>1.5){tint=mix(vec3f(.069,.046,.033),tint,smoothstep(.16,.83,x.b));}tint*=.47+1.12*x.r;}
  return vec4f(srgb(tint*b.w*(.65+.40*b.z)*mix(vec3f(.13,.20,.29),vec3f(1.05,1.,.94),f.wx2.y)),1.);
 }
 
