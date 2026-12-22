@@ -142,8 +142,10 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let view_dir = to_pt / max(dist, 0.001);
     let sun_dir = normalize(camera.sun_exposure.xyz);
     let sun_align = max(dot(view_dir, sun_dir), 0.0);
-    let mie = pow(sun_align, 6.0) * 0.42 + pow(sun_align, 2.0) * 0.12;
-    let fog_col = mix(scene.fog_color_density.rgb, scene.sun_color_intensity.rgb * 0.85, mie * clamp(sun_dir.y * 3.0 + 0.25, 0.0, 1.0));
+    let mie = pow(sun_align, 6.0) * 0.46 + pow(sun_align, 2.0) * 0.16;
+    let golden_w = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
+    let warm_amber = mix(scene.sun_color_intensity.rgb * 0.88, srgb_to_linear(vec3<f32>(1.00, 0.66, 0.32)) * 1.15, golden_w * 0.78);
+    let fog_col = mix(scene.fog_color_density.rgb, warm_amber, clamp(mie * clamp(sun_dir.y * 3.0 + 0.35, 0.0, 1.0) + golden_w * 0.28 * pow(sun_align, 1.5), 0.0, 0.92));
     let h = max(wp.y - scene.fog_params.z, 0.0);
     let weight = exp(-scene.fog_params.y * h);
     let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 1.0);
@@ -270,12 +272,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // Root-to-tip gradient: roots sit in their own shade.
     let tip = clamp(input.aux, 0.0, 1.0);
     let root_shade = mix(0.48, 1.05, tip);
-    let shad = shadow_factor(wp);
-    // Backlit sunlit translucency on grass tips when looking toward the sun
-    let through = pow(max(dot(view_dir, sun_dir), 0.0), 3.0) * tip * tip;
-    let gust_shimmer = 1.0 + 0.07 * sin(dot(wp.xz, vec2<f32>(0.18, 0.14)) + scene.time_params.x * 1.6) * tip;
-    var lit = albedo * vec3<f32>(0.90, 0.86, 0.74) * (hemi + sun_direct(ndotl) * shad) * back_shade * root_shade * gust_shimmer;
-    lit += albedo * vec3<f32>(1.05, 0.98, 0.55) * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w * through * 0.42 * shad;
+    // V41: 1:1 cloud shadow projection locked to V38 3D volumetric cumulus islands (y = 640 m)
+    let g_sun_proj = sun_dir.xz / max(sun_dir.y, 0.22);
+    let g_drift = vec2<f32>(scene.time_params.x * 8.5, scene.time_params.x * 3.2);
+    let g_pm = (wp.xz + g_sun_proj * max(640.0 - wp.y, 0.0) + g_drift) * 0.00048;
+    let g_cov = noise2(g_pm) * 0.68 + noise2(g_pm * 2.15 + vec2<f32>(11.2, 4.8)) * 0.32;
+    let g_th = 0.52 + clamp(biome.sky_horizon.w * 0.12, -0.08, 0.10);
+    let g_cloud_shad = mix(1.0, 0.32, smoothstep(g_th, g_th + 0.15, g_cov));
+    let shad = shadow_factor(wp) * g_cloud_shad;
+    // V41: Photographic backlit sunlit SSS translucency + rolling wind-gust meadow sheen waves
+    let golden_g = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
+    let through = pow(max(dot(view_dir, sun_dir), 0.0), 3.2) * tip * tip;
+    let gust_wave = sin(dot(wp.xz, vec2<f32>(0.16, 0.12)) + scene.time_params.x * 1.65);
+    let gust_shimmer = 1.0 + (0.11 * gust_wave + 0.06 * smoothstep(0.45, 0.95, gust_wave)) * tip;
+    let sss_tint = mix(vec3<f32>(1.08, 1.02, 0.48), vec3<f32>(1.32, 0.86, 0.34), golden_g * 0.72);
+    var lit = albedo * vec3<f32>(0.90, 0.88, 0.76) * (hemi + sun_direct(ndotl) * 1.12 * shad) * back_shade * root_shade * gust_shimmer;
+    lit += albedo * sss_tint * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w * through * 0.72 * shad;
     lit = apply_fog(lit, wp);
     return output_color(lit);
 }

@@ -303,22 +303,32 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let base_hemi = hemisphere_ambient(n_eff);
     let down_w = clamp(0.5 - 0.5 * n_eff.y, 0.0, 1.0);
     let hemi = mix(base_hemi, base_hemi * 0.62 + biome.bounce_and_tint.rgb * 0.44, down_w * 0.68);
-    let shad = shadow_factor(wp, ndotl);
-    let direct = sun_direct(ndotl) * shad;
+    // V41: 1:1 cloud shadow projection locked to V38 3D volumetric cumulus islands (y = 640 m)
+    let a_sun_proj = sun_dir.xz / max(sun_dir.y, 0.22);
+    let a_drift = vec2<f32>(scene.time_params.x * 8.5, scene.time_params.x * 3.2);
+    let a_pm = (wp.xz + a_sun_proj * max(640.0 - wp.y, 0.0) + a_drift) * 0.00048;
+    let a_cov = value_noise(a_pm) * 0.68 + value_noise(a_pm * 2.15 + vec2<f32>(11.2, 4.8)) * 0.32;
+    let a_th = 0.52 + clamp(biome.sky_horizon.w * 0.12, -0.08, 0.10);
+    let a_cloud_shad = mix(1.0, 0.34, smoothstep(a_th, a_th + 0.15, a_cov));
+    let shad = shadow_factor(wp, ndotl) * a_cloud_shad;
+    let direct = sun_direct(ndotl) * 1.12 * shad;
 
     let half_v = normalize(sun_dir + view_dir);
     let spec_pow = mix(36.0, 6.0, rough);
     let spec_str = mix(0.18, 0.03, rough);
     let spec = pow(max(dot(n_eff, half_v), 0.0), spec_pow) * spec_str * ndotl * shad;
 
-    let rim_factor = fresnel_rim(n_eff, view_dir, RIM_STRENGTH) * (0.3 + 0.7 * ndotl);
+    let golden_a = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
+    let rim_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.72, 0.38)) * 1.35, golden_a * 0.68);
+    let rim_factor = fresnel_rim(n_eff, view_dir, RIM_STRENGTH * (1.0 + golden_a * 0.85)) * (0.3 + 0.7 * ndotl) * a_cloud_shad;
     var lit = albedo * (hemi * contact_ao(input.aux) + direct)
-        + scene.sun_color_intensity.rgb * (spec * scene.sun_color_intensity.w + rim_factor);
+        + scene.sun_color_intensity.rgb * (spec * scene.sun_color_intensity.w) + rim_tint * rim_factor;
     if (input.aux < 0.0 || foliage_sss > 0.25) {
-        let through = pow(max(dot(view_dir, -sun_dir), 0.0), 2.5);
-        let sss_w = max(foliage_sss, 0.55);
-        lit += albedo * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w
-            * (through * 0.52 + 0.10 * (1.0 - ndotl)) * sss_w * shad;
+        let through = pow(max(dot(view_dir, -sun_dir), 0.0), 2.6);
+        let sss_w = max(foliage_sss, 0.60);
+        let leaf_glow = mix(vec3<f32>(1.04, 1.02, 0.68), vec3<f32>(1.28, 0.84, 0.38), golden_a * 0.70);
+        lit += albedo * leaf_glow * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w
+            * (through * 0.78 + 0.14 * (1.0 - ndotl)) * sss_w * shad;
     }
     let dist = length(wp - cam_pos);
     if (!has_pbr) {
@@ -335,7 +345,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     // V25: Biome-tinted aerial perspective so outer horizon landforms melt naturally into sky haze
     let air = 1.0 - exp(-0.0032 * max(dist - 9.0, 0.0));
-    let aerial_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.48);
+    let aerial_base = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.48);
+    let aerial_col = mix(aerial_base, srgb_to_linear(vec3<f32>(0.98, 0.68, 0.38)), golden_a * 0.34 * max(dot(-view_dir, sun_dir), 0.0));
     let fogged = mix(apply_fog(lit, wp), aerial_col, air * 0.40);
     return output_color(fogged);
 }
