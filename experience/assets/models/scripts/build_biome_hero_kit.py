@@ -1405,6 +1405,199 @@ def build_b26_sahel_floodplain_heron_pirogue():
         )
     return mb
 
+
+def build_b27_alpine_glacial_moraine_ridge():
+    """07 Alpine / 02 Tundra: jagged granite moraine ridge outcrop, snow pockets & Krummholz dwarf pine."""
+    mb = MeshBuilder()
+    rng = random.Random(2701)
+    c_gran = lin(0.46, 0.48, 0.52)
+    c_gran_dk = lin(0.28, 0.30, 0.35)
+    c_snow = lin(0.90, 0.93, 0.97)
+    c_bark = lin(0.30, 0.22, 0.16)
+
+    # Wide scree/moraine base apron
+    add_organic_mound(mb, 0.0, 0.0, 4.4, 2.8, 0.72, c_gran_dk, c_gran, uv_tile=TILE_GRANITE, segs=18, rings=4, seed=2702)
+    # Three jagged tiered granite crag spires along ridge axis
+    add_icosphere_rock(mb, (-1.45, 1.55, -0.15), (1.35, 1.85, 1.05), 2703, c_gran, c_snow, c_gran_dk, subdiv=2)
+    add_icosphere_rock(mb, (0.35, 2.15, 0.10), (1.55, 2.45, 1.18), 2704, c_gran * 1.05, c_snow, c_gran_dk, subdiv=2)
+    add_icosphere_rock(mb, (2.05, 1.25, -0.25), (1.25, 1.45, 0.95), 2705, c_gran * 0.94, c_snow, c_gran_dk, subdiv=2)
+    # Snow-packed drift pocket in lee of crag
+    add_organic_mound(mb, -0.35, 0.72, 1.95, 1.05, 0.48, c_snow * 0.88, c_snow, uv_tile=TILE_GRANITE, segs=14, rings=3, seed=2706)
+    # Wind-twisted Krummholz dwarf mountain pine clinging to lower scree
+    p0 = np.array([-2.35, 0.45, 0.75], dtype=np.float32)
+    p1 = np.array([-1.95, 1.05, 1.10], dtype=np.float32)
+    p2 = np.array([-1.45, 1.38, 1.35], dtype=np.float32)
+    mb.add_tube([p0, p1, p2], [0.14, 0.09, 0.04], [c_bark, c_bark, c_bark * 1.1], segs=6, uv_tile=TILE_CONIFER_BARK)
+    mb.add_foliage_tuft(
+        p2, (1.15, 0.62, 0.95), p2 + np.array([0.0, 0.25, 0.0]),
+        lin(0.10, 0.20, 0.11), lin(0.16, 0.28, 0.16), lin(0.24, 0.36, 0.20),
+        rng, n_cards=6, uv_tile=TILE_SPRUCE_FROND,
+    )
+    return mb
+
+
+def build_b28_adriatic_karst_sea_cliff_arch():
+    """03 Adriatic / 04 Levant: layered pale Dalmatian karst limestone cliff spur with natural sea-arch."""
+    mb = MeshBuilder()
+    rng = random.Random(2801)
+    c_lime = lin(0.80, 0.77, 0.69)
+    c_lime_dk = lin(0.56, 0.54, 0.48)
+    c_ochre = lin(0.68, 0.60, 0.46)
+
+    # Stepped karst terrace base
+    add_organic_mound(mb, 0.0, 0.0, 4.3, 2.5, 0.45, c_lime_dk, c_lime, uv_tile=TILE_GRANITE, segs=18, rings=3, seed=2802)
+    # Left & right stratified sea-cliff buttresses
+    for yi, (w_l, w_r, col) in enumerate([(1.65, 1.35, c_lime_dk), (1.45, 1.20, c_lime), (1.28, 1.05, c_ochre), (1.18, 0.98, c_lime * 1.04)]):
+        by = 0.55 + yi * 0.68
+        mb.add_box((-1.85, by, 0.0), (w_l, 0.66, 1.65 - yi * 0.10), col, uv_tile=TILE_GRANITE)
+        mb.add_box((1.95, by, 0.0), (w_r, 0.66, 1.45 - yi * 0.08), col * 0.96, uv_tile=TILE_GRANITE)
+    # Natural wave-cut limestone bridge spanning the sea-arch
+    mb.add_box((0.05, 3.12, 0.0), (4.65, 0.68, 1.38), c_lime, uv_tile=TILE_GRANITE)
+    mb.add_box((-0.25, 3.68, -0.08), (3.45, 0.52, 1.15), c_lime * 1.05, uv_tile=TILE_GRANITE)
+    add_icosphere_rock(mb, (-1.35, 3.85, 0.05), (1.05, 0.55, 0.78), 2805, c_lime, c_ochre, c_lime_dk, subdiv=2)
+    # Clinging Mediterranean maquis scrub on top of the limestone arch
+    for mx, my, mz in [(-0.85, 4.05, 0.15), (0.65, 3.88, -0.10), (2.10, 3.05, 0.20)]:
+        center = np.array([mx, my, mz], dtype=np.float32)
+        mb.add_foliage_tuft(
+            center, (0.85, 0.48, 0.78), center + np.array([0.0, 0.25, 0.0]),
+            lin(0.16, 0.26, 0.14), lin(0.26, 0.38, 0.20), lin(0.38, 0.48, 0.26),
+            rng, n_cards=5, uv_tile=TILE_BIRCH_LEAF,
+        )
+    return mb
+
+
+def build_b29_wadden_tidal_creek_sluice():
+    """06 Wadden / 01 Finland: intertidal saltmarsh creek bend, timber sluice gate & Salicornia carpet."""
+    mb = MeshBuilder()
+    rng = random.Random(2901)
+    c_silt = lin(0.28, 0.26, 0.22)
+    c_marsh = lin(0.30, 0.36, 0.22)
+    c_water = lin(0.14, 0.24, 0.26)
+    c_wood = lin(0.36, 0.29, 0.21)
+    c_wood_wet = lin(0.22, 0.18, 0.14)
+
+    # Twin saltmarsh silt banks flanking a central tidal creek channel
+    add_organic_mound(mb, -1.75, 0.0, 1.85, 2.55, 0.58, c_silt, c_marsh, uv_tile=TILE_GRANITE, segs=16, rings=3, seed=2902)
+    add_organic_mound(mb, 1.75, 0.0, 1.85, 2.55, 0.58, c_silt, c_marsh, uv_tile=TILE_GRANITE, segs=16, rings=3, seed=2903)
+    # Shimmering tidal creek water strip running through the middle
+    mb.add_box((0.0, 0.10, 0.0), (1.35, 0.06, 4.45), c_water, uv_tile=TILE_GRANITE)
+
+    # Weathered timber drainage sluice bridge & vertical gate posts spanning the creek
+    for sx in (-0.82, 0.82):
+        for sz in (-0.65, 0.65):
+            mb.add_box((sx, 0.88, sz), (0.18, 1.75, 0.18), c_wood_wet, uv_tile=TILE_WOOD_PLANKS)
+    # Cross footbridge & sluice gate boards
+    mb.add_box((0.0, 0.92, 0.0), (2.35, 0.12, 1.15), c_wood, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((0.0, 0.58, -0.58), (1.55, 0.72, 0.12), c_wood_wet * 1.12, uv_tile=TILE_WOOD_PLANKS)
+    # Sluice wheel / hand-crank top beam
+    mb.add_box((0.0, 1.72, -0.62), (1.95, 0.16, 0.16), c_wood * 1.06, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_tube([np.array([0.0, 0.85, -0.58]), np.array([0.0, 2.08, -0.58])], [0.055, 0.055], [lin(0.32, 0.34, 0.36)] * 2, segs=6, uv_tile=TILE_GRANITE)
+
+    # Salicornia glasswort & Spartina cordgrass tufts colonizing both banks
+    for gi in range(28):
+        side = -1.0 if gi % 2 == 0 else 1.0
+        gx = side * rng.uniform(0.95, 2.95)
+        gz = rng.uniform(-2.05, 2.05)
+        add_foliage_blade_card(
+            mb, np.array([gx, 0.32, gz], dtype=np.float32),
+            np.array([math.cos(gi * 1.3), 0.0, math.sin(gi * 1.3)], dtype=np.float32),
+            width=0.14, height=rng.uniform(0.38, 0.78), droop=0.22,
+            color_base=lin(0.24, 0.36, 0.18), color_tip=lin(0.56, 0.36, 0.20), uv_tile=TILE_ALDER_LEAF,
+        )
+    return mb
+
+
+def build_b30_egypt_red_sea_coral_headland():
+    """05 Egypt / 04 Levant: wind-carved stratified Nubian sandstone yardang mesa & desert boulders."""
+    mb = MeshBuilder()
+    c_sand = lin(0.80, 0.65, 0.42)
+    c_ochre = lin(0.72, 0.48, 0.28)
+    c_sienna = lin(0.58, 0.34, 0.20)
+    c_pale = lin(0.86, 0.74, 0.52)
+
+    # Sand drift apron around mesa base
+    add_organic_mound(mb, 0.0, 0.0, 4.4, 2.6, 0.55, c_sand, c_ochre, uv_tile=TILE_GRANITE, segs=18, rings=3, seed=3001)
+    # Stratified wind-sculpted Nubian sandstone yardang tiers (undercut wind-eroded profile)
+    tiers = [
+        (0.0, 0.85, 0.0, 5.4, 0.62, 2.4, c_ochre),
+        (-0.15, 1.48, 0.05, 4.4, 0.64, 1.9, c_sienna),
+        (-0.25, 2.10, 0.0, 4.8, 0.58, 2.1, c_pale),
+        (-0.45, 2.68, -0.05, 3.6, 0.56, 1.65, c_ochre * 1.08),
+        (-0.65, 3.22, -0.08, 2.5, 0.48, 1.25, c_sand * 1.04),
+    ]
+    for tx, ty, tz, sx, sy, sz, col in tiers:
+        mb.add_box((tx, ty, tz), (sx, sy, sz), col, uv_tile=TILE_GRANITE)
+    # Companion wind-carved mushroom hoodoo rock & dry wadi talus
+    add_icosphere_rock(mb, (2.35, 0.95, 0.55), (0.85, 1.15, 0.72), 3005, c_ochre, c_pale, c_sienna, subdiv=2)
+    add_icosphere_rock(mb, (-2.55, 0.52, 0.82), (0.72, 0.42, 0.58), 3006, c_sienna, c_ochre, c_sienna * 0.8, subdiv=2)
+    return mb
+
+
+def build_b31_sahel_inselberg_granite_kopje():
+    """08 Sahel / 05 Egypt: ancient sun-baked African granite inselberg kopje boulder dome & savanna scrub."""
+    mb = MeshBuilder()
+    rng = random.Random(3101)
+    c_soil = lin(0.62, 0.40, 0.22)
+    c_kopje = lin(0.56, 0.45, 0.34)
+    c_kopje_hi = lin(0.72, 0.58, 0.42)
+    c_kopje_dk = lin(0.36, 0.28, 0.22)
+
+    # Red-ochre Sahel laterite apron
+    add_organic_mound(mb, 0.0, 0.0, 4.2, 3.2, 0.52, c_soil * 0.85, c_soil, uv_tile=TILE_GRANITE, segs=18, rings=3, seed=3102)
+    # Iconic stacked rounded exfoliation granite kopje boulders
+    add_icosphere_rock(mb, (-0.45, 1.35, 0.05), (2.25, 1.55, 1.75), 3103, c_kopje, c_kopje_hi, c_kopje_dk, subdiv=2)
+    add_icosphere_rock(mb, (1.45, 0.98, -0.45), (1.35, 1.05, 1.20), 3104, c_kopje * 0.95, c_kopje_hi, c_kopje_dk, subdiv=2)
+    add_icosphere_rock(mb, (-0.85, 2.55, -0.15), (1.25, 0.92, 1.05), 3105, c_kopje_hi * 0.94, c_kopje_hi, c_kopje, subdiv=2)
+    add_icosphere_rock(mb, (0.45, 2.15, 0.65), (0.95, 0.72, 0.82), 3106, c_kopje, c_kopje_hi, c_kopje_dk, subdiv=2)
+
+    # Rock-crevice acacia sapling sprouting from kopje cleft
+    p0 = np.array([0.85, 1.65, 0.25], dtype=np.float32)
+    p1 = np.array([1.25, 2.55, 0.45], dtype=np.float32)
+    mb.add_tube([p0, p1], [0.11, 0.05], [lin(0.32, 0.24, 0.16)] * 2, segs=6, uv_tile=TILE_CONIFER_BARK)
+    mb.add_foliage_tuft(
+        p1, (1.55, 0.42, 1.35), p1 + np.array([0.0, 0.2, 0.0]),
+        lin(0.22, 0.32, 0.14), lin(0.36, 0.46, 0.20), lin(0.48, 0.56, 0.26),
+        rng, n_cards=6, uv_tile=TILE_BIRCH_LEAF,
+    )
+    # Dry golden savanna grass around kopje base
+    for gi in range(24):
+        ang = rng.uniform(0.0, math.tau)
+        r = rng.uniform(2.0, 3.6)
+        add_foliage_blade_card(
+            mb, np.array([math.cos(ang) * r, 0.18, math.sin(ang) * r * 0.78], dtype=np.float32),
+            np.array([math.cos(ang + 0.5), 0.0, math.sin(ang + 0.5)], dtype=np.float32),
+            width=0.10, height=rng.uniform(0.65, 1.15), droop=0.28,
+            color_base=lin(0.48, 0.38, 0.18), color_tip=lin(0.80, 0.66, 0.32), uv_tile=TILE_ALDER_LEAF,
+        )
+    return mb
+
+
+def build_b32_tundra_pingos_ice_ledge():
+    """02 Tundra / 07 Alpine: Arctic permafrost pingo dome with exposed blue-white ice core & cottongrass."""
+    mb = MeshBuilder()
+    rng = random.Random(3201)
+    c_peat = lin(0.30, 0.26, 0.20)
+    c_moss = lin(0.42, 0.46, 0.28)
+    c_ice = lin(0.72, 0.86, 0.96)
+    c_ice_dk = lin(0.42, 0.62, 0.78)
+    c_cotton = lin(0.94, 0.94, 0.92)
+
+    # Frost-heaved conical permafrost pingo mound
+    add_organic_mound(mb, 0.0, 0.0, 4.1, 3.5, 2.05, c_peat, c_moss, uv_tile=TILE_GRANITE, segs=20, rings=5, seed=3202)
+    # Ruptured frost-crack crown revealing glistening blue-white permafrost ice lens
+    add_icosphere_rock(mb, (0.35, 1.55, 0.55), (1.35, 0.78, 0.95), 3203, c_ice, lin(0.92, 0.96, 1.0), c_ice_dk, subdiv=2)
+    add_icosphere_rock(mb, (-0.75, 1.32, 0.85), (0.85, 0.52, 0.68), 3204, c_ice_dk * 1.15, c_ice, c_ice_dk, subdiv=2)
+    # Surrounding frost-heaved peat/lichen boulders
+    add_icosphere_rock(mb, (-2.35, 0.38, -0.75), (0.78, 0.42, 0.62), 3205, lin(0.40, 0.42, 0.44), c_moss, c_peat, subdiv=2)
+    # Arctic cottongrass tufts around thaw apron
+    for ci in range(18):
+        ang = rng.uniform(0.0, math.tau)
+        r = rng.uniform(2.2, 3.4)
+        bx, bz = math.cos(ang) * r, math.sin(ang) * r * 0.85
+        mb.add_tube([np.array([bx, 0.14, bz]), np.array([bx, 0.58, bz])], [0.014, 0.010], [lin(0.28, 0.34, 0.18)] * 2, segs=4, uv_tile=TILE_ALDER_LEAF)
+        mb.add_tube([np.array([bx, 0.56, bz]), np.array([bx, 0.66, bz])], [0.055, 0.025], [c_cotton, c_cotton], segs=6, uv_tile=TILE_BIRCH_BARK)
+    return mb
+
 def main():
     parts = [
         ("B01_TundraDwarfBirchLichen", build_b01_tundra_dwarf_birch()),
@@ -1433,6 +1626,12 @@ def main():
         ("B24_EgyptOasisWellShaduf", build_b24_egypt_oasis_well_shaduf()),
         ("B25_AlpineValaisStadelBarn", build_b25_alpine_valais_stadel_barn()),
         ("B26_SahelFloodplainHeronPirogue", build_b26_sahel_floodplain_heron_pirogue()),
+        ("B27_AlpineGlacialMoraineRidge", build_b27_alpine_glacial_moraine_ridge()),
+        ("B28_AdriaticKarstSeaCliffArch", build_b28_adriatic_karst_sea_cliff_arch()),
+        ("B29_WaddenTidalCreekSluice", build_b29_wadden_tidal_creek_sluice()),
+        ("B30_EgyptRedSeaCoralHeadland", build_b30_egypt_red_sea_coral_headland()),
+        ("B31_SahelInselbergGraniteKopje", build_b31_sahel_inselberg_granite_kopje()),
+        ("B32_TundraPingosIceLedge", build_b32_tundra_pingos_ice_ledge()),
     ]
     out_path = MODELS_DIR / "biome_hero_kit_LOD0.glb"
     write_glb(out_path, parts)
