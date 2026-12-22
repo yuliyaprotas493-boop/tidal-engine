@@ -14,3 +14,4 @@ pub mod journey_state;
 pub mod landcover_params;
 pub mod science_arrival;
 pub mod biome;
+pub mod flock_lifecycle;

@@ -96,18 +96,41 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     let hi = 1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055;
     return mix(lo, hi, step(vec3<f32>(0.0031308), v));
 }
-fn aces(x: vec3<f32>) -> vec3<f32> {
-    let v = max(x, vec3<f32>(0.0));
-    return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+fn agx_default_contrast(x: vec3<f32>) -> vec3<f32> {
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
 }
-// Exposure -> ACES -> sRGB encode (shader-side only for non-sRGB surfaces).
+fn agx_punchy(val: vec3<f32>) -> vec3<f32> {
+    let m_in = mat3x3<f32>(
+        vec3<f32>(0.84247906, 0.04232824, 0.04237565),
+        vec3<f32>(0.07843360, 0.87846864, 0.07843360),
+        vec3<f32>(0.07922375, 0.07916613, 0.87914297),
+    );
+    let m_out = mat3x3<f32>(
+        vec3<f32>( 1.19687900, -0.05289685, -0.05297163),
+        vec3<f32>(-0.09802088,  1.15190313, -0.09804345),
+        vec3<f32>(-0.09902974, -0.09896118,  1.15107367),
+    );
+    var v = max(val, vec3<f32>(1e-6));
+    v = m_in * v;
+    v = clamp((log2(v) - (-12.47393)) / (4.026069 - (-12.47393)), vec3<f32>(0.0), vec3<f32>(1.0));
+    v = agx_default_contrast(v);
+    v = m_out * v;
+    v = clamp(v, vec3<f32>(0.0), vec3<f32>(1.0));
+    let luma = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722));
+    v = pow(v, vec3<f32>(1.08));
+    v = clamp(mix(vec3<f32>(luma), v, 1.12), vec3<f32>(0.0), vec3<f32>(1.0));
+    return v;
+}
+// Exposure -> AgX Punchy -> sRGB encode (shader-side only for non-sRGB surfaces).
 fn output_color(linear: vec3<f32>) -> vec4<f32> {
-    var c = aces(linear * max(camera.sun_exposure.w, 0.0));
+    var c = agx_punchy(linear * max(camera.sun_exposure.w, 0.0));
     if (scene.fog_params.w > 0.5) { c = linear_to_srgb(c); }
     return vec4<f32>(c, 1.0);
 }
 fn output_color_alpha(linear: vec3<f32>, a: f32) -> vec4<f32> {
-    var c = aces(linear * max(camera.sun_exposure.w, 0.0));
+    var c = agx_punchy(linear * max(camera.sun_exposure.w, 0.0));
     if (scene.fog_params.w > 0.5) { c = linear_to_srgb(c); }
     return vec4<f32>(c, a);
 }
@@ -125,11 +148,17 @@ fn sun_direct(ndotl: f32) -> vec3<f32> {
     return scene.sun_color_intensity.rgb * ndotl * scene.sun_color_intensity.w;
 }
 fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
-    let dist = length(wp - camera.camera_position.xyz);
+    let to_pt = wp - camera.camera_position.xyz;
+    let dist = length(to_pt);
+    let view_dir = to_pt / max(dist, 0.001);
+    let sun_dir = normalize(camera.sun_exposure.xyz);
+    let sun_align = max(dot(view_dir, sun_dir), 0.0);
+    let mie = pow(sun_align, 6.0) * 0.42 + pow(sun_align, 2.0) * 0.12;
+    let fog_col = mix(scene.fog_color_density.rgb, scene.sun_color_intensity.rgb * 0.85, mie * clamp(sun_dir.y * 3.0 + 0.25, 0.0, 1.0));
     let h = max(wp.y - scene.fog_params.z, 0.0);
     let weight = exp(-scene.fog_params.y * h);
     let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 1.0);
-    return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
+    return mix(fog_col, color, 1.0 - amount);
 }
 
 struct VertexInput {

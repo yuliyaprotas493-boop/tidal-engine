@@ -130,6 +130,11 @@ struct Engine {
     grass_triangles: usize,
     prop_triangles: usize,
     total_vertices: u32,
+    flock_lifecycle: crate::flock_lifecycle::FlockLifecycle,
+    live_flock_mesh: Option<LiveFlockMesh>,
+    use_real_sky_utc: bool,
+    sky_utc_ms: i64,
+    world_origin: crate::world_state::FloatingOrigin,
 }
 
 /// Existing M02 LOD1 and six-joint glTF clips, independent of GPS sampling.
@@ -192,6 +197,82 @@ impl ReplayBird {
         }
         self.max_deformation_m=max_delta;
         self.mesh.update_dynamic(queue,&self.world);
+    }
+}
+
+/// Single-draw-call dynamic skinned mesh for the 8-bird lifecycle flock.
+/// Reuses M02 LOD1 + 6-joint BirdRig in flight and smoothly folds wings / dips
+/// head when grounded for foraging and alert poses.
+struct LiveFlockMesh {
+    mesh: SceneMesh,
+    local: Vec<Vertex>,
+    world: Vec<Vertex>,
+    rig: Option<crate::glb::BirdRig>,
+}
+
+impl LiveFlockMesh {
+    fn new(device: &wgpu::Device, (local, rig): (Vec<Vertex>, Option<crate::glb::BirdRig>)) -> Result<Self, &'static str> {
+        let total = local.len() * crate::flock_lifecycle::FLOCK_SIZE;
+        let mut world = Vec::with_capacity(total);
+        for _ in 0..crate::flock_lifecycle::FLOCK_SIZE {
+            world.extend_from_slice(&local);
+        }
+        let mesh = SceneMesh::new_dynamic(device, &world)?;
+        Ok(Self { mesh, local, world, rig })
+    }
+
+    fn update(&mut self, queue: &wgpu::Queue, birds: &[crate::flock_lifecycle::BirdInstanceState], terrain: &Terrain) {
+        let per_bird = self.local.len();
+        for (bi, bird) in birds.iter().enumerate() {
+            let offset = bi * per_bird;
+            if offset + per_bird > self.world.len() { break; }
+            let skin = if bird.wing_spread > 0.08 {
+                self.rig.as_ref().map(|rig| {
+                    rig.matrices(bird.wing_phase, (bird.bank / 0.34).clamp(-1.0, 1.0))
+                })
+            } else {
+                None
+            };
+            let rot = Quat::from_rotation_y(bird.yaw)
+                * Quat::from_rotation_x(-bird.pitch)
+                * Quat::from_rotation_z(bird.bank);
+            let scale = 1.45_f32;
+            let ground_y = terrain.sample_height(bird.position.x, bird.position.z);
+            for (i, local) in self.local.iter().enumerate() {
+                let base = Vec3::from_array(local.position);
+                let norm = Vec3::from_array(local.normal);
+                let (mut p, n) = if let (Some(rig), Some(skin)) = (&self.rig, &skin) {
+                    let (dp, dn) = rig.deform(skin, i, base, norm);
+                    (base.lerp(dp, bird.wing_spread), norm.lerp(dn, bird.wing_spread).normalize_or_zero())
+                } else {
+                    (base, norm)
+                };
+                // Fold wings smoothly against torso when grounded/landing.
+                let fold = 1.0 - bird.wing_spread;
+                if fold > 0.01 && p.x.abs() > 0.11 {
+                    let sign = p.x.signum();
+                    let span = (p.x.abs() - 0.11).max(0.0);
+                    p.x = sign * (0.11 + span * (1.0 - fold * 0.82));
+                    p.z -= span * fold * 0.42;
+                    p.y += span * fold * 0.08;
+                }
+                // Head/neck dip for foraging or neck raise for alert.
+                if bird.head_dip.abs() > 0.01 && p.z > 0.10 {
+                    let neck_t = ((p.z - 0.10) / 0.35).clamp(0.0, 1.0);
+                    p.y -= bird.head_dip * neck_t * 0.24;
+                    p.z += bird.head_dip.abs() * neck_t * 0.05;
+                }
+                let lift_y = if bird.grounded { 0.34 } else { 0.0 };
+                let wp = bird.position + Vec3::Y * lift_y + rot * (p * scale);
+                let dst = &mut self.world[offset + i];
+                dst.position = wp.to_array();
+                dst.normal = (rot * n).normalize_or_zero().to_array();
+                dst.color = local.color;
+                dst.aux = if bird.grounded { (wp.y - ground_y).max(0.0) } else { 8.0 };
+                dst.uv = local.uv;
+            }
+        }
+        self.mesh.update_dynamic(queue, &self.world);
     }
 }
 
@@ -447,10 +528,59 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         grass_triangles,
         prop_triangles,
         total_vertices,
+        flock_lifecycle: crate::flock_lifecycle::FlockLifecycle::new(WATER_LEVEL_M, ground),
+        live_flock_mesh: None,
+        use_real_sky_utc: false,
+        sky_utc_ms: 1_412_096_406_000, // 2014-09-30 17:00:06 UTC (3104 start)
+        world_origin: crate::world_state::FloatingOrigin::new(
+            crate::world_state::GeoCoord { lat_deg: 62.199788, lon_deg: 30.322952 },
+            Some(ground as f64),
+        ),
     };
     ENGINE.with(|slot| *slot.borrow_mut() = Some(engine));
+    wasm_bindgen_futures::spawn_local(async {
+        if let Ok(asset) = crate::models_m01_m10::load_replay_bird_lod1().await {
+            ENGINE.with(|slot| {
+                if let Some(e) = slot.borrow_mut().as_mut() {
+                    e.live_flock_mesh = LiveFlockMesh::new(&e.device, asset).ok();
+                }
+            });
+        }
+    });
     install_frame_loop();
     Ok(())
+}
+
+#[wasm_bindgen]
+pub fn flock_lifecycle_json() -> String {
+    ENGINE.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|e| e.flock_lifecycle.snapshot_json())
+            .unwrap_or_else(|| "{}".into())
+    })
+}
+
+#[wasm_bindgen]
+pub fn flock_disturb() {
+    ENGINE.with(|slot| {
+        if let Some(e) = slot.borrow_mut().as_mut() {
+            e.flock_lifecycle.trigger_disturbance([e.position.x, e.position.z]);
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn flock_next_phase() -> String {
+    ENGINE.with(|slot| {
+        if let Some(e) = slot.borrow_mut().as_mut() {
+            let terrain = &e.terrain;
+            e.flock_lifecycle.advance_phase(|x, z| terrain.sample_height(x, z));
+            e.flock_lifecycle.snapshot_json()
+        } else {
+            "{}".into()
+        }
+    })
 }
 
 #[wasm_bindgen]
@@ -537,7 +667,93 @@ pub fn reset_view() {
 
 #[wasm_bindgen]
 pub fn set_sun_phase(phase: f32) {
-    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() { e.sun_phase = phase.clamp(0.0, 1.0); });
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.use_real_sky_utc = false;
+        e.sun_phase = phase.clamp(0.0, 1.0);
+    });
+}
+
+/// Enable real NOAA solar position & lighting driven by UTC milliseconds + current latitude/longitude.
+#[wasm_bindgen]
+pub fn set_sky_utc_ms(utc_ms: f64) {
+    if !utc_ms.is_finite() { return; }
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.use_real_sky_utc = true;
+        e.sky_utc_ms = utc_ms.round() as i64;
+    });
+}
+
+/// Single-writer V1 WorldState JSON snapshot (unknown values stay null, never fabricated).
+#[wasm_bindgen]
+pub fn world_state_json() -> String {
+    ENGINE.with(|slot| {
+        let binding = slot.borrow();
+        let Some(e) = binding.as_ref() else { return "{}".into(); };
+        let (utc_ms, geo, ellip_h) = if e.replay_follow {
+            if let Some(r) = &e.replay {
+                match r.track.sample(e.replay_utc_ms) {
+                    crate::replay::ReplaySample::Observed(f) => (
+                        e.replay_utc_ms,
+                        crate::world_state::GeoCoord { lat_deg: f.lat_deg, lon_deg: f.lon_deg },
+                        f.height_m,
+                    ),
+                    crate::replay::ReplaySample::Estimated { lat_deg, lon_deg, height_m, .. } => (
+                        e.replay_utc_ms,
+                        crate::world_state::GeoCoord { lat_deg, lon_deg },
+                        height_m,
+                    ),
+                    crate::replay::ReplaySample::NoData { .. } => (e.replay_utc_ms, e.world_origin.anchor, None),
+                }
+            } else {
+                (e.sky_utc_ms, e.world_origin.anchor, None)
+            }
+        } else {
+            (
+                e.sky_utc_ms,
+                crate::world_state::GeoCoord {
+                    lat_deg: e.flyway_lat_deg as f64,
+                    lon_deg: 30.322952,
+                },
+                None,
+            )
+        };
+        let sun = crate::sky_lighting::lighting_snapshot(geo.lat_deg, geo.lon_deg, utc_ms).map(|l| {
+            crate::world_state::SunState {
+                direction_local: l.direction_local,
+                elevation_rad: l.elevation_rad,
+                azimuth_rad: l.azimuth_rad,
+                is_night: l.is_night,
+            }
+        });
+        let ws = crate::world_state::WorldState {
+            schema_version: 1,
+            frame_seq: e.frame_count,
+            utc_ms,
+            subject_id: if e.replay_follow { "3104" } else { "observer" },
+            subject: crate::world_state::BodyState {
+                geo,
+                height: crate::world_state::HeightSample {
+                    ellipsoidal_m: ellip_h,
+                    orthometric_m: None,
+                    agl_m: None,
+                },
+                velocity_local_mps: None,
+            },
+            camera_geo: geo,
+            camera_yaw_rad: e.yaw as f64,
+            camera_pitch_rad: e.pitch as f64,
+            camera_velocity_local_mps: None,
+            sun,
+            env: crate::world_state::EnvironmentState::default(),
+            origin: e.world_origin,
+            motion: crate::world_state::MotionState {
+                phase: e.replay_bird.as_ref().map(|b| b.phase as f64),
+                utc_ms: e.replay_follow.then_some(e.replay_utc_ms),
+                bird_pos_local: e.follow_pose.map(|p| [p.target.x as f64, p.target.y as f64, p.target.z as f64]),
+            },
+        };
+        ws.to_json()
+    })
 }
 
 #[wasm_bindgen]
@@ -1113,8 +1329,52 @@ impl Engine {
     fn render_to(&mut self, output: &wgpu::TextureView, time_s: f64) {
         let width = self.state.config().width.max(1) as f32;
         let height = self.state.config().height.max(1) as f32;
-        // Unified sun direction / exposure from the lighting module (visual art control).
-        let env = EnvironmentLighting::for_phase(self.sun_phase, 1.0);
+        // Unified sun direction / exposure: real NOAA UTC sky when in 3104 replay or UTC mode,
+        // otherwise art-control sun_phase slider.
+        let mut env = EnvironmentLighting::for_phase(self.sun_phase, 1.0);
+        let mut night_factor = self.night;
+        let real_sky_sample = if self.replay_follow {
+            self.replay.as_ref().and_then(|r| match r.track.sample(self.replay_utc_ms) {
+                crate::replay::ReplaySample::Observed(f) => {
+                    crate::sky_lighting::lighting_snapshot(f.lat_deg, f.lon_deg, self.replay_utc_ms)
+                }
+                crate::replay::ReplaySample::Estimated { lat_deg, lon_deg, .. } => {
+                    crate::sky_lighting::lighting_snapshot(lat_deg, lon_deg, self.replay_utc_ms)
+                }
+                crate::replay::ReplaySample::NoData { .. } => None,
+            })
+        } else if self.use_real_sky_utc {
+            crate::sky_lighting::lighting_snapshot(self.flyway_lat_deg as f64, 30.322952, self.sky_utc_ms)
+        } else {
+            None
+        };
+        if let Some(sky) = real_sky_sample {
+            let elev_deg = sky.elevation_rad.to_degrees() as f32;
+            let day_t = ((elev_deg + 4.0) / 38.0).clamp(0.0, 1.0);
+            env.sun_direction = [
+                sky.direction_local[0] as f32,
+                (sky.direction_local[1] as f32).max(0.03),
+                sky.direction_local[2] as f32,
+            ];
+            env.sun_color_linear = [
+                1.0,
+                0.52 + 0.40 * day_t,
+                0.28 + 0.56 * day_t,
+            ];
+            env.sun_intensity = if sky.is_night { 0.0 } else { 0.18 + 2.35 * day_t.powf(1.15) };
+            env.ambient_linear = [
+                sky.ambient_rgb[0] as f32,
+                sky.ambient_rgb[1] as f32,
+                sky.ambient_rgb[2] as f32,
+            ];
+            env.fog_color_linear = [
+                sky.fog_rgb[0] as f32,
+                sky.fog_rgb[1] as f32,
+                sky.fog_rgb[2] as f32,
+            ];
+            env.exposure = sky.exposure as f32;
+            night_factor = (sky.twilight as f32).max(self.night);
+        }
         let sun_dir = Vec3::from_array(env.sun_direction).normalize_or_zero();
         let target = self.position + Vec3::new(-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos());
         let view = match self.follow_pose {
@@ -1130,7 +1390,7 @@ impl Engine {
             view_proj,
             camera_position: self.position,
             sun_direction: sun_dir,
-            exposure: (env.exposure * (1.0 - 0.72 * self.night)).clamp(0.0, 4.0),
+            exposure: (env.exposure * (1.0 - 0.72 * night_factor)).clamp(0.0, 4.0),
             time_seconds: (time_s % 4096.0) as f32,
             water_level_m: WATER_LEVEL_M,
             flow_speed: self.flow_speed,
@@ -1165,6 +1425,17 @@ impl Engine {
         let mut model_lod0 = 0usize;
         let mut model_lod1 = 0usize;
         let mut model_tris = 0usize;
+        if !self.replay_follow {
+            let obs_xz = [self.position.x, self.position.z];
+            let dt_flock = (self.last_time - self.last_render_time).clamp(0.0, 0.05) as f32;
+            let step_dt = if dt_flock > 0.0001 { dt_flock } else { 1.0 / 60.0 };
+            let terrain = &self.terrain;
+            self.flock_lifecycle.step(step_dt, obs_xz, |x, z| terrain.sample_height(x, z));
+            if let Some(flock_mesh) = &mut self.live_flock_mesh {
+                let instances = self.flock_lifecycle.instances();
+                flock_mesh.update(&self.queue, &instances, &self.terrain);
+            }
+        }
         if self.replay_follow {
             if let Some(m) = self.replay.as_ref().and_then(|r| r.mesh.as_ref()) { props.push(m); }
             if self.replay_bird_visible {
@@ -1179,6 +1450,7 @@ impl Engine {
                 else { model_lod0 += 1; model_tris += m.lod0_tris; }
                 props.push(mesh);
             }
+            if let Some(flock_mesh) = &self.live_flock_mesh { props.push(&flock_mesh.mesh); }
             // m24 lane 11: night-flight goose silhouettes only after dark.
             if self.night > 0.5 { for m in &self.lane_night_meshes { props.push(m); } }
         } else {
@@ -1186,6 +1458,7 @@ impl Engine {
             if let Some(bm) = &self.biome_meshes[dom_biome.index()] {
                 props.push(bm);
             }
+            if let Some(flock_mesh) = &self.live_flock_mesh { props.push(&flock_mesh.mesh); }
         }
         let lane_emissive = if self.night > 0.5 { self.lane_dome_mesh.as_ref() } else { None };
         let lane_mist = if self.mist_on && !self.replay_follow { self.lane_mist_mesh.as_ref() } else { None };
