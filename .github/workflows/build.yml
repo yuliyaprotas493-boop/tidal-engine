@@ -125,6 +125,7 @@ jobs:
             experience/web/estonia-structure.webp
             experience/web/tutorial-villages.glb.gz
             experience/web/passage-roofs.mjs
+            experience/web/passage-weather.mjs
             experience/web/landcover/*.png
             experience/flight-studio/flock.js
             experience/flight-studio/ecology.mjs

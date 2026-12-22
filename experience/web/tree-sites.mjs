@@ -99,3 +99,27 @@ function buildSolid(site){
  }
  return segments
 }
+
+// Camera-space exact side planes for the actual YXZ heading/look, pitch, roll.
+// Tree bounds enclose every mesh vertex after its per-instance rotation & scale.
+// Returns null (draw all) when no projection is known. This never culls physics.
+export function treeFrustum(heading,pitch,roll,aspect,halfTan=Math.tan(.33),out=new Float64Array(16)){
+ if(![heading,pitch,roll,aspect,halfTan].every(Number.isFinite)||aspect<=0||halfTan<=0)return null
+ const sh=Math.sin(heading),ch=Math.cos(heading),cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll)
+ const forward=[sh*cp,sp,-ch*cp],right=[ch*cr-sh*sp*sr,cp*sr,sh*cr+ch*sp*sr]
+ const up=[-ch*sr-sh*sp*cr,cp*cr,-sh*sr+ch*sp*cr]
+ for(let i=0;i<4;i++){
+  const axis=i<2?right:up,t=(i<2?aspect:1)*halfTan,k=i%2?-1:1,j=4*i
+  out[j]=t*forward[0]+k*axis[0];out[j+1]=t*forward[1]+k*axis[1];out[j+2]=t*forward[2]+k*axis[2]
+  out[j+3]=Math.hypot(out[j],out[j+2])
+ }
+ return out
+}
+export function treeInView(p,x,y,z,r,halfH){
+ if(!p)return true
+ for(let i=0;i<16;i+=4){
+  // Thickness margin accounts for float transforms/subpixel raster coverage.
+  if(p[i]*x+p[i+1]*y+p[i+2]*z+r*p[i+3]+(halfH+.04)*Math.abs(p[i+1])<-.065)return false
+ }
+ return true
+}

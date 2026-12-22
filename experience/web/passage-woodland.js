@@ -1,4 +1,4 @@
-import {standSeed,treeField,canopyGrain} from './tree-sites.mjs'
+import {standSeed,treeField,canopyGrain,treeFrustum,treeInView} from './tree-sites.mjs'
 // Stable surveyed-region terrain, illustrative woodland. The distant optical
 // silhouette, middle individual plants and physical near tree share stem seeds.
 export function drawWoodland(T,surface,capacity,wide=false,inputs){
@@ -21,7 +21,21 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
   return g
  }
  const farGeometry=geometry(1),nearGeometry=geometry(26)
- const vertex=`
+ const cloudInput=Boolean(inputs.weather)
+ // Only compile weather code when the world supplies its shared simulation uniform.
+ // If disabled or historical gate w==0, original irradiance is returned untouched.
+ const weatherDecl=cloudInput?`
+ float woodCover(){return weatherAir.w*smoothstep(.37,.90,weatherAir.x)*(.89+.11*clamp(weatherAir.z/4.8,0.,1.));}
+ vec3 diffuseWood(){return mix(vec3(.065,.10,.15),vec3(.49,.56,.61),daylight);}
+ `:''
+ const cloudLight=(base,moments=true)=>cloudInput?`
+  float closedSky=woodCover();if(closedSky>0.){
+    colourScale=mix(colourScale,(${base})*diffuseWood(),closedSky);
+    colourScale*=1.-.10*closedSky*clamp(weatherAir.y,0.,1.);
+    ${moments?'lightXY*=1.-.88*closedSky;':''}
+  }
+ `:''
+ const vertex=`${weatherDecl}
  #ifdef VOLUME
  attribute vec4 grove,genome;
  #else
@@ -97,6 +111,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   lightXY=vec2(dot(bx,solar),dot(bz,solar))*daylight;
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
+  ${cloudLight('exposure*(.65+.42*cube.y)')}
   gl_Position=projectionMatrix*viewMatrix*vec4(p.x,altitude-eye-1.+tall*cube.y,-p.y,1.);
  }`
  const fragment=`
@@ -161,6 +176,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float shadeWithNeighbours=mix(.57,1.,smoothstep(-.18,.16,asin(clamp(sun.y,-1.,1.))-branchMask));
   float diffuseSky=1.-.28*dot(arc,vec4(.25))*(1.-cubeHeight);
   colourScale=(exposure*diffuseSky*mix(1.,shadeWithNeighbours,daylight))*(.56+.51*cubeHeight)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
+  ${cloudLight('exposure*diffuseSky*(.56+.51*cubeHeight)')}
   gl_Position=projectionMatrix*viewMatrix*vec4(vertexPos,1.);
  }`
  surface(farGeometry,vertex,fragment,-1)
@@ -180,6 +196,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  nearStem.setUsage(T.DynamicDrawUsage)
  const profile=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4),coverArc=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4)
  profile.setUsage(T.DynamicDrawUsage);coverArc.setUsage(T.DynamicDrawUsage)
+ const dims=[],cameraPlanes=new Float64Array(16)
  function youngWood(){
   const geo=new T.InstancedBufferGeometry(),shape=[[],[],[]],part=[],I=[]
   const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,k)=>a.map(v=>v*k)
@@ -232,10 +249,15 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
     spray(start,end,w,Math.floor(4*g(id*7+j2)))
    }
   }
+  for(const points of shape){
+   let r=0,lo=Infinity,hi=-Infinity
+   for(let j=0;j<points.length;j+=3){r=Math.max(r,Math.hypot(points[j],points[j+2]));lo=Math.min(lo,points[j+1]);hi=Math.max(hi,points[j+1])}
+   dims.push({radius:r,centre:(lo+hi)/2,halfHeight:(hi-lo)/2})
+  }
   geo.setAttribute('position',new T.Float32BufferAttribute(shape[0],3));geo.setAttribute('pinePos',new T.Float32BufferAttribute(shape[1],3));geo.setAttribute('birchPos',new T.Float32BufferAttribute(shape[2],3));geo.setAttribute('partData',new T.Float32BufferAttribute(part,4));geo.setIndex(I);geo.setAttribute('grove',nearStem);geo.setAttribute('profile',profile);geo.setAttribute('stemArc',coverArc);geo.instanceCount=0;return geo
  }
  const closeGeom=youngWood()
- const barkVertex=`
+ const barkVertex=`${weatherDecl}
  attribute vec3 pinePos,birchPos;attribute vec4 partData,grove,profile,stemArc;
  varying vec4 botanical;varying vec3 twigXYZ,barkSpace;varying vec2 tileUV;varying vec3 colourScale;
  void main(){
@@ -254,16 +276,19 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float hor=dot(stemArc,w)*1.570796+.44*(.60-q.y);
   float opened=smoothstep(-.17,.23,asin(clamp(sun.y,-1.,1.))-hor),ambient=1.-.34*dot(stemArc,vec4(.25))*(1.-q.y);
   colourScale=ambient*mix(vec3(.13,.20,.29),mix(vec3(.54,.55,.52),vec3(1.1,1.025,.91),opened),daylight)*(.81+.13*profile.w);
+  ${cloudLight('ambient*(.81+.13*profile.w)',false)}
   gl_Position=projectionMatrix*viewMatrix*vec4(vertexPos,1.);
  }`
- const barkFragment=`varying vec4 botanical;varying vec3 twigXYZ;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
+ const barkFragment=`${weatherDecl}varying vec4 botanical;varying vec3 twigXYZ;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
  void main(){
    float sp=botanical.y;vec3 tint;
    if(botanical.x<0.){
      tint=mix(vec3(.088,.063,.044),vec3(.147,.100,.068),step(.26,sp));
      if(sp>.78)tint=mix(vec3(.12,.106,.075),vec3(.235,.22,.186),.37+.45*botanical.z);
 vec3 normal=normalize(cross(dFdx(twigXYZ),dFdy(twigXYZ)));if(!gl_FrontFacing)normal=-normal;
-float direct=.35+.28*clamp(normal.y*.5+.5,0.,1.)+.65*max(0.,dot(normal,sun))*daylight;
+float hemi=clamp(normal.y*.5+.5,0.,1.);
+ float direct=.35+.28*hemi+.65*max(0.,dot(normal,sun))*daylight;
+ ${cloudInput?'if(weatherAir.w>.5)direct=mix(direct,.64+.22*hemi,woodCover());':''}
 vec2 bUv=vec2(.31*atan(barkSpace.z,barkSpace.x),barkSpace.y);
 float grain=texture2D(materials,bUv*vec2(.51,.17)+vec2(.16,.48)).g;
 float seam=texture2D(materials,bUv*vec2(1.2,.14)+vec2(.62,.16)).g;
@@ -296,7 +321,7 @@ if(sp>.78){
  function upload(attr,count){
   if(count){attr.clearUpdateRanges();attr.addUpdateRange(0,count);attr.needsUpdate=true}
  }
- function update(n,u,v,sx,sy,clearance,density){
+ function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect){
   // Partition the already culled cells in place. The contact-shadow pass still
   // receives all n cells exactly once. At cruising height no near loop runs.
   let far=n,used=0,stems=0
@@ -316,8 +341,10 @@ if(sp>.78){
     positions.array[2*last]=a;positions.array[2*last+1]=b
    }
   }
+  const view=clearance<72?treeFrustum(yaw,pitch,roll,aspect,Math.tan(.33),cameraPlanes):null
   if(clearance<72)for(const {s,x,z} of field.around(u,v,35)){
    if(stems>=26*64 || Math.hypot(x,z,s.g+.52*s.H-inputs.eye())>29)continue
+   const box=dims[s.sp];if(!treeInView(view,x,s.g+box.centre*s.H-inputs.eye(),z,box.radius*s.R,box.halfHeight*s.H))continue
    nearStem.setXYZW(stems,x,s.g,z,s.sp);profile.setXYZW(stems,s.R,s.H,s.phase,s.colour);coverArc.setXYZW(stems,...s.arc);stems++
   }
   closeGeom.instanceCount=stems;upload(nearStem,4*stems);upload(profile,4*stems);upload(coverArc,4*stems);upload(pattern,4*used);
