@@ -64,7 +64,15 @@ export function treeField(options){
 // The four (eight/nine-sided) trunk ring centres/radii match the geometry
 // generated in youngWood, rotated by each actual stem phase. Tapered collision
 // circumscribes its n-gon rather than pretending leaves are solid.
+const shapeCache=new WeakMap()
 export function trunkSegments(site,x,z){
+ let raw=shapeCache.get(site);if(!raw){raw=buildSolid(site);shapeCache.set(site,raw)}
+ const out=new Array(raw.length)
+ for(let j=0;j<raw.length;j++){const s=raw[j];out[j]={id:site.id,a:[s.a[0]+x,s.a[1],s.a[2]+z],b:[s.b[0]+x,s.b[1],s.b[2]+z],ra:s.ra,rb:s.rb,part:s.part}}
+ return out
+}
+function buildSolid(site){
+ const x=0,z=0
  const {H,R,g,sp,phase,id}=site,cs=Math.cos(phase),sn=Math.sin(phase)
  function ring(q){const t=q/4;let a,h,b
   if(sp===2){a=.085*Math.sin(t*3.8)*t+.090*t*t;h=t*.82-.043;b=-.061*Math.sin(4.7*t)*t+.045*t*t}

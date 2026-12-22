@@ -1,8 +1,6 @@
-import {firstTrunk,resolveTrunkMove,followArm} from './trunk-space.mjs'
+import {firstTrunk,resolveTrunkMove} from './trunk-space.mjs'
 import {trunkSegments} from './tree-sites.mjs'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),rad=Math.PI/180
-const asScene=([e,h,s],a)=>[Math.cos(a)*e+Math.sin(a)*s,h,-Math.sin(a)*e+Math.cos(a)*s]
-const asWorld=([x,y,z],a)=>[Math.cos(a)*x-Math.sin(a)*z,y,Math.sin(a)*x+Math.cos(a)*z]
 export function pointFrame(p,alpine=false){
  const u=(p.lon-(alpine?18.8:15))/(alpine?2.4:18),v=(p.lat-(alpine?48.4:51))/(alpine?1.8:9)
  // Match the terrain projection convention; normal roundtrip errors <1e-9°.
@@ -12,7 +10,7 @@ export function pointFrame(p,alpine=false){
  return {u,v,out,back}
 }
 export function forestSafety(field,sampleFloor,alpine=false){
- let armLength=null,wasFree=false,lastChoice=0
+ let lastChoice=0
  function nearby(p,r){
   const f=pointFrame(p,alpine);if(p.altitude-sampleFloor(f.u,f.v)>74)return [f,[]]
   const seg=[];for(const m of field.around(f.u,f.v,r)){
@@ -46,16 +44,7 @@ export function forestSafety(field,sampleFloor,alpine=false){
   const res=resolveTrunkMove(start,end,segs,{publicFreeFlight:true})
   Object.assign(path,f.back(res.position));return {pose:path,contacts:res.contacts,avoid}
  }
- function eye(bird,idealBirdInScene,heading,dt,publicFreeFlight){
-  if(!publicFreeFlight){wasFree=false;armLength=null;return null}
-  const [f,segs]=nearby(bird,Math.max(12,4+Math.hypot(...idealBirdInScene)))
-  const relative=asWorld(idealBirdInScene,heading),a=f.out(bird),wanted=a.map((x,i)=>x-relative[i])
-  const hit=followArm(a,wanted,wasFree?armLength:null,dt,segs)
-  wasFree=true;armLength=hit.length
-  const relativeToEye=a.map((x,i)=>x-hit.position[i])
-  return {eye:f.back(hit.position),birdInScene:asScene(relativeToEye,heading),length:hit.length,id:hit.hit}
- }
- return {move,eye,clear(){armLength=null;lastChoice=0;wasFree=false}}
+ return {move,clear(){lastChoice=0}}
 }
 
 // geocamera/world adapter. The caller's vectors are E/U/N offsets from the
