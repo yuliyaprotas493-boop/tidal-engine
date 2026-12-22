@@ -22,7 +22,7 @@ if __name__=='__main__':
    src=src.replace(hook,"if(alpine)window.gliding.push({t:pilot.elapsed,h:pilot.altitude,alt:p.altitude,c:p.clearance,limit:p.terrainPitchFloor,hard:p.avoid,air:pilot.airspeed,vz:pilot.vz});"+hook)
    route.fulfill(response=response,body=src)
   p.route('**/passage-ui.js',controlled_start);p.goto(a.url,wait_until='domcontentloaded');p.wait_for_function('passageCanvas.dataset.flight')
-  p.keyboard.press('Escape');p.locator('#tatraStart').click();p.wait_for_function("passageID.textContent.includes('塔特拉')&&!passageIntro.hidden&&!manualFlight.hidden&&!passageCanvas.dataset.flight")
+  p.keyboard.press('Escape');p.locator('#tatraStart').click();p.wait_for_function("passageID.textContent.includes('塔特拉')&&passageIntro.hidden&&!manualFlight.hidden&&!passageCanvas.dataset.flight")
   p.keyboard.press('g');p.wait_for_function('gliding.length>0');p.keyboard.down('Shift');p.wait_for_function('gliding.at(-1).t>=9000',timeout=90000);p.keyboard.up('Shift')
   x=p.evaluate('gliding.slice()');low=min(v['c'] for v in x);hits=sum(v['hard'] for v in x);pull=sum(v['limit'] is not None for v in x);mm=min(v['vz'] for v in x);air=max(v['air'] for v in x);assert not errors and low>=5.99 and hits==0 and pull and mm<-12,(low,hits,pull,mm)
   p.screenshot(path=str(a.out/'public-tatra-pullout.png'));result=dict(samples=len(x),elapsed=x[-1]['t'],minimumClearance=low,hardClamps=hits,advisedFrames=pull,minimumVz=mm,maximumAirspeed=air,glError=p.evaluate("passageCanvas.getContext('webgl2').getError()"),errors=errors)
