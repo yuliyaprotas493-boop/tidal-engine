@@ -70,6 +70,10 @@ struct Engine {
     water_mesh: Option<SceneMesh>,
     grass_mesh: Option<SceneMesh>,
     prop_meshes: Vec<SceneMesh>,
+    biome_meshes: [Option<SceneMesh>; 5],
+    active_biome: crate::biome::BiomeId,
+    biome_from: crate::biome::BiomeId,
+    biome_blend_t: f32,
     // m24 lanes 7-12 (Doubao): GLB rough-model meshes fetched in start().
     lane_night_meshes: Vec<SceneMesh>,
     lane_dome_mesh: Option<SceneMesh>,
@@ -338,6 +342,16 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         prop_meshes.push(SceneMesh::new(&device, &lane_meshes.day)
             .map_err(|e| JsValue::from_str(&format!("lanes.day ({} verts): {e}", lane_meshes.day.len())))?);
     }
+    let mut biome_meshes: [Option<SceneMesh>; 5] = [None, None, None, None, None];
+    for bi in 1..5 {
+        let verts = &mut lane_meshes.biome_day[bi];
+        if !verts.is_empty() {
+            apply_ground_aux(verts, &terrain);
+            if let Ok(m) = SceneMesh::new(&device, verts) {
+                biome_meshes[bi] = Some(m);
+            }
+        }
+    }
     if !lane_meshes.night_props.is_empty() {
         lane_night_meshes.push(SceneMesh::new(&device, &lane_meshes.night_props)
             .map_err(|e| JsValue::from_str(&format!("lanes.night_props ({} verts): {e}", lane_meshes.night_props.len())))?);
@@ -369,6 +383,10 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         water_mesh,
         grass_mesh,
         prop_meshes,
+        biome_meshes,
+        active_biome: crate::biome::BiomeId::Finland,
+        biome_from: crate::biome::BiomeId::Finland,
+        biome_blend_t: 1.0,
         lane_night_meshes,
         lane_dome_mesh,
         lane_mist_mesh,
@@ -472,6 +490,52 @@ pub fn reset_view() {
 #[wasm_bindgen]
 pub fn set_sun_phase(phase: f32) {
     ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() { e.sun_phase = phase.clamp(0.0, 1.0); });
+}
+
+#[wasm_bindgen]
+pub fn set_biome(index: u32) {
+    let target = crate::biome::BiomeId::from_index(index);
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        if e.active_biome != target {
+            e.biome_from = e.active_biome;
+            e.active_biome = target;
+            e.biome_blend_t = 0.0;
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn set_biome_by_name(name: &str) -> bool {
+    if let Some(target) = crate::biome::BiomeId::from_slug(name) {
+        set_biome(target.index() as u32);
+        true
+    } else {
+        false
+    }
+}
+
+#[wasm_bindgen]
+pub fn set_biome_blend(a: u32, b: u32, t: f32) {
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.biome_from = crate::biome::BiomeId::from_index(a);
+        e.active_biome = crate::biome::BiomeId::from_index(b);
+        e.biome_blend_t = t.clamp(0.0, 1.0);
+    });
+}
+
+#[wasm_bindgen]
+pub fn active_biome_json() -> String {
+    ENGINE.with(|slot| {
+        if let Some(e) = slot.borrow().as_ref() {
+            let b = e.active_biome;
+            format!(
+                "{{\"id\":{},\"slug\":\"{}\",\"label_zh\":\"{}\",\"label_en\":\"{}\",\"coord\":\"{}\",\"blend_t\":{:.3}}}",
+                b.index(), b.slug(), b.label_zh(), b.label_en(), b.coord_label(), e.biome_blend_t
+            )
+        } else {
+            "{}".into()
+        }
+    })
 }
 
 #[wasm_bindgen]
@@ -984,6 +1048,16 @@ impl Engine {
             occlusion_enabled: self.occlusion_enabled,
             light_view_proj: light_view_proj(self.position, sun_dir),
             clear_color: SCENE_CLEAR,
+            biome: {
+                if self.biome_blend_t < 1.0 {
+                    self.biome_blend_t = (self.biome_blend_t + 0.06).min(1.0);
+                }
+                crate::biome::BiomeUniform::lerp(
+                    crate::biome::BiomeUniform::for_biome(self.biome_from),
+                    crate::biome::BiomeUniform::for_biome(self.active_biome),
+                    self.biome_blend_t,
+                )
+            },
         };
         // Field mode: real DEM terrain + lake + grass + field props.
         // 3104 mode: lake + sky + compressed track only (field props belong to a
@@ -997,7 +1071,7 @@ impl Engine {
             if self.replay_bird_visible {
                 if let Some(bird) = &self.replay_bird { props.push(&bird.mesh); }
             }
-        } else {
+        } else if self.active_biome == crate::biome::BiomeId::Finland {
             for m in &self.prop_meshes { props.push(m); }
             // m25: M01-M10 GLB models, per-placement near=LOD0 / far=LOD1.
             for m in &self.model_lods {
@@ -1008,6 +1082,10 @@ impl Engine {
             }
             // m24 lane 11: night-flight goose silhouettes only after dark.
             if self.night > 0.5 { for m in &self.lane_night_meshes { props.push(m); } }
+        } else {
+            if let Some(bm) = &self.biome_meshes[self.active_biome.index()] {
+                props.push(bm);
+            }
         }
         let lane_emissive = if self.night > 0.5 { self.lane_dome_mesh.as_ref() } else { None };
         let lane_mist = if self.mist_on && !self.replay_follow { self.lane_mist_mesh.as_ref() } else { None };

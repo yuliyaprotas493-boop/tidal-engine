@@ -33,6 +33,7 @@ pub struct Placement {
 
 pub struct LaneMeshes {
     pub day: Vec<Vertex>,
+    pub biome_day: [Vec<Vertex>; 5],
     pub mist: Vec<Vertex>,
     pub night_dome: Vec<Vertex>,
     pub night_props: Vec<Vertex>,
@@ -57,6 +58,7 @@ const M36: &str = "粗模_M36_InfoBoardSign_LOD0.glb";
 const M37: &str = "粗模_M37_PowerPoleLine_LOD0.glb";
 const M38: &str = "粗模_M38_SwanCraneWader_LOD0.glb";
 const M02: &str = "粗模_M02_WhiteFrontedGoose_LOD0.glb";
+const BIOME_HERO_KIT: &str = "biome_hero_kit_LOD0.glb";
 
 macro_rules! pl {
     ($lane:expr, $item:expr, $model:expr, $part:expr, $bucket:expr, $x:expr, $z:expr, $yaw:expr, $scale:expr, $yoff:expr) => {
@@ -255,14 +257,18 @@ pub struct PendingLaneFetches {
 
 /// Start fetching all lane GLB models immediately in parallel.
 pub fn start_lane_fetches() -> PendingLaneFetches {
-    let mut models: Vec<&'static str> = Vec::new();
-    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M34" | "M35")) {
-        if !models.contains(&p.model) { models.push(p.model); }
+    let mut models: Vec<(&'static str, &'static str)> = Vec::new();
+    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M22" | "M29" | "M30" | "M34" | "M35")) {
+        if !models.iter().any(|(m, _)| *m == p.model) {
+            models.push((p.model, "../assets/models/lanes7_12"));
+        }
     }
+    // Single-fetch modular hero kit shared across Tundra / Adriatic / Levant / Egypt
+    models.push((BIOME_HERO_KIT, "../assets/models"));
     let win = web_sys::window();
     let mut items = Vec::with_capacity(models.len());
-    for model in models {
-        let url = format!("../assets/models/lanes7_12/{model}");
+    for (model, dir) in models {
+        let url = format!("{dir}/{model}");
         let pr = win.as_ref().map(|w| w.fetch_with_str(&url)).ok_or_else(|| "no window".to_string());
         items.push((model, url, pr));
     }
@@ -291,7 +297,7 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
             Err(e) => errors.push(format!("{model}: {e}")),
         }
     }
-    let mut out = LaneMeshes { day: Vec::new(), mist: Vec::new(), night_dome: Vec::new(), night_props: Vec::new(), report: String::new() };
+    let mut out = LaneMeshes { day: Vec::new(), biome_day: [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()], mist: Vec::new(), night_dome: Vec::new(), night_props: Vec::new(), report: String::new() };
     let mut used: Vec<usize> = Vec::new();
     let mut missing_parts: Vec<String> = Vec::new();
     let mut lane_tris = [0usize; 13];
@@ -324,6 +330,46 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
         let tris = (dst.len() - base) / 3;
         lane_tris[p.lane as usize] += tris;
         used.push(tris);
+    }
+    // V18: Bake deterministic ecological-zone meshes for biomes 1..=4 (Tundra, Adriatic, Levant, Egypt)
+    for b in [
+        crate::biome::BiomeId::Tundra,
+        crate::biome::BiomeId::Adriatic,
+        crate::biome::BiomeId::Levant,
+        crate::biome::BiomeId::Egypt,
+    ] {
+        let placements = crate::biome::scatter_biome_props(b, terrain, 79.30);
+        let dst = &mut out.biome_day[b.index()];
+        for bp in placements {
+            let model_key = match bp.source {
+                crate::biome::BiomeAssetSource::HeroKit => BIOME_HERO_KIT,
+                crate::biome::BiomeAssetSource::ReusedBoulders => M29,
+                crate::biome::BiomeAssetSource::ReusedMarshPools => M22,
+                crate::biome::BiomeAssetSource::ReusedDeadSnag => M30,
+                crate::biome::BiomeAssetSource::ReusedFernShrub => M35,
+                crate::biome::BiomeAssetSource::ReusedWildflowers => M34,
+            };
+            let Some(parts) = parsed.get(model_key) else { continue };
+            let Some(part) = parts.iter().find(|g| g.name == bp.part && !g.vertices.is_empty()) else { continue };
+            let th = bp.yaw_deg.to_radians();
+            let (sin_t, cos_t) = th.sin_cos();
+            let gy = terrain.sample_height(bp.x, bp.z) + bp.y_off;
+            dst.extend(part.vertices.iter().map(|v| {
+                let (sx, sz) = (v.position[0] * bp.scale, v.position[2] * bp.scale);
+                let (rx, rz) = rot_y(sx, sz, cos_t, sin_t);
+                let (nx, nz) = rot_y(v.normal[0], v.normal[2], cos_t, sin_t);
+                let c = [
+                    (v.color[0] * bp.tint[0]).clamp(0.0, 2.0),
+                    (v.color[1] * bp.tint[1]).clamp(0.0, 2.0),
+                    (v.color[2] * bp.tint[2]).clamp(0.0, 2.0),
+                ];
+                Vertex::new_linear(
+                    [bp.x + rx, gy + v.position[1] * bp.scale, bp.z + rz],
+                    [nx, v.normal[1], nz],
+                    c,
+                ).with_aux(v.aux).with_uv(v.uv)
+            }));
+        }
     }
     out.report = format!(
         "{{\"placements\":{},\"day_tris\":{},\"mist_tris\":{},\"night_dome_tris\":{},\"night_prop_tris\":{},\"lane_tris\":{{\"7\":{},\"8\":{},\"9\":{},\"10\":{},\"11\":{},\"12\":{}}},\"models\":{{{}}},\"errors\":[{}]}}",

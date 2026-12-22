@@ -13,3 +13,4 @@ pub mod world_state;
 pub mod journey_state;
 pub mod landcover_params;
 pub mod science_arrival;
+pub mod biome;
