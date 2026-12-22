@@ -492,7 +492,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
      firstGL=undefined
      if(!gl||gl.isContextLost())throw Error('WebGL2 不可用')
      const {makeWorld}=await import('./passage-world.js')
-     world=await makeWorld(screen,alpine,demo)
+     world=await makeWorld(screen,alpine,demo,playingGame)
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
    }
    if(playingGame&&!world)playingGame=false
