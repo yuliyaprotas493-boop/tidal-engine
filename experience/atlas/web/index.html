@@ -31,6 +31,14 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 .arrivalBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .arrivalBtns button{min-height:44px;border:1px solid #ede8d655}
 #arrivalRefly{background:#ede8d6;color:#183231;font-weight:600;border:none}
+.sciCard{border:1px solid #ede8d644;border-radius:12px;padding:12px;margin-top:14px;background:#ffffff10}
+.sciCard h3{margin:0 0 8px}
+.sciStats{display:flex;gap:8px;list-style:none;margin:0;padding:0}
+.sciStats li{flex:1 1 0;min-width:0;text-align:center;border:1px solid #ede8d633;border-radius:10px;padding:8px 2px}
+.sciNum{display:block;font:600 20px serif;color:#efcb94;overflow-wrap:anywhere}
+.sciLab{display:block;font-size:11px;color:#e2e6db;margin-top:2px;letter-spacing:.08em}
+.sciCard p{margin:8px 0 0}
+.sciScope{border-top:1px dashed #ede8d644;padding-top:8px}
 @media(max-width:740px){#arrivalPanel{padding:14px}}
 #hud{pointer-events:none;background:#102528c9;border-radius:8px;padding:8px 12px;margin-bottom:6px;max-width:min(92vw,560px)}
 #hud[hidden]{display:none}
@@ -71,9 +79,16 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 <small id="arrivalKicker">S3 黄昏伴飞 · 示意段终点</small><h2>抵达终点</h2>
 <p id="arrivalSummary"></p>
 <p id="arrivalChapter">本段为示意段，非真实轨迹回放，私有轨迹不入公开仓；3104 白额雁是体验首例、非唯一。章节衔接：点「继续夜航 · S5→S6（示意）」进入月落后暗夜→黎明降落（同一示意段几何复用，非真实轨迹、非3104个体数据、不是跨洲航线）。</p>
-<h3>科研结论（科研六物种口径，与体验九物种分开）</h3>
-<p>10 km 模拟站（scenario=all、五折留一布站）下，八组共追踪 409 只鸟、检出 283 只（覆盖率 69.2%），触发 5,184 次入圈，其中 4,321 次为同站再访。这是模拟中的重复计数，不是真实种群高估；「虚假繁荣」未被确认，去重无跨物种稳健区间。</p>
-<p>出处：项目研究报告主结论（Movebank 真轨迹）。3104 个体真实观测统计待接入，不以本次示意飞行冒充真实观测。</p>
+<section class="sciCard" aria-labelledby="arrivalSciTitle">
+<h3 id="arrivalSciTitle">真实观测统计与科研结论</h3>
+<ul class="sciStats" aria-label="真实观测统计（六物种科研口径）">
+<li><span class="sciNum">409</span><span class="sciLab">追踪（只）</span></li>
+<li><span class="sciNum">283</span><span class="sciLab">检出（只）</span></li>
+<li><span class="sciNum">5,184</span><span class="sciLab">入圈（次）</span></li>
+</ul>
+<p>结论：「虚假繁荣」未确认——没有跨物种稳健的去重区间；仅 1h 窗口六物种全优于不去重，2h 已劣于不去重。</p>
+<p class="sciScope">口径隔离：以上为六物种科研统计口径，与 3104 单个体体验示意段隔离，非 3104 个体数据；示意段非真实轨迹。入圈为真轨迹模拟站统计、含重复计数，非野外实测入圈数。出处：项目研究报告主结论（Movebank 真轨迹）。</p>
+</section>
 <div class="arrivalBtns"><button id="arrivalRefly">再飞一次</button><button id="arrivalNight">继续夜航 · S5→S6（示意）</button><button id="arrivalRoutes">返回地球 / 路线总览</button><button id="arrivalClose">关闭</button></div>
 <p>点「关闭」、面板外或按 Esc 留在终点画面自由看（空格可重飞）；面板打开时空格与 W A S D 暂不作用于画面。</p>
 </section></div>

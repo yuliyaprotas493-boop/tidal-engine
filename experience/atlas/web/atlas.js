@@ -435,9 +435,11 @@ el('routesClose').onclick=()=>setRoutes(false);
 el('routesBackdrop').onclick=e=>{if(e.target===el('routesBackdrop'))setRoutes(false)};
 el('route3104').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort();document.activeElement?.blur()}; // 先清抵达排队,防关路线面板瞬间闪弹
 // 抵达面板（集成第四片）：终点自动弹；与路线面板互斥（路线面板开着时排队，关路线面板后补弹）。
-// 科研数字出处：项目研究报告主结论（Movebank 真轨迹）——10 km 模拟站 scenario=all、五折留一布站，
-// 科研六物种八组追踪 409 只、检出 283 只（69.2%）、入圈 5,184 次、同站再访 4,321 次；
-// 虚假繁荣未确认、无跨物种稳健去重区间。3104 个体真实观测统计待接入，不以示意飞行冒充。
+// 科研数字出处：项目研究报告主结论（Movebank 真轨迹）——六物种科研统计口径：
+// 追踪 409 只、检出 283 只、入圈 5,184 次；虚假繁荣未确认、无跨物种稳健去重区间
+// （仅 1h 窗口六物种全优于不去重，2h 已劣）。与 3104 单个体体验示意段隔离，
+// 非 3104 个体数据；示意段非真实轨迹，不以示意飞行冒充真实观测。
+// 入圈为真轨迹模拟站统计、含重复计数，非野外实测入圈数。
 function setArrival(open,restoreFocus=true){
  if(arrivalOpen===open)return;
  arrivalOpen=open;
