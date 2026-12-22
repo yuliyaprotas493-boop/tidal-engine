@@ -1,10 +1,11 @@
 // Use the SAME stem positions, dimensions, species tint and footprint exclusions as
 // the public teaching scene. These are illustrative trees, not surveyed individuals.
+import {standCell,canopyMetres} from './stand-survey.mjs';
 import {RIISA,studyCell} from './study-cover.mjs';
 import {visibleGroves,groveCapacity} from './passage.mjs';
 import {readStemRows,standSeed,calcStems,treeField,woodlandTemplate,treeFrustum,treeInView} from './tree-sites.mjs';
 import {localHeight,wetRootMask} from './survey-ground.mjs';
-export async function makeWoodSites(raw,spec,classes,tail){
+export async function makeWoodSites(raw,spec,classes,tail,stand){
  const res=await fetch(new URL('./woodland.webp',import.meta.url),{credentials:'omit'});if(!res.ok)throw Error('Missing woodland atlas');
  const bitmap=await createImageBitmap(await res.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'}),meta=readStemRows(bitmap);
  const can=document.createElement('canvas');can.width=bitmap.width;can.height=bitmap.height;const ctx=can.getContext('2d',{willReadFrequently:true});
@@ -14,8 +15,8 @@ export async function makeWoodSites(raw,spec,classes,tail){
  const grain=new Uint8Array(512*512);let seed=3104;for(let i=0;i<grain.length;i++){seed=(Math.imul(1664525,seed)+1013904223)>>>0;grain[i]=seed>>>24;}
  const habitat=(u,v)=>classes[studyCell(15+18*u,51+9*v)]||0;
  const floor=(u,v)=>{const a=(15+18*u-spec.w)/(spec.e-spec.w),b=(51+9*v-spec.s)/(spec.n-spec.s);return a>.02&&a<.98&&b>.02&&b<.98?localHeight(raw,spec,a,b,spec.base,1):NaN;};
- const siteCache=new Map();
- const field=treeField({grain,meta,floor,cover:habitat,habitat:()=>habitat,footprints:()=>roof?{mask:roof}:null});
+ const canopy={code:(u,v)=>stand?.[standCell(u,v)]||0};const siteCache=new Map();
+ const field=treeField({grain,meta,floor,canopy,cover:habitat,habitat:()=>habitat,footprints:()=>roof?{mask:roof}:null});
  const cells=new Float32Array(2*groveCapacity),none=new Uint8Array(1);
  const template=woodlandTemplate();let lastCamera,lastDense,sites;
  function instances(camera,dense=false){
@@ -37,12 +38,12 @@ export async function makeWoodSites(raw,spec,classes,tail){
    for(let i=0;i<count;i++){const a=cells[2*i],b=cells[2*i+1],i0=Math.floor(a*31000),j0=Math.floor(b*28000),mask=roof?.(i0,j0)||0;
      const east=(15+18*a-lon)*meterX,north=(51+9*b-lat)*111195,g=floor(a,b);
      if(!Number.isFinite(g))continue;
-     const seed=standSeed(a,b,grain);const above=height-g,meters=Math.hypot(east,north,above);
+     const seed=standSeed(a,b,grain),code=canopy.code(a,b);if(code===1)continue;const height0=seed.height;seed.height=canopyMetres(code,height0);const above=height-g,meters=Math.hypot(east,north,above);
      if(!dense&&!mask&&meters>=260){
        if(!inView(east,north,g+seed.height*.5,Math.hypot(seed.span*.72,seed.height*.50))){culled++;continue}
        list.push((15+18*a-spec.w)*meterX,g,(51+9*b-spec.s)*111195,seed.height,seed.span,-1,seed.atlas,seed.angle,0,0,0,0);far++;continue
      }
-     const key=i0*28000+j0;let stems=siteCache.get(key);if(!stems){stems=calcStems(a,b,{grain,meta,floor});if(siteCache.size>=1536)siteCache.delete(siteCache.keys().next().value);siteCache.set(key,stems)}
+     const key=i0*28000+j0;let stems=siteCache.get(key);if(!stems){stems=calcStems(a,b,{grain,meta,floor,canopy});if(siteCache.size>=1536)siteCache.delete(siteCache.keys().next().value);siteCache.set(key,stems)}
      for(const s of stems){
        if((mask>>>s.k)&1){wet++;continue}
        if(habitat(s.u,s.v)!==10){nontree++;continue}
@@ -71,5 +72,5 @@ export async function makeWoodSites(raw,spec,classes,tail){
   for(let c=0;c<4;c++)a[j++]=v.part[4*i+c];}
   return {v:a,idx:new Uint16Array(v.indices)};
  }
- return {pixels,grain,instances,physical,geometry};
+ return {pixels,grain,instances,physical,geometry,field,floor,habitat};
 }

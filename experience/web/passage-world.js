@@ -788,7 +788,7 @@ function escortMesh(scene,un,detail){
  }
 }
 
-export async function makeWorld(canvas,alpine=false,publicTeaching=false,startInFlock=false){
+export async function makeWorld(canvas,alpine=false,publicTeaching=false,startInFlock=false,cpu=null){
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
@@ -797,9 +797,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // land or high-altitude play if a shoreline module is absent or late.
  let seaReady=null,disposed=false
  const sea=alpine?null:import('./passage-sea.js').then(m=>seaReady=m,()=>null)
- const wingStart=publicTeaching&&startInFlock?wingmatePacket():null
+ const wingStart=publicTeaching&&cpu?.wingmateIndices?import('./wingmates.js').then(mod=>[mod,cpu.wingmateIndices]):publicTeaching&&startInFlock?wingmatePacket():null
  const [,maps]=await Promise.all([
-  layer.load('white-fronted-goose',true,1),
+  layer.load('white-fronted-goose',true,1,publicTeaching?cpu?.hero:null),
   Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href))),
  ]).catch(error=>{
   // 正在解码的鸟由 clear() 的世代标记回收，失败后仍可用原画布重试。
@@ -902,8 +902,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
  const nearby=localGround(T,canvas);
  const mapReady=()=>canvas.dispatchEvent(new Event('tidal-survey-ready'));
- const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady);
- const canopy=publicTeaching&&!alpine?standSurvey(true,mapReady):null
+ const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady,cpu?.classes);
+ const canopy=publicTeaching&&!alpine?standSurvey(true,mapReady,undefined,undefined,cpu?.stand):null
  const studyAt=(u,v)=>study.sample(15+18*u,51+9*v);
  const mappedCover=(u,v)=>studyAt(u,v)||nearby.objectAt(u,v);
  const marks=new Uint8Array(512*512)
@@ -914,7 +914,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const updateContact=contactShadows(marks)
  const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
- const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine,mapReady)
+ const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine,mapReady,cpu)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}

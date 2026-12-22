@@ -51,8 +51,7 @@ export function voyageLog(points,route,notes,demo){
 }
 
 // 无三维加速时直接在同一张真实分类底图上追踪。轨迹尾迹只画已走过的部分。
-export async function mapView(canvas,points,route,publicDetail=false){
- const {createChart}=await import('./passage-cartography.js')
+export async function regionalCoverSource(){
  const image=new Image()
  image.src=new URL('land.png',import.meta.url).href
  await image.decode()
@@ -61,7 +60,11 @@ export async function mapView(canvas,points,route,publicDetail=false){
  const pixels=c.getImageData(0,0,w,h).data,codes=new Uint8Array(w*h)
  for(let i=0;i<codes.length;i++)codes[i]=pixels[i*4]
  sheet.width=sheet.height=1
- const src={codes,width:w,height:h}, chart=createChart(canvas,points,route,src,{publicDetail})
+ return {codes,width:w,height:h}
+}
+export async function mapView(canvas,points,route,publicDetail=false,source=null){
+ const {createChart}=await import('./passage-cartography.js')
+ const src=source??await regionalCoverSource(), chart=createChart(canvas,points,route,src,{publicDetail})
  const names={10:'森林',20:'灌丛',30:'草地',40:'农田',50:'建成区',60:'裸地',70:'雪冰',80:'水面',90:'湿地',95:'红树林',100:'苔藓/地衣'}
  const coverAt=p=>names[chart.coverAt(p)]||'地表未知'
  return {...src,coverAt,render(p){chart.draw(p,p.ms);return coverAt(p)},dispose:chart.dispose}

@@ -199,7 +199,7 @@ struct Bough{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) loc
 
 // Shared 62-joint authored glTF palette. Input is the exact current public subject.
 struct BirdPose{model:mat4x4f,bind:mat4x4f,invBind:mat4x4f,joints:array<mat4x4f,62>};
-@group(1) @binding(0) var<uniform> birdPose:BirdPose;
+@group(1) @binding(0) var<uniform> birdPoses:array<BirdPose,3>;
 struct Plumage{base:vec4f,properties:vec4f};
 @group(2) @binding(0) var colourMap:texture_2d<f32>;
 @group(2) @binding(1) var normalMap:texture_2d<f32>;
@@ -207,10 +207,10 @@ struct Plumage{base:vec4f,properties:vec4f};
 @group(2) @binding(3) var<uniform> plumage:Plumage;
 struct BirdVertex{@location(0) point:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) colour:vec4f,@location(4) j:vec4u,@location(5) w:vec4f};
 struct FlightSkin{@builtin(position) pos:vec4f,@location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) colour:vec4f};
-@vertex fn bird_vs(i:BirdVertex)->FlightSkin{
- let m=birdPose.invBind*(birdPose.joints[i.j.x]*i.w.x+birdPose.joints[i.j.y]*i.w.y+birdPose.joints[i.j.z]*i.w.z+birdPose.joints[i.j.w]*i.w.w)*birdPose.bind;
- let world=birdPose.model*m*vec4f(i.point,1.);
- let nn=(m*vec4f(i.normal,0.)).xyz;let a=birdPose.model[0].xyz;let b=birdPose.model[1].xyz;let c=birdPose.model[2].xyz;
+@vertex fn bird_vs(i:BirdVertex,@builtin(instance_index) inst:u32)->FlightSkin{
+ let m=birdPoses[inst].invBind*(birdPoses[inst].joints[i.j.x]*i.w.x+birdPoses[inst].joints[i.j.y]*i.w.y+birdPoses[inst].joints[i.j.z]*i.w.z+birdPoses[inst].joints[i.j.w]*i.w.w)*birdPoses[inst].bind;
+ let world=birdPoses[inst].model*m*vec4f(i.point,1.);
+ let nn=(m*vec4f(i.normal,0.)).xyz;let a=birdPoses[inst].model[0].xyz;let b=birdPoses[inst].model[1].xyz;let c=birdPoses[inst].model[2].xyz;
  var o:FlightSkin;let clip=f.clipFromCamera*world;o.pos=vec4f(clip.xy,.5*(clip.z+clip.w),clip.w);o.p=world.xyz;o.n=mat3x3f(cross(b,c),cross(c,a),cross(a,b))*nn*sign(dot(a,cross(b,c)));o.uv=i.uv;o.colour=i.colour;return o;
 }
 

@@ -6,8 +6,8 @@ import {createWildFlock} from './wild-flock.mjs'
 import {flockGame} from './formation.mjs'
 import {voyageLog,mapView,fieldAlbum} from './passage-log.js'
 import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
-export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
- const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
+export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativeLesson=false}){
+ const $=id=>document.getElementById(id),box=$('journey');let screen=$('passageCanvas')
  const game=flockGame(box),credits=$('passageCredits').textContent
  let alpine=false,playingGame=false,habitat=null
  let view=screen
@@ -224,7 +224,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  })
  let wasRunning=false
  function leave(){
-  if(loading)return
+  if(loading||recovering)return
   if(!intro.hidden){
    if(!render)return
    box.classList.remove('menu-open');intro.hidden=true
@@ -246,9 +246,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   else if(!map.hidden)setMap(false)
   else leave()
  }
- function play(on){if(!on)unlock();clearHeld();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ let recovering=false,backendNotice='';
+ function play(on){if(on&&(recovering||world?.kind==='recovery-chart'))return;if(!on)unlock();clearHeld();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
-  if(!intro.hidden)return
+  if(!intro.hidden||recovering||!render)return
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
   const simDt=pilot?Math.min(.25,step.seconds):step.seconds
   descent+=((low?1:0)-descent)*(1-Math.exp(-step.seconds*1.5))
@@ -296,7 +297,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
    p.displayMode=quality.value;p.inspectFrame=album.requested||(!running&&!moving&&!drag)
-   const cover=render(p,step.seconds,0,pitch,step.seconds)
+   let cover;try{cover=render(p,step.seconds,0,pitch,step.seconds)}catch(e){if(world?.kind==='native-riisa'){void restoreWebGL(String(e));return}throw e}
    if(sound&&audible&&now-lastAcousticTime>=80){sound.scene(p,cover,demo&&view===screen);lastAcousticTime=now;soundGate()}
    const relief=view===screen&&quality.value==='auto'&&screen.dataset.pixelRelief==='1'
    if(relief!==shownRelief){shownRelief=relief;$('passageExit').textContent=relief?'飞行菜单 · 低帧保护':'飞行菜单'}
@@ -332,6 +333,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   $('passageNote').textContent=p&&encounter&&ms-encounter.ms<1500000?new Date(encounter.ms).toISOString().slice(11,16)+' UTC · '+encounter.note:''
   slider.value=ms-start
   $('passageTime').textContent=new Date(ms).toISOString().slice(5,19).replace('T',' ')+' UTC'
+  if(backendNotice){status.textContent=backendNotice;backendNotice=''}
   if(running||moving)frame=requestAnimationFrame(draw)
  }
  function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
@@ -390,11 +392,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   releasingUI=false
   wasLocked=locked;drag=null
  })
- screen.addEventListener('click',e=>{
+ screen.onclick=e=>{
   autoSound(e);if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||e.detail!==1||wasDrag||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
   // Unlocked drag works where keyboard-/click-requested pointer capture is unavailable.
   capture()
- })
+ }
  function moveSight(dx,dy){
   if(!dx&&!dy)return
   look.turn(dx,dy,rig.camera,lastBearing,screen.clientWidth,screen.clientHeight)
@@ -424,7 +426,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  }
  box.onkeydown=e=>{
   e.stopPropagation()
-  if(!intro.hidden||!render||e.ctrlKey||e.metaKey||e.isComposing)return
+  if(recovering||!intro.hidden||!render||e.ctrlKey||e.metaKey||e.isComposing)return
   const key=e.code,act=fn=>{e.preventDefault();fn()}
   if(key==='Escape'&&(!help.hidden||!map.hidden)){act(()=>{if(!help.hidden)setHelp(false);else{setMap(false);view.focus()}});return}
   if(e.target.matches('input,select,textarea,[contenteditable=true]'))return
@@ -459,16 +461,16 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   if((key==='BracketLeft'||key==='BracketRight')&&!pilot&&!speed.disabled){act(()=>{speed.selectedIndex=Math.max(0,Math.min(speed.length-1,speed.selectedIndex+(key==='BracketLeft'?-1:1)));speed.onchange()});return}
  }
  function choose(mode,file){
-  if(loading)return
-  score.gate(false);score.reset();assistId=null
+  if(loading||recovering)return
+  reticle.hidden=false;score.gate(false);score.reset();assistId=null
   sound?.gate(false);lastAcousticTime=-Infinity
   unlock()
   habitat=!file&&['riisa-clear','riisa-shower'].includes(mode)?mode:null
   const nextAlpine=mode==='mountain'
   const nextGame=mode==='game'
   const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
-  if((world&&demo!==!file)||nextAlpine!==alpine||view!==screen||mapOnly){
-   world?.dispose?.();world=null;view=screen
+  if((world?.kind==='native-riisa'&&(!habitat||file||mapOnly))||(world&&demo!==!file)||nextAlpine!==alpine||view!==screen||mapOnly){
+   const native=world?.kind==='native-riisa';world?.dispose?.();world=null;if(native)replaceDrawingSurface();view=screen
   }
   $('mapAttribution').hidden=true;album.newTrip();render=null;takeControl(false);record=null
   game.hide();box.classList.remove('piloting','menu-open','view-only')
@@ -514,8 +516,40 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  box.showModal()
  const query=new URLSearchParams(location.search);
  choose(localFile?'tour':query.get('habitat')==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
+ function replaceDrawingSurface(){
+  const prev=screen,next=prev.cloneNode(false)
+  for(const k of Object.keys(next.dataset))delete next.dataset[k]
+  for(const k of ['onclick','ondblclick','onpointerdown','onpointerup','onpointercancel','onlostpointercapture','onpointermove','onwheel'])next[k]=prev[k]
+  next.addEventListener('tidal-survey-ready',surveyPaint);next.addEventListener('tidal-wildlife-ready',surveyPaint)
+  prev.replaceWith(next);screen=next;if(view===prev)view=next;firstGL=undefined;drag=null
+ }
+ async function openWebGL(cpu=null){
+  const gl=firstGL===undefined?screen.getContext('webgl2',{alpha:true,antialias:false}):firstGL;firstGL=undefined
+  if(!gl||gl.isContextLost())throw Error('WebGL2 不可用')
+  const {makeWorld}=await import('./passage-world.js')
+  const w=cpu?await makeWorld(screen,alpine,demo,playingGame,cpu):await makeWorld(screen,alpine,demo,playingGame);screen.dataset.renderer='webgl2';return w
+ }
+ async function restoreWebGL(reason){
+  if(recovering||world?.kind!=='native-riisa')return
+  const resume=running,hadFocus=document.activeElement===screen
+  play(false);recovering=true;nativeLesson=false;cancelAnimationFrame(frame);unlock()
+  status.textContent='正在用普通三维恢复同一次飞行…';screen.dataset.recovering='true'
+  const cpu=world.handoffCPU?.();world.dispose();world=null;render=null;replaceDrawingSurface()
+  try{world=await openWebGL(cpu);render=world.render;screen.hidden=false;screen.dataset.recoveryReason=reason;
+   backendNotice='已切换至普通三维；保留原航线、时间、飞行状态与镜头。';recovering=false;play(resume);if(hadFocus)view.focus();redraw()
+  }catch(e){
+   try{
+    // The session still owns its last geographic pose. Do not run hand-flight without a collision surface.
+    const chart=$('mapCanvas');world=await mapView(chart,points,route,demo&&!localFile,cpu?.regional);world.kind='recovery-chart'
+    view=chart;screen.hidden=true;view.hidden=false;render=world.render;recovering=false;play(false)
+    for(const el of [manual,air,escort,shot,lowKey])el.hidden=true
+    reticle.hidden=true;backendNotice='三维设备暂不可用；已在航图保留当前位置与时间，手飞已暂停。'
+    $('passageID').textContent='里萨教学 · 航图 · 已保留飞行';redraw();view.focus()
+   }catch(error){recovering=false;play(false);status.textContent='三维和航图均暂不可用。飞行已暂停，位置和时间仍保留。';box.classList.add('menu-open');intro.hidden=false;$('continueFlight').hidden=true;$('flightError').textContent=status.textContent}
+  }
+ }
  async function launch(file){
-  if(loading)return
+  if(loading||recovering)return
   dismissTools()
   $('flightError').textContent=''
   input.value='';loading=true;input.disabled=true;$('passageDemo').disabled=true
@@ -532,11 +566,12 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    if(!world&&!$('mapOnly').checked){
     try{
      // Reuse the initial real context. Offline entry and retries probe here; 2D never imports the renderer.
-     const gl=firstGL===undefined?screen.getContext('webgl2',{alpha:true,antialias:false}):firstGL
-     firstGL=undefined
-     if(!gl||gl.isContextLost())throw Error('WebGL2 不可用')
-     const {makeWorld}=await import('./passage-world.js')
-     world=await makeWorld(screen,alpine,demo,playingGame)
+     if(nativeLesson&&habitat&&demo&&!localFile){
+       // Decide before locking a context; actual errors fall back only after the first device is retired.
+       try{const {nativeGameWorld}=await import('./geo-game-world.mjs');world=await nativeGameWorld(screen,{lost:why=>void restoreWebGL(why)})}
+       catch(error){nativeLesson=false;replaceDrawingSurface();console.warn('实地WebGPU不可用，使用普通三维',String(error))}
+     }
+     if(!world)world=await openWebGL()
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
    }
    if(playingGame&&!world)playingGame=false

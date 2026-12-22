@@ -2,7 +2,7 @@
 // are CPU adapters here: no WebGL context or off-screen 3D renderer is created.
 import {GLTFLoader} from '../flight-studio/lib/GLTFLoader.js'
 import {Euler,Vector3,Matrix4,Quaternion} from 'three'
-import {readBirdRenderSource} from './bird-render-input.js'
+import {readBirdRenderSource,readCompanionIndexGroups} from './bird-render-input.js'
 import {openPoseGroup} from './wingmate-pose.mjs'
 const unit=new Vector3(1,1,1)
 function read(a,i,k,defaultValue=0){
@@ -44,17 +44,41 @@ export async function loadHero(render){
   const [raw,idx]=vertices(g,m);tris+=render.bird_part(raw,idx,getMap(m.baseTexture,true),getMap(m.normalTexture,false),[...m.baseColor,m.roughness,...m.normalScale,f0])
  }
  const q=new Quaternion(),eul=new Euler(0,0,0,'YXZ'),pos=new Vector3(),world=new Matrix4(),packet=new Float32Array(65*16);
- let checked=false
- return {tris,primitives:source.primitives.length,maps:maps.size,frame(camera,s){
+ const rigs=new Map(),stride=65*16,poses=new Float32Array(7*stride),high=[],mid=[];
+ let checked=false,indexBytes,alive=true
+ function pack(frame,a,at){const m=frame.matrices[0];a.set(m.model,at);a.set(m.bind,at+16);a.set(m.bindInverse,at+32);a.set(frame.palette,at+48)}
+ // Longitude/latitude are doubles; build local metres before conversion to the GPU palette.
+ function prepare(a,camera,s,beat,glide,weight){
   const yaw=camera[3],cs=Math.cos(yaw),sn=Math.sin(yaw),east=(s.lon-camera[0])*111195*Math.cos(camera[6]*Math.PI/180),north=(s.lat-camera[1])*111195
   pos.set(east*cs-north*sn,s.altitude-camera[2],-east*sn-north*cs)
-  // +Z or -Z in the source model is already accounted for by its published species profile.
-  q.setFromEuler(eul.set(s.pitch||0,yaw-s.yaw,-(s.bank||0),'YXZ'));world.compose(pos,q,unit)
-  const frame=actor.update(world.elements,s.time||0,s.time||0,s.glide??.28),first=frame.matrices[0];
-  if(!checked){
-   for(const m of frame.matrices)for(const k of ['model','bind','bindInverse'])if(m[k].some((x,j)=>Math.abs(x-first[k][j])>1e-8))throw Error('Distinct mesh transforms require distinct uniform bindings')
-   checked=true
+  q.setFromEuler(eul.set(s.pitchBody||0,yaw-s.yaw,-(s.bank||0),'YXZ'));world.compose(pos,q,unit);a.prepare(world.elements,beat,glide,weight)
+ }
+ const subject={};
+ return {asset,tris,get indexBytes(){return indexBytes},primitives:source.primitives.length,maps:maps.size,
+ async withFlock(){
+  const r=await fetch(new URL('./wingmate.idx',import.meta.url),{credentials:'omit'});if(!r.ok)throw Error('教学雁阵原索引不可用')
+  const bytes=await r.arrayBuffer();if(!alive)return
+  const meta=new Uint32Array(4*source.primitives.length)
+  for(const i of readCompanionIndexGroups(source,bytes))meta.set([i.near.byteOffset/2,i.near.length,i.middle.byteOffset/2,i.middle.length],4*i.primitive)
+  render.bird_lods(new Uint8Array(bytes),meta);indexBytes=bytes
+ },
+ frame(camera,s){
+  Object.assign(subject,s,{pitchBody:s.pitch});prepare(actor,camera,subject,s.time||0,s.time||0,s.glide??.28)
+  high.length=mid.length=0
+  if(indexBytes&&s.flock)for(const o of s.flock.slots){
+   if(!o.inRender)continue;
+   let a=rigs.get(o.id);if(!a){a=source.instantiate(group);rigs.set(o.id,a)}
+   const row=Math.ceil(o.id/2),side=o.id===0?0:o.id%2?1:-1,t=(s.time||0)-.29*row;
+   const beat=(t*(21+o.id*.16)+o.id*2.4)/(2*Math.PI)*source.clips[0].duration,glide=t+.083*o.id
+   const k=Math.min(1,Math.max(0,(Math.sin(.91*t+side*.45)-.55)*3));prepare(a,camera,o,beat,glide,k)
+   ;(o.nearLOD?high:mid).push(a)
   }
-  packet.set(first.model);packet.set(first.bind,16);packet.set(first.bindInverse,32);packet.set(frame.palette,48);render.bird_pose(packet);return frame.backend
- },hide(){render.bird_pose(new Float32Array(0))},dispose(){actor.dispose();group?.dispose()}}
+  // prepare all eight before finishing any; Rust computes the active palettes in one call.
+  const frame=actor.finish(),first=frame.matrices[0];
+  if(!checked){for(const m of frame.matrices)for(const k of ['model','bind','bindInverse'])if(m[k].some((x,j)=>Math.abs(x-first[k][j])>1e-8))throw Error('Distinct mesh transforms need separate uniforms');checked=true}
+  pack(frame,packet,0);render.bird_pose(packet)
+  let at=0;for(const batch of [high,mid])for(const a of batch){pack(a.finish(),poses,at);at+=stride}
+  if(indexBytes)render.companion_poses(poses.subarray(0,at),high.length,mid.length)
+  return frame.backend
+ },hide(){render.bird_pose(new Float32Array(0))},dispose(){alive=false;for(const a of rigs.values())a.dispose();actor.dispose();group?.dispose()}}
 }

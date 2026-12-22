@@ -2619,9 +2619,11 @@ async function boot(){
 // 唯一入口。直接在当前画布开始飞行。
 const flightUI=import('./passage-ui.js')
 // Probe the real canvas during the UI download. Never preload Three.js on a 2D-only device.
-let firstGL=null
-try{firstGL=document.getElementById('passageCanvas').getContext('webgl2',{alpha:true,antialias:false})}catch{}
+const knobs=new URLSearchParams(location.search)
+const nativeLesson=knobs.get('renderer')==='survey-wgpu'&&knobs.get('habitat')==='riisa'&&!!navigator.gpu
+let firstGL
+if(!nativeLesson)try{firstGL=document.getElementById('passageCanvas').getContext('webgl2',{alpha:true,antialias:false})}catch{firstGL=null}
 const {startPassage}=await flightUI
-startPassage({parseTrack,greatCircle,GAP,firstGL})
+startPassage({parseTrack,greatCircle,GAP,firstGL,nativeLesson})
 </script>
 </body></html>

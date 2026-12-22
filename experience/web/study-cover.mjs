@@ -43,8 +43,9 @@ async function imageClasses(signal){
 
 // In-flight work is generation-scoped: late decode cannot resurrect a departed map.
 // CPU and GPU switch in the same render update, not independently in asynchronous callbacks.
-export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onStaged=()=>{},region={size:SIZE,near:nearby,cell:studyCell}){
+export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onStaged=()=>{},region={size:SIZE,near:nearby,cell:studyCell},handoff=null){
  let job=null,staged=null,active=null,notBefore=0,failures=0,closed=false,blend=0,lastPaint=0
+ if(enabled===true&&handoff instanceof Uint8Array&&handoff.length===region.size){active=handoff;blend=1;lastPaint=clock();publish(active)}
  function clear(){if(job){job.abort();job=null}staged=null;if(active){publish(null);active=null}blend=0;failures=0;notBefore=0}
  function update(lon,lat,agl,dt=0,inspect=false){
   if(enabled!==true||closed)return 0
@@ -69,7 +70,7 @@ export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onS
  }
  return {update,sample(lon,lat){if(!active)return 0;const i=region.cell(lon,lat);return i<0?0:active[i]},dispose(){closed=true;clear()}}
 }
-export function riisaStudyCover(T,publicTeaching,onStaged){
+export function riisaStudyCover(T,publicTeaching,onStaged,handoff=null){
  // No upper-layer allocation or network on private playback; one shared 1x1 unknown.
  const tex=(data,width,height)=>{const t=new T.DataTexture(data,width,height,T.RedFormat,T.UnsignedByteType)
   t.flipY=false;t.generateMipmaps=false;t.magFilter=t.minFilter=T.NearestFilter;t.unpackAlignment=1;t.needsUpdate=true;return t}
@@ -79,7 +80,7 @@ export function riisaStudyCover(T,publicTeaching,onStaged){
   const previous=uniforms.studyCover.value
   uniforms.studyCover.value=data?tex(data,RIISA.width,RIISA.height):none
   if(previous!==none)previous.dispose()
- },undefined,onStaged)
+ },undefined,onStaged,undefined,handoff)
  return {uniforms,sample:state.sample,update(lon,lat,visualAGL,dt,inspect){uniforms.studyBlend.value=state.update(lon,lat,visualAGL,dt,inspect)},
   dispose(){state.dispose();none.dispose()}}
 }
