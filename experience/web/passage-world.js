@@ -945,15 +945,19 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   un.fieldOptics.value=mask;un.opticalReady.value=0;delete canvas.dataset.fieldOptics
  }
  function sampleField(lon,lat,still){
-  if(!publicTeaching||alpine||globalThis.maps||!/^https?:/.test(import.meta.url))return;
+  if(!publicTeaching||alpine)return;
+  const packed=globalThis.maps;
+  if(packed?packed.sitePhoto?.site!=='koeru':!/^https?:/.test(import.meta.url))return;
   // Hysteresis: don't drop a visible parcel just because the bird crossed the photo boundary.
   if(lon<25.80||lon>26.18||lat<58.89||lat>59.11){if(fieldT||fieldAbort)clearField();return}
   const now=performance.now();
   if(fieldT){un.opticalReady.value=still?1:Math.min(1,(now-loadedField)/900);return}
   if(lon<25.93||lon>26.057||lat<58.96||lat>59.04||fieldAbort||now<retryField||!un.landmarkReady.value)return;
   const ctl=new AbortController();fieldAbort=ctl;
-  fetch(new URL('./cartography/topo/koeru.webp',import.meta.url),{signal:ctl.signal,credentials:'omit',referrerPolicy:'no-referrer'})
-  .then(r=>{if(!r.ok)throw Error('public field reference unavailable');return r.blob()})
+  const source=packed?import('./passage-orthophoto.js').then(m=>m.packedOrthophoto('koeru',publicTeaching)):
+   fetch(new URL('./cartography/topo/koeru.webp',import.meta.url),{signal:ctl.signal,credentials:'omit',referrerPolicy:'no-referrer'})
+   .then(r=>{if(!r.ok)throw Error('public field reference unavailable');return r.blob()});
+  source
   .then(blob=>createImageBitmap(blob,{resizeWidth:379,resizeHeight:498,resizeQuality:'high',imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'}))
   .then(img=>{
    if(disposed||ctl.signal.aborted){img.close();return}

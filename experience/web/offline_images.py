@@ -22,3 +22,10 @@ def _encode(path,size,mtime_ns):
             with Image.open(BytesIO(raw)) as decoded:
                 if decoded.convert('RGBA').tobytes()!=im.tobytes():raise ValueError('map pixel difference: '+path.stem)
     return 'data:image/'+kind+';base64,'+b64encode(raw).decode('ascii')
+
+
+def site_photo(web,site,public):
+    # Never read local input or a coordinate-derived filename from the player.
+    if not public or site not in ('riisa','koeru'):return None
+    data=(web/'cartography'/'topo'/(site+'.webp')).read_bytes()
+    return {'site':site,'webp':b64encode(data).decode('ascii')}

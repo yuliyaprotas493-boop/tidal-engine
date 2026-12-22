@@ -64,6 +64,7 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
  const localCharts=[['koeru',25.961,58.978,26.026,59.022],['riisa',24.952,58.478,25.000,58.505]]
  const publicRoadTiles={"middle":[589125,590147,590148,590149,591170,591171,592191,592192,592193,592194,593213,593214,593215,594233,594234,594235,594236,594237,595257],"north":[595255,595256,596277,596278,596279,597297,597298,597299,597300,598320,598321,598322,599342,599343,599344],"south":[584016,584017,585037,585038,585039,585040,586059,586060,586061,587082,587083,588103,588104,588105,589126,589127],"tatra":[581982]}
  const remoteInk=publicDetail&&/^https?:/.test(import.meta.url),readyLayers=new Map(),loadingLayers=new Set(),lastFailure=new Map()
+ const packSite=publicDetail&&!mountain&&['koeru','riisa'].includes(globalThis.maps?.sitePhoto?.site)?globalThis.maps.sitePhoto.site:null
  let regionalInk=false,photoInk=false,highContours=false,roadInk=false
  function inside(x,y,b){return x>=b[1]&&x<=b[3]&&y>=b[2]&&y<=b[4]}
 
@@ -78,27 +79,33 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
    fineData=raw;fineBox=m.RIISA;fineCell=m.studyCell;dirty=true;redraw()
   }).catch(()=>{fineRetryAt=performance.now()+15000}).finally(()=>{finePending=false})
  }
- function minimumScale(){if(!remoteInk)return originalMin
+ function minimumScale(){if(!remoteInk)return packSite&&localCharts.some(b=>b[0]===packSite&&inside(lon,lat,b))?3:originalMin
   if(mountain)return 30
   if(inside(lon,lat,['',24.922,58.458,25.060,58.529])&&!localCharts.some(b=>inside(lon,lat,b)))return 8
   if(localCharts.some(b=>inside(lon,lat,b))||inside(lon,lat,['',25.84,58.92,26.075,59.05]))return 3
   return 16 // regional land-cover cells are ~37×74m: do not offer spurious street-level resolution
  }
  async function layer(name,photo=false){
-  if(readyLayers.has(name)||loadingLayers.has(name)||(lastFailure.get(name)||0)>Date.now()||closed||!remoteInk)return
+  const packed=photo&&name===packSite
+  if(readyLayers.has(name)||loadingLayers.has(name)||(lastFailure.get(name)||0)>Date.now()||closed||(!remoteInk&&!packed))return
   loadingLayers.add(name)
-  try{const url=new URL('./cartography/topo/'+name+(photo?'.webp':'.json.gz'),import.meta.url)
-   const res=await fetch(url,{signal:sig,credentials:'same-origin'});if(!res.ok)throw Error('chart unavailable')
-   let value
-   if(photo){value=await createImageBitmap(await res.blob())}
-   else{const data=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json();if(data.version!==1||!data.bounds||!data.q)throw Error('unsupported chart')
+  try{let value
+   if(packed){
+     const {packedOrthophoto}=await import('./passage-orthophoto.js')
+     value=await createImageBitmap(packedOrthophoto(name,publicDetail))
+   }else{
+     const url=new URL('./cartography/topo/'+name+(photo?'.webp':'.json.gz'),import.meta.url)
+     const res=await fetch(url,{signal:sig,credentials:'same-origin'});if(!res.ok)throw Error('chart unavailable')
+     if(photo)value=await createImageBitmap(await res.blob())
+     else{const data=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json();if(data.version!==1||!data.bounds||!data.q)throw Error('unsupported chart')
      value={...data,paths:Object.fromEntries(Object.entries(data.paths).map(([k,v])=>[k,new Path2D(v)]))}
+     }
    }
    if(closed){value.close?.();return}readyLayers.set(name,value);dirty=true;redraw()
   }catch{if(!closed)lastFailure.set(name,Date.now()+15000)}finally{loadingLayers.delete(name)}
  }
  function cartoBackdrop(pr){
-  regionalInk=photoInk=highContours=roadInk=false;if(!remoteInk)return
+  regionalInk=photoInk=highContours=roadInk=false;if(!remoteInk&&!packSite)return
   const W=widthCss,H=heightCss,ux=bg.width/W,uy=bg.height/H
   function bounds(b){const [x,y]=pr.screen(b[0],b[3]),[x1,y1]=pr.screen(b[2],b[1]);return [x,y,x1-x,y1-y]}
   const visible=([x,y,w,h])=>x<W&&y<H&&x+w>0&&y+h>0
@@ -112,7 +119,7 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
    ctx.restore()
   }
   // Natural Earth is regional cartography at 1:10 million, not a source of street-scale positions.
-  if(mpp>90){const name='baltic-region',v=readyLayers.get(name);if(!v)layer(name);else{
+  if(remoteInk&&mpp>90){const name='baltic-region',v=readyLayers.get(name);if(!v)layer(name);else{
    vec(v,[['lakes','#729eb1',.7,'#37738b'],['coast','#98babd',.9],['rivers','#79b8cd',.85],['roads','#b4aa8f',.7],['highway','#ebcf96',1.25]]);caption(v.cities||[],false);regionalInk=true}}
   if(mountain&&mpp<400){const name='tatra-contours',v=readyLayers.get(name);if(!v)layer(name);else{
    const strokes=[['major','#d6b68c',1.15]];if(mpp<155)strokes.unshift(['minor','#b6a1888f',.70]);vec(v,strokes);caption(v.labels||[],true);highContours=true}}
@@ -121,7 +128,7 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
    ctx.save();ctx.setTransform(ux,0,0,uy,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,...b);ctx.restore();photoInk=true
   }}
   // Offline-derived shared z10 extract. Fixed public map asset names, no coordinate queries.
-  if(mpp<=235&&!(mpp<75&&inside(lon,lat,['',25.84,58.92,26.075,59.05]))){
+  if(remoteInk&&mpp<=235&&!(mpp<75&&inside(lon,lat,['',25.84,58.92,26.075,59.05]))){
    const gx=x=>Math.floor((x+180)/360*1024),gy=y=>Math.floor((1-Math.asinh(Math.tan(Math.max(-85,Math.min(85,y))*rad))/Math.PI)*512)
    const sw=pr.geo(0,H),ne=pr.geo(W,0),x0=gx(sw[0]),x1=gx(ne[0]),y0=gy(ne[1]),y1=gy(sw[1])
    for(const [group,tiles] of Object.entries(publicRoadTiles)){if(!tiles.some(v=>{const x=v>>10,y=v&1023;return x>=x0&&x<=x1&&y>=y0&&y<=y1}))continue
