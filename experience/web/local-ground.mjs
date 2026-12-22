@@ -148,12 +148,18 @@ export function divePitchFloor(altitude,airspeed,pitch,floorAhead,frameSeconds=1
   slack=Math.min(slack,altitude+dh-ground-6)
   if(dx>3)uphill=Math.max(uphill,Math.atan2(ground-floor,dx))
  }
+ // Check ground beyond the end of the pull-out; a step from flat ground
+ // into a steep surveyed slope or roof must be seen before reaching it.
+ for(const t of [1.1,1.55,2.05]){
+  const dx=V*Math.max(.50,cos)*t,g=floorAhead(dx);
+  if(Number.isFinite(g)){uphill=Math.max(uphill,Math.atan2(g-floor,Math.max(1,dx)));slack=Math.min(slack,altitude+dx*Math.tan(Math.min(.58,Math.max(0,pitch)))-g-6);}
+ }
  const closure=Math.max(0,V*(Math.sin(uphill)-Math.sin(theta))),risk=Math.min(1,closure/12)
  const frame=Math.min(.32,Math.max(1/60,frameSeconds||0));
- const headroom=.24+9.76*risk+1.15*V*frame*frame,window=.17+6.83*risk
+ const headroom=.24+9.76*risk+12*Math.min(.66,uphill)+1.15*V*frame*frame,window=.17+6.83*risk
  if(slack>=headroom)return null
  // No automatic nose-up on clear ground in level flight. A documented floor
  // for the next control step is not a replacement altitude or a second integrator.
  const t=Math.max(0,Math.min(1,(headroom-slack)/window)),w=t*t*(3-2*t)
- return theta+w*(Math.min(.55,uphill+.018*risk)-theta)
+ return theta+w*(Math.min(.60,uphill*1.15+.018*risk)-theta)
 }

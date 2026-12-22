@@ -947,7 +947,10 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    p.terrainSpeed=safeSpeed<speed-.1?Math.max(8,speed-18*Math.max(0,dt),safeSpeed):null
    const near=floor+6
    localFloor=dt&&wasHand?Math.max(near,T.MathUtils.damp(localFloor,target,6,dt)):target
-   const safe=Math.max(near,localFloor)
+   // With an aerodynamic pilot, ascent is produced by the controller's
+   // bounded turn rate. Forward samples request pitch/braking; only the
+   // local solid + clearance may clamp a genuine overlap as last resort.
+   const safe=publicTeaching&&Number.isFinite(p.flightPitch)&&Number.isFinite(p.airspeed)?near:Math.max(near,localFloor)
    p.avoid=p.altitude<safe
    p.altitude=Math.max(p.altitude,safe)
    p.clearance=p.altitude-terrainFloor;un.eye.value=p.altitude
