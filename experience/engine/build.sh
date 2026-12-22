@@ -28,7 +28,7 @@ if [[ "$ACTUAL_BINDGEN" != "$EXPECTED_BINDGEN" ]]; then
 fi
 
 RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+simd128" \
-  cargo build --release --target wasm32-unknown-unknown \
+  cargo build --locked --release --target wasm32-unknown-unknown \
   --manifest-path "$ENGINE_DIR/Cargo.toml"
 
 WASM="$ENGINE_DIR/target/wasm32-unknown-unknown/release/tidal_engine.wasm"
@@ -36,7 +36,7 @@ WASM="$ENGINE_DIR/target/wasm32-unknown-unknown/release/tidal_engine.wasm"
 
 mkdir -p "$PKG_DIR"
 # Input must be named tidal_engine.wasm so bindgen derives the pkg file names.
-wasm-bindgen "$WASM" --target web --out-dir "$PKG_DIR" --no-typescript
+wasm-bindgen "$WASM" --target web --out-dir "$PKG_DIR"
 
 PKG_WASM="$PKG_DIR/tidal_engine_bg.wasm"
 [[ -f "$PKG_WASM" && -f "$PKG_DIR/tidal_engine.js" ]] || {
@@ -46,6 +46,7 @@ PKG_WASM="$PKG_DIR/tidal_engine_bg.wasm"
 
 # wasm-opt -Oz on the wasm-bindgen output only. Optimizing the raw cargo wasm
 # before bindgen produced a module that trapped at runtime; do not reorder.
+PAIR_CHECK="$ENGINE_DIR/../../tools/release/check-pair.mjs"
 if command -v wasm-opt >/dev/null; then
   BEFORE=$(stat -c%s "$PKG_WASM" 2>/dev/null || stat -f%z "$PKG_WASM")
   TMP_OPT="$PKG_DIR/tidal_engine_bg.opt.wasm"
@@ -55,12 +56,12 @@ if command -v wasm-opt >/dev/null; then
       --enable-multivalue --enable-simd \
       -Oz "$PKG_WASM" -o "$TMP_OPT"; then
     AFTER=$(stat -c%s "$TMP_OPT" 2>/dev/null || stat -f%z "$TMP_OPT")
-    if [[ "$AFTER" -lt "$BEFORE" ]]; then
+    if [[ "$AFTER" -lt "$BEFORE" ]] && node "$PAIR_CHECK" "$PKG_DIR/tidal_engine.js" "$TMP_OPT" start set_biome; then
       mv "$TMP_OPT" "$PKG_WASM"
       echo "wasm-opt -Oz applied: $BEFORE -> $AFTER bytes"
     else
       rm -f "$TMP_OPT"
-      echo "wasm-opt did not shrink ($BEFORE -> $AFTER); kept bindgen output"
+      echo "candidate did not shrink or failed initialization; kept bindgen output"
     fi
   else
     rm -f "$TMP_OPT"
@@ -72,4 +73,7 @@ fi
 
 echo "tidal_engine.js:      $(stat -c%s "$PKG_DIR/tidal_engine.js" 2>/dev/null || stat -f%z "$PKG_DIR/tidal_engine.js") bytes"
 echo "tidal_engine_bg.wasm: $(stat -c%s "$PKG_WASM" 2>/dev/null || stat -f%z "$PKG_WASM") bytes"
+# snapshot.html and text-only hosts must receive these exact optimized bytes.
+node "$PAIR_CHECK" "$PKG_DIR/tidal_engine.js" "$PKG_WASM" start set_biome
+python3 -m base64 "$PKG_WASM" > "$PKG_WASM.b64"
 echo "Build OK"

@@ -21,7 +21,7 @@ bash experience/engine/build.sh
 
 `build.sh` is the Linux equivalent of `experience/engine/build.ps1`
 (same wasm-bindgen version pin, same wasm-opt-on-bindgen-output rule).
-Serve `experience/web/` with any static server to view the result;
+Serve the whole `experience/` tree (or the staged release root) and open `/web/`. The web/ directory alone cannot serve sibling assets or Atlas;
 WebGPU rendering still needs a real Chrome for visual checks.
 
 ## Branch and single-writer rules
@@ -83,3 +83,25 @@ not bureaucracy; each one maps to a real incident.
   treated as failures (append the shell's success no-op where needed).
 - If a session's context grows huge, stop, write a short handover
   (state, files, next step) into the task/PR, and start fresh.
+
+### Standalone web artifact
+
+Download and extract the **tidal-engine-web-<commit>** artifact from a green build.
+Serve its **whole extracted root** (not just the web/ folder) using a static
+HTTP server, e.g. `python3 -m http.server 8000 --bind 127.0.0.1`. Open
+`http://127.0.0.1:8000/web/`; the Atlas and flight-studio pages are siblings.
+The artifact contains on-demand assets, so its size is not a cold-load budget.
+
+To reproduce: build both engines, run `python3 tools/release/stage.py SITE`
+(with SITE a **new** directory), serve SITE, and run
+both gates (Node 22+):
+
+```sh
+node tools/release/smoke.mjs http://127.0.0.1:8000/
+node --experimental-vm-modules tools/release/module-graph.mjs http://127.0.0.1:8000/
+```
+
+The second gate follows the actual entry pages’ import maps, transitive static imports and literal lazy imports, including the stopover → circuit dependency. It checks HTTP status and JavaScript MIME type. Runtime-selected models/maps still need the staging manifest and device/browser tests.
+Both wasm-bindgen modules must initialize from the packaged bytes. The main engine’s published TypeScript function declarations must also exactly match its JavaScript API. The text
+fallback is produced after optimization and must decode to the exact native
+binary. This gate does **not** certify GPU rendering, field data or framerate.

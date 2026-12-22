@@ -24,7 +24,7 @@ if ($HostTriple -eq 'x86_64-pc-windows-gnu') {
     Set-Content -LiteralPath $Config -Value $ConfigText -Encoding utf8NoBOM
     $CargoArgs += @('--config', $Config)
 }
-$CargoArgs += @('build', '--release', '--target', 'wasm32-unknown-unknown', '--manifest-path', $Manifest)
+$CargoArgs += @('build', '--locked', '--release', '--target', 'wasm32-unknown-unknown', '--manifest-path', $Manifest)
 & cargo @CargoArgs
 if ($LASTEXITCODE -ne 0) { throw 'WASM build failed' }
 $ReleaseDir = Join-Path $PSScriptRoot 'target\wasm32-unknown-unknown\release'
@@ -77,25 +77,39 @@ $Pkg = Join-Path $Web 'pkg'
 New-Item -ItemType Directory -Force -Path $Pkg | Out-Null
 # Input must be named tidal_engine.wasm: wasm-bindgen derives tidal_engine.js and
 # tidal_engine_bg.wasm from the input file stem.
-& $Bindgen $Wasm --target web --out-dir $Pkg --no-typescript
+& $Bindgen $Wasm --target web --out-dir $Pkg
 if ($LASTEXITCODE -ne 0) { throw 'wasm-bindgen step failed' }
 
 # Second wasm-opt pass on the wasm-bindgen output (the file the page downloads).
+$PairCheck = Join-Path $PSScriptRoot '../../tools/release/check-pair.mjs'
+$PkgGlue = Join-Path $Pkg 'tidal_engine.js'
 $PkgWasm = Join-Path $Pkg 'tidal_engine_bg.wasm'
 if ($WasmOpt -and (Test-Path -LiteralPath $PkgWasm)) {
     $BindgenBytes = (Get-Item -LiteralPath $PkgWasm).Length
     $PkgOpt = Join-Path $Pkg 'tidal_engine_bg.opt.wasm'
     if (Optimize-Wasm $PkgWasm $PkgOpt) {
         $PkgOptBytes = (Get-Item -LiteralPath $PkgOpt).Length
+        $CandidateOK = $false
         if ($PkgOptBytes -lt $BindgenBytes) {
+            & node $PairCheck $PkgGlue $PkgOpt start set_biome
+            $CandidateOK = ($LASTEXITCODE -eq 0)
+        }
+        if ($CandidateOK) {
             Copy-Item -LiteralPath $PkgOpt -Destination $PkgWasm -Force
             Write-Output ("wasm-opt -Oz applied to wasm-bindgen output: {0} -> {1} bytes" -f $BindgenBytes, $PkgOptBytes)
         } else {
-            Write-Output ("wasm-opt on wasm-bindgen output did not shrink ({0} -> {1}); kept bindgen output" -f $BindgenBytes, $PkgOptBytes)
+            Write-Output ("optimized WASM did not shrink or failed initialization ({0} -> {1}); kept bindgen output" -f $BindgenBytes, $PkgOptBytes)
         }
         Remove-Item -LiteralPath $PkgOpt -Force -ErrorAction SilentlyContinue
     }
 }
+
+& node $PairCheck $PkgGlue $PkgWasm start set_biome
+if ($LASTEXITCODE -ne 0) { throw 'WASM/glue initialization failed; not releasing' }
+# Synchronize the text-only fallback after the last optimization (ASCII, no BOM).
+[IO.File]::WriteAllText("$PkgWasm.b64", [Convert]::ToBase64String(
+    [IO.File]::ReadAllBytes($PkgWasm), [Base64FormattingOptions]::InsertLineBreaks),
+    [Text.Encoding]::ASCII)
 
 # Real artifact size report (bytes measured on disk after this build).
 foreach ($f in @($CargoCopy, $Wasm, $PkgWasm, (Join-Path $Pkg 'tidal_engine.js'))) {

@@ -16,6 +16,9 @@ struct SceneUniform {
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
 
+// Same 10-vec4 uniform ABI as the colour shaders, including the last biome_fx.
+struct ShadowBiome { material: array<vec4<f32>,9>, biome_fx:vec4<f32>, };
+@group(0) @binding(2) var<uniform> biome:ShadowBiome;
 @group(1) @binding(0) var pbr_albedo: texture_2d<f32>;
 @group(1) @binding(1) var pbr_detail: texture_2d<f32>;
 @group(1) @binding(2) var pbr_sampler: sampler;
@@ -35,7 +38,7 @@ struct VsOut {
 @vertex
 fn vs_main(input: VertexInput) -> VsOut {
     var out: VsOut;
-    out.clip_position = scene.light_view_proj * vec4<f32>(input.position, 1.0);
+    out.clip_position = scene.light_view_proj * vec4<f32>(display_prop(input.position,input.uv,input.aux,biome.biome_fx), 1.0);
     out.uv = input.uv;
     return out;
 }

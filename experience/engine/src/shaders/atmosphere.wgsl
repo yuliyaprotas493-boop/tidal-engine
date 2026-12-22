@@ -217,11 +217,12 @@ fn value_noise(p: vec2<f32>) -> f32 {
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
-    output.clip_position = camera.view_proj * vec4<f32>(input.position, 1.0);
+    let wp = display_prop(input.position,input.uv,input.aux,biome.biome_fx);
+    output.clip_position = camera.view_proj * vec4<f32>(wp, 1.0);
     output.normal = input.normal;
     output.color = input.color;
-    output.world_position = input.position;
-    output.aux = input.aux;
+    output.world_position = wp;
+    output.aux = select(input.aux,-1.0,input.uv.x <= -8.0);
     output.uv = input.uv;
     return output;
 }

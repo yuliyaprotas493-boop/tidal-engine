@@ -32,12 +32,12 @@ use wgpu::{
 const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth32Float;
 
 const SKY_WGSL: &str = include_str!("../shaders/sky.wgsl");
-const TERRAIN_WGSL: &str = include_str!("../shaders/terrain_material.wgsl");
+const TERRAIN_WGSL: &str = concat!(include_str!("../shaders/display_relief.wgsl"),"\n",include_str!("../shaders/terrain_material.wgsl"));
 const WATER_WGSL: &str = include_str!("../shaders/water.wgsl");
 const GRASS_WGSL: &str = include_str!("../shaders/grass.wgsl");
-const ATMOSPHERE_WGSL: &str = include_str!("../shaders/atmosphere.wgsl");
+const ATMOSPHERE_WGSL: &str = concat!(include_str!("../shaders/display_relief.wgsl"),"\n",include_str!("../shaders/atmosphere.wgsl"));
 const NIGHT_LANES_WGSL: &str = include_str!("../shaders/night_lanes.wgsl");
-const SHADOW_WGSL: &str = include_str!("../shaders/shadow.wgsl");
+const SHADOW_WGSL: &str = concat!(include_str!("../shaders/display_relief.wgsl"),"\n",include_str!("../shaders/shadow.wgsl"));
 const SHADOW_MAP_SIZE: u32 = 2048;
 
 /// `CameraUniform` is 96 bytes: view_proj (64) + sun_exposure (16) + camera_position (16).
@@ -980,4 +980,27 @@ fn create_default_pbr_atlas(
         ],
     });
     (alb, det, bg)
+}
+
+
+#[cfg(test)]
+mod shader_contract {
+    use super::*;
+
+    #[test]
+    fn every_shipped_wgsl_module_parses_and_validates() {
+        use naga::valid::{Capabilities, ValidationFlags, Validator};
+        for (name, src) in [
+            ("sky", SKY_WGSL), ("terrain", TERRAIN_WGSL), ("water", WATER_WGSL),
+            ("grass", GRASS_WGSL), ("atmosphere", ATMOSPHERE_WGSL),
+            ("night", NIGHT_LANES_WGSL), ("shadow", SHADOW_WGSL),
+            ("atlas/land", include_str!("../../../atlas/src/land.wgsl")),
+            ("atlas/post", include_str!("../../../atlas/src/post.wgsl")),
+        ] {
+            let module = naga::front::wgsl::parse_str(src)
+                .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(src)));
+            Validator::new(ValidationFlags::all(), Capabilities::all())
+                .validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        }
+    }
 }

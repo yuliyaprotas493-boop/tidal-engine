@@ -57,6 +57,9 @@ async function showBirds(id){
 }
 function startWild(chap=0){
  chapHold=true;exitEscort();stopFlock();chapHold=false;chapWild=(chap===1||chap===4)?chap:0;el('chap1Tag').hidden=chapWild!==1;el('chap4Tag').hidden=chapWild!==4;el('ecoBird').setAttribute('aria-label',chapWild===1?'S1 芬兰草甸样板物种（模拟）':'卡累利阿迁徙季物种');document.body.classList.add("freeFlight")
+ // S1 is its own daytime aerial sample, not the previous escort camera. WorldCover
+ // tile 4-3, grassland (30); the viewpoint is editorial, not a tracked fix.
+ if(chapWild===1){x=6060;z=-2495;h=300;yaw=0;setHour(12)}
  wild={id:el('ecoBird').value,x,z,h:clamp(h,300,1500),yaw,clock:0,steer:0}
  h=targetHeight=wild.h;pitch=-.21
  el('wildlife').hidden=false;el('wild').ariaPressed='true';el('wild').textContent='退出群飞'
@@ -80,10 +83,17 @@ let climb=false; // 爬升段(集成第十四片):S2爬升(示意),起飞不在3
 const NIGHT_S6_P=.9; // S6章节直达落点:夜航段86%起为S6黎明降落段,直达落90%处(示意太阳时约05:20次日,剩约0.9km/12s飞到终点06:30),不冒充完整11小时夜航
 const CLIMB_END=.12,CLIMB_ALT0=100; // 爬升占示意段前12%(约1.1km/15s);起始海拔100m:起点下方湖面约79m,约21m低空不贴湖面穿模,明显低于S3起点320m
 function inClimb(){return climb&&!night&&escortS<ESCORT_LEN*CLIMB_END}
-function escortAlt(){ // 相机目标高度单一源:escortStep与HUD同式,显示与实际相机一致
+function escortAlt(){ // 示意航线的目标高度；HUD 使用平滑后的当前相机高度。
  const base=escortPoint(escortS).pos[2];let alt=base;
  if(inClimb()){const u=escortS/(ESCORT_LEN*CLIMB_END),w=u*u*(3-2*u);alt=CLIMB_ALT0+(base-CLIMB_ALT0)*w} // smoothstep混到航点高:单调爬升,衔接点与S3航点高相等无跳变
- const p=escortS/ESCORT_LEN,u2=clamp((p-CLIMB_END)/.13,0,1);
+ const p=escortS/ESCORT_LEN;
+ // 摄影机的示意进近，不是追踪高度或触地。渐降跨越 S5 尾段，避免 S6 末 1 km 才从 900 m 急坠。
+ if(night&&p>.55){
+  const t=clamp((p-.55)/.45,0,1),w=t*t*(3-2*t);
+  // 终点公开 DEM 约 80 m，WorldCover 林地；低倍率也保留林冠上方的摄影空间。
+  return clamp((base+(160-base)*w)*escortHScale,300-150*w,9000);
+ }
+ const u2=clamp((p-CLIMB_END)/.13,0,1);
  const floor=climb&&!night?90+210*u2*u2*(3-2*u2):300; // 爬升期下限90m防滚轮调低钻湖面(79m);衔接后渐回300,滚轮低倍率不跳变
  return clamp(alt*escortHScale,floor,9000);
 }
@@ -111,8 +121,8 @@ function subtitleSync(){
  const snd=audioOn?' · 合成示意音（非真实录音）':'';
  el('subtitle').textContent=
   inClimb()?'S2 爬升（示意）· 起飞不在 3104 记录内，低空爬升衔接 S3（复用同一示意段几何，非真实轨迹/3104个体/跨洲航线）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
-  seg===6?'S6 黎明降落（示意）· 夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 点「继续伴飞」回 S3 重飞'+snd:
-  seg===5?'S6 黎明降落（示意）· '+(nightEntryP>0?'章节直达进入 · ':'')+'接近夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 空格'+(escortPaused?'继续':'暂停')+snd:
+  seg===6?'S6 黎明降落（示意）· 林冠上方结束，未模拟触地（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 点「继续伴飞」回 S3 重飞'+snd:
+  seg===5?'S6 黎明降落（示意）· 林冠上方进近，未模拟触地 · '+(nightEntryP>0?'章节直达进入 · ':'')+'接近夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 空格'+(escortPaused?'继续':'暂停')+snd:
   seg===4?'S5 月落后暗夜（示意）· 同一示意段几何复用（非真实轨迹/3104个体/跨洲航线）· 拖动转向 · 滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
   seg===3?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放、非3104个体数据）· 点「继续伴飞」重飞，或在抵达面板点「继续夜航 · S5→S6（示意）」，也可从章节轨直达 S5/S6'+snd:
   seg===2?'S3 黄昏伴飞 · 接近示意段终点（非真实轨迹回放、非3104个体数据）· 抵达后可在面板继续夜航 S5→S6（示意），也可从章节轨直达 S5/S6 · 空格'+(escortPaused?'继续':'暂停')+snd:
@@ -127,11 +137,12 @@ function hudSync(){
  const p=clamp(escortS/ESCORT_LEN,0,1);
  const mins=Math.round(escortDay(p)*60)%1440; // 与 escortStep 同式;夜航过午夜 wrap,滑杆/HUD/天空同值
  const clock=[Math.floor(mins/60),mins%60].map(v=>String(v).padStart(2,'0')).join(':');
- const alt=Math.round(escortAlt()); // 与 escortStep 同源;爬升期低空高度如实显示,滚轮调高后暂停态也准
+ const alt=Math.round(h); // 与当前渲染相机一致，不把尚未到达的缩放目标显示为现高度。
  const chap=night?(escortSeg()>=5?'S6 黎明降落（示意）':'S5 月落后暗夜（示意）'):inClimb()?'S2 爬升（示意）':'S3 黄昏伴飞（示意段）';
- const txt=chap+' · 段内已飞 '+(escortS/1000).toFixed(1)+' / '+(ESCORT_LEN/1000).toFixed(1)+' km · '+Math.round(p*100)+'% · 示意太阳时 '+clock+(night&&mins<1125?'（次日）':'')+' · 高度约 '+alt+' m'+(escortS>=ESCORT_LEN?(night?' · 已抵达夜航示意段终点':' · 已抵达示意段终点'):escortPaused?' · 已暂停':'');
+ const flown=night&&nightEntryP>0?'本次已飞 '+(Math.max(0,escortS-nightEntryP*ESCORT_LEN)/1000).toFixed(1)+' km · 段内位置 ':'段内已飞 ';
+ const txt=chap+' · '+flown+(escortS/1000).toFixed(1)+' / '+(ESCORT_LEN/1000).toFixed(1)+' km · '+Math.floor(p*100)+'% · 示意太阳时 '+clock+(night&&mins<1125?'（次日）':'')+' · 高度约 '+alt+' m'+(escortS>=ESCORT_LEN?(night?' · 已抵达夜航示意段终点':' · 已抵达示意段终点'):escortPaused?' · 已暂停':'');
  if(txt!==hudTextCache){hudTextCache=txt;el('hudText').textContent=txt} // 文字变了才写DOM,防每帧抖动
- const fill=Math.round(p*1000)/10;
+ const fill=Math.floor(p*1000)/10; // 100% 只在实际抵达时出现。
  if(fill!==hudFillCache){hudFillCache=fill;el('hudFill').style.width=fill+'%'}
 }
 
@@ -368,10 +379,9 @@ function escortStep(dt){
   escortS=Math.min(ESCORT_LEN,escortS+sp*dt);
  }
  const q=escortPoint(escortS);
- x=q.pos[0];z=q.pos[1];targetHeight=escortAlt(); // 爬升期低空剖面,衔接后航点高;与HUD同源
+ x=q.pos[0];z=q.pos[1];targetHeight=escortAlt(); // 爬升期低空剖面，衔接后航点高。
  let ty=q.yaw+escortYawOff;if(escortYawPrev!==null){while(ty-escortYawPrev>Math.PI)ty-=2*Math.PI;while(ty-escortYawPrev<-Math.PI)ty+=2*Math.PI}escortYawPrev=ty;yaw=ty;pitch=clamp(-.23+escortPitchOff,-1.55,.24);
  day=escortDay(escortS/ESCORT_LEN); // S3 16:30→18:45;夜航 18:45→次日06:30 wrap,真驱动天空黄昏→暗夜→黎明
- hudSync();
  if(escortS>=ESCORT_LEN&&!escortPaused){escortPaused=true;escortLabel();showArrival()} // 抵达:自动停住并弹面板(只此转换触发一次;关面板后停终点不重弹,重飞到终点再弹)
  dirty=true;
 }
@@ -507,7 +517,7 @@ function showArrival(){
    :'夜航示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km（同一示意段几何复用）· 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 18:45 → 次日 06:30（暗夜→黎明）')
   :'示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km · 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 16:30 → 18:45（黄昏→暮光）';
  el('arrivalChapter').textContent=night
-  ?'夜航段为同一示意段几何复用，非真实轨迹回放、非3104个体数据、不是跨洲航线，不冒充完整 11 小时夜航已实现或真实观测；私有轨迹不入公开仓。3104 白额雁是体验首例、非唯一。「再飞一次」回到 S3 黄昏段重飞。'
+  ?'镜头进近至林冠上方即结束；未模拟触地，也没有 3104 在这里降落的观测。夜航段复用同一示意水平路线，非真实轨迹回放、非3104个体数据、不是跨洲航线，不冒充完整 11 小时夜航已实现或真实观测；私有轨迹不入公开仓。3104 白额雁是体验首例、非唯一。「再飞一次」回到 S3 黄昏段重飞。'
   :'本段为示意段，非真实轨迹回放，私有轨迹不入公开仓；3104 白额雁是体验首例、非唯一。章节衔接：点「继续夜航 · S5→S6（示意）」进入月落后暗夜→黎明降落（同一示意段几何复用，非真实轨迹、非3104个体数据、不是跨洲航线）。';
  el('arrivalNight').hidden=night; // 夜航终点不再显示继续夜航,防循环;Tab 圈选择器已排除 hidden
  setArrival(true);
@@ -550,7 +560,7 @@ onkeydown=e=>{
 };
 onkeyup=e=>keys.delete(e.code);
 onblur=()=>{keys.clear();touch.clear()};
-function altitude(f){if(wild){wild.h=clamp(wild.h*f,300,1500);targetHeight=wild.h;dirty=true;return}if(escort){escortHScale=clamp(escortHScale*f,.45,2.2);hudSync()}else{targetHeight=clamp(targetHeight*f,300,9000)}dirty=true}
+function altitude(f){if(wild){wild.h=clamp(wild.h*f,300,1500);targetHeight=wild.h;dirty=true;return}if(escort){escortHScale=clamp(escortHScale*f,.45,2.2)}else{targetHeight=clamp(targetHeight*f,300,9000)}dirty=true}
 canvas.onwheel=e=>{e.preventDefault();if(routesOpen||arrivalOpen)return;altitude(Math.exp(e.deltaY*.0013))};
 canvas.onpointerdown=e=>{if(routesOpen||arrivalOpen)return;canvas.setPointerCapture(e.pointerId);touch.set(e.pointerId,e)};
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
@@ -652,10 +662,11 @@ async function run(){
   const dt=last?Math.min(.15,(now-last)/1000):0;
   if(!waiting&&(!dirty&&!cycle&&!auto&&!(escort&&!escortPaused)&&!keys.size&&settle<=0||!dirty&&settle<=0&&dt<(lite?1/25:1/60))){requestAnimationFrame(frame);return}
   last=now;
+  // 先求目标再平滑；等瓦片时冻结时钟，但新章节/转向仍可回到已加载的窗口。
+  if(escort)escortStep(waiting?0:dt);
   const zooming=Math.abs(targetHeight-h)>.5;
   h=zooming?h+(targetHeight-h)*(1-Math.exp(-dt*6)):targetHeight;
   const speed=waiting?0:clamp(h*.28,140,840)*dt;
-  if(escort&&!waiting)escortStep(dt);
   const lift=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))
   if(wild&&eco){
    if(auto&&!waiting)eco.fly(wild,dt,{turn:Number(keys.has('KeyD'))-Number(keys.has('KeyA')),lift,coast},eco.groundAt(grid,x,z))
@@ -686,6 +697,7 @@ async function run(){
   el('coord').innerHTML=north.toFixed(4)+'° N　'+(lon+x/(111319.49*cos)).toFixed(4)+'° E<br>海拔 '+Math.round(h)+' m　航向 '+String((Math.round(yaw*180/Math.PI)%360+360)%360).padStart(3,'0')+'°';
   try{dirty=!atlas.draw(x-origin.x*grid.step,z-origin.z*grid.step,h,yaw,pitch,elapsed,day,origin.x,origin.z)}
   catch(e){status.hidden=false;status.textContent=String(e);console.error(e);return}
+  if(!dirty&&escort)hudSync();
   if(!dirty&&layer?.flock&&(escort||wild)){
    const heading=escort?escortPoint(escortS).yaw:yaw
    const active=escort?!escortPaused:auto

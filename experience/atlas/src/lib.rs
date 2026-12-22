@@ -3,17 +3,31 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 use wgpu::{util::DeviceExt, *};
 
+// Bloom and the final composite both consume the resolved RGB; low quality has no history.
+struct PostSource {
+    bloom: BindGroup,
+    composite: BindGroup,
+}
+
+struct HistorySlot {
+    color: TextureView,
+    resolve: BindGroup,
+    output: PostSource,
+}
+
+enum ResolveTargets {
+    Direct(PostSource),
+    Temporal([HistorySlot; 2]),
+}
+
 struct PostTargets {
     hdr: TextureView,
     depth: TextureView,
-    history: [TextureView; 2],
+    resolve: ResolveTargets,
     bloom_a: TextureView,
     bloom_b: TextureView,
-    taa_groups: [BindGroup; 2],
-    bloom_extract_groups: [BindGroup; 2],
     bloom_h_group: BindGroup,
     bloom_v_group: BindGroup,
-    composite_groups: [BindGroup; 2],
 }
 
 #[wasm_bindgen]
@@ -56,6 +70,7 @@ fn build_post_targets(
     sampler: &Sampler,
     width: u32,
     height: u32,
+    temporal: bool,
 ) -> PostTargets {
     let w = width.max(1);
     let h = height.max(1);
@@ -69,7 +84,6 @@ fn build_post_targets(
             .create_view(&Default::default())
     };
     let hdr = make_hdr(w, h);
-    let history = [make_hdr(w, h), make_hdr(w, h)];
     let bloom_a = make_hdr(bw, bh);
     let bloom_b = make_hdr(bw, bh);
     let depth = device
@@ -110,34 +124,35 @@ fn build_post_targets(
         })
     };
 
-    // taa_groups[0]: reads hdr + history[1] -> writes history[0]
-    // taa_groups[1]: reads hdr + history[0] -> writes history[1]
-    let taa_groups = [
-        make_group(&hdr, &history[1]),
-        make_group(&hdr, &history[0]),
-    ];
-    let bloom_extract_groups = [
-        make_group(&history[0], &hdr),
-        make_group(&history[1], &hdr),
-    ];
+    let output = |source: &TextureView| PostSource {
+        bloom: make_group(source, &hdr),
+        composite: make_group(source, &bloom_a),
+    };
+    let resolve = if temporal {
+        let a = make_hdr(w, h);
+        let b = make_hdr(w, h);
+        let slot = |color: TextureView, resolve: BindGroup| HistorySlot {
+            output: output(&color),
+            color,
+            resolve,
+        };
+        let write_a = make_group(&hdr, &b);
+        let write_b = make_group(&hdr, &a);
+        ResolveTargets::Temporal([slot(a, write_a), slot(b, write_b)])
+    } else {
+        ResolveTargets::Direct(output(&hdr))
+    };
     let bloom_h_group = make_group(&bloom_a, &hdr);
     let bloom_v_group = make_group(&bloom_b, &hdr);
-    let composite_groups = [
-        make_group(&history[0], &bloom_a),
-        make_group(&history[1], &bloom_a),
-    ];
 
     PostTargets {
         hdr,
         depth,
-        history,
+        resolve,
         bloom_a,
         bloom_b,
-        taa_groups,
-        bloom_extract_groups,
         bloom_h_group,
         bloom_v_group,
-        composite_groups,
     }
 }
 
@@ -510,7 +525,7 @@ pub async fn open_atlas(
         format,
     );
 
-    let targets = build_post_targets(&device, &post_layout, &post_uniform, &post_sampler, width, height);
+    let targets = build_post_targets(&device, &post_layout, &post_uniform, &post_sampler, width, height, !low);
     let (indices, count, side) = mesh(&device, low);
 
     Ok(Atlas {
@@ -615,9 +630,16 @@ impl Atlas {
         if width == 0 || height == 0 {
             return;
         }
-        self.config.width = width;
-        self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        let temporal = self.side >= 200;
+        if self.config.width != width || self.config.height != height {
+            self.config.width = width;
+            self.config.height = height;
+            self.surface.configure(&self.device, &self.config);
+        } else if temporal == matches!(self.targets.resolve, ResolveTargets::Temporal(_)) {
+            // Keep the explicit resize history-reset contract without reallocating.
+            self.taa_reset = true;
+            return;
+        }
         self.targets = build_post_targets(
             &self.device,
             &self.post_layout,
@@ -625,6 +647,7 @@ impl Atlas {
             &self.post_sampler,
             width,
             height,
+            temporal,
         );
         self.taa_reset = true;
     }
@@ -646,6 +669,11 @@ impl Atlas {
         ox: i32,
         oz: i32,
     ) -> Result<bool, JsValue> {
+        // A quality switch may arrive with or without a subsequent resize.
+        // Coalesce both changes before acquiring the surface frame.
+        if (self.side >= 200) != matches!(self.targets.resolve, ResolveTargets::Temporal(_)) {
+            self.resize(self.config.width, self.config.height);
+        }
         let frame = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(f) | CurrentSurfaceTexture::Suboptimal(f) => f,
             CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Outdated => {
@@ -810,14 +838,16 @@ impl Atlas {
             pass.draw(0..3, 0..1);
         };
 
-        // Pass 2: TAA Temporal Reprojection & Resolve -> history[curr_hist]
-        run_full(
-            &mut enc,
-            "taa_pass",
-            &self.targets.history[curr_hist],
-            &self.taa_pipeline,
-            &self.targets.taa_groups[curr_hist],
-        );
+        // In low mode the legacy TAA shader only copied HDR.rgb to an identical
+        // Rgba16Float texture. Both downstream shaders sample RGB only.
+        let source = match &self.targets.resolve {
+            ResolveTargets::Direct(source) => source,
+            ResolveTargets::Temporal(history) => {
+                let slot = &history[curr_hist];
+                run_full(&mut enc, "taa_pass", &slot.color, &self.taa_pipeline, &slot.resolve);
+                &slot.output
+            }
+        };
 
         // Pass 3: Half-Res Physical Bloom (Extract -> H Blur -> V Blur)
         run_full(
@@ -825,7 +855,7 @@ impl Atlas {
             "bloom_extract",
             &self.targets.bloom_a,
             &self.bloom_extract_pipeline,
-            &self.targets.bloom_extract_groups[curr_hist],
+            &source.bloom,
         );
         run_full(
             &mut enc,
@@ -848,7 +878,7 @@ impl Atlas {
             "composite_agx",
             &target,
             &self.composite_pipeline,
-            &self.targets.composite_groups[curr_hist],
+            &source.composite,
         );
 
         self.queue.submit(Some(enc.finish()));
