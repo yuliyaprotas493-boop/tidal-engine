@@ -151,6 +151,29 @@ body.reduced-motion #immFlightFx{display:none!important}
 @media(max-width:760px){.imm-flight-cluster{display:none!important}}
 body.reduced-motion .imm-flight-cluster{transition:none}
 
+
+/* 7. Boot / Error Overlay Banner & First-Flight Subtle Hint (never hides startup errors) */
+.imm-boot-banner{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:35;
+  max-width:min(480px,90vw);padding:16px 20px;border-radius:10px;
+  background:rgba(8,20,19,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  border:1px solid rgba(226,182,122,.36);box-shadow:0 20px 60px rgba(0,0,0,.65);
+  color:var(--ink);text-align:center;transition:opacity .45s ease;
+}
+.imm-boot-banner.done{opacity:0;pointer-events:none}
+.imm-boot-banner.error{border-color:rgba(219,124,98,.72)}
+.imm-boot-title{font:500 15px/1.3 Georgia,"Noto Serif SC",serif;letter-spacing:.08em;color:var(--accent);margin-bottom:6px}
+.imm-boot-msg{font:400 12px/1.55 Inter,"PingFang SC",ui-monospace,sans-serif;color:#cddad2;word-break:break-word}
+.imm-launch-hint{
+  position:absolute;left:50%;bottom:88px;transform:translateX(-50%);z-index:14;
+  padding:5px 14px;border-radius:99px;pointer-events:none;user-select:none;
+  background:rgba(7,16,15,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border:1px solid rgba(226,182,122,.28);color:rgba(242,237,223,.9);
+  font:500 11px/1.3 Inter,"PingFang SC",ui-monospace,sans-serif;letter-spacing:.08em;
+  opacity:0;transition:opacity .6s ease;white-space:nowrap;
+}
+.imm-launch-hint.visible{opacity:1}
+
 /* 1. Top-Center Borderless Hairline Compass (AAA Nature Documentary Style) */
 .imm-compass{
   position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:12;
@@ -421,6 +444,12 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
   <canvas id="scene" aria-label="实时 WebGPU 芬兰环境场景"></canvas>
   <canvas id="weatherFx" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6"></canvas>
   <div id="immAtmosFx" aria-hidden="true"></div>
+  <div class="imm-boot-banner" id="immBootBanner" role="status" aria-live="polite">
+    <div class="imm-boot-title" id="immBootTitle">潮汐重影 · 正在初始化 WebGPU 引擎</div>
+    <div class="imm-boot-msg" id="immBootMsg">正在加载实测 DEM 与大气渲染管线…</div>
+  </div>
+  <div class="imm-launch-hint" id="immLaunchHint" aria-hidden="true">按 F 展翅升空 · K 切换四季 · T 实时天光 · M 迁徙廊道 · ? 操作指南</div>
+
   <div id="immSeasonRim" aria-hidden="true"></div>
   <canvas id="immFlightFx" aria-hidden="true"></canvas>
 
@@ -791,7 +820,25 @@ function cycleSeason(){
   applySeasonAppearance(slug, true);
 }
 
+
+let userToggledPanel = false, launchHintTimer = 0;
+function syncGameModeLabel(){
+  const btn = $('hudTogglePanel');
+  if (btn) btn.textContent = document.body.classList.contains('game-mode') ? '科研面板 (Tab)' : '全屏沉浸 (Tab)';
+}
+function toggleGameMode(forceVal){
+  userToggledPanel = true;
+  if (typeof forceVal === 'boolean') document.body.classList.toggle('game-mode', forceVal);
+  else document.body.classList.toggle('game-mode');
+  syncGameModeLabel();
+}
+function dismissLaunchHint(){
+  if (launchHintTimer) { clearTimeout(launchHintTimer); launchHintTimer = 0; }
+  $('immLaunchHint')?.classList.remove('visible');
+}
+
 applyReducedMotion(prefersReduced);
+syncGameModeLabel();
 applySeasonAppearance('finland', false);
 syncAudioButtons();
 $('reducedMotionToggle')?.addEventListener('click', () => applyReducedMotion(!reducedMotion));
@@ -1593,13 +1640,13 @@ window.addEventListener('keydown',e=>{
   if((e.key==='?'||e.key==='？')&&document.activeElement?.tagName!=='INPUT'){e.preventDefault();$('helpModal')?.classList.toggle('open');return;}
   if(document.activeElement?.tagName==='INPUT')return;
   let k=e.key.toLowerCase();
-  if(k==='tab'){e.preventDefault();document.body.classList.toggle('game-mode');return}
+  if(k==='tab'){e.preventDefault();toggleGameMode();return}
   if(k==='k'){e.preventDefault();cycleSeason();return}
   if(k==='t'&&!flightMode){e.preventDefault();applyTimeOfDay(timeOfDayIdx+1,true);return}
   if(k==='m'&&!flightMode){e.preventDefault();$('immFlywayStrip')?.classList.toggle('open');return}
   if(k==='c'&&!flightMode){e.preventDefault();setCruise(!cruising);return}
   if(k==='h'){e.preventDefault();document.body.classList.toggle('hud-hidden');return}
-  if(k==='f'){e.preventDefault();setSoar(!soaring);return}
+  if(k==='f'){e.preventDefault();dismissLaunchHint();setSoar(!soaring);return}
   if(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k);setControls()}
 });
 window.addEventListener('keyup',e=>{pressed.delete(e.key.toLowerCase());setControls()});
@@ -1705,7 +1752,7 @@ async function boot(){
     $('soarMode').onclick=()=>setSoar(!soaring);$('cruiseMode').onclick=()=>setCruise(!cruising);
     $('flockPhase').onclick=()=>engine?.flock_next_phase?.();$('flockDisturb').onclick=()=>engine?.flock_disturb?.();
     document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.onclick=()=>setRole(+b.dataset.role));
-    $('hudTogglePanel').onclick=()=>document.body.classList.toggle('game-mode');
+    $('hudTogglePanel').onclick=()=>toggleGameMode();
     if($('hudPointerLock'))$('hudPointerLock').onclick=()=>{if(document.pointerLockElement===sceneCanvas)document.exitPointerLock?.();else sceneCanvas.requestPointerLock?.();};
     sceneCanvas.addEventListener('click',()=>{if(engine&&!flightMode&&document.pointerLockElement!==sceneCanvas){try{const m=JSON.parse(engine.metrics_json());lookYaw=m.yaw;lookPitch=m.pitch;}catch(_){}sceneCanvas.requestPointerLock?.();}});
     document.addEventListener('pointerlockchange',()=>{const locked=document.pointerLockElement===sceneCanvas;if($('hudPointerLock'))$('hudPointerLock').textContent=locked?'已锁定视角 (Esc)':'自由视角 (L)';});
@@ -1784,10 +1831,28 @@ async function boot(){
     }
     engine.set_replay_follow?.(false);engine.set_sun_phase?.(0.76);
     $('engineState').textContent='RENDERING';$('backend').textContent=m.backend_name();$('engineLed').style.background='#80c8aa';$('renderInfo').textContent=m.backend_name()+' · Rust + wgpu / live';
+    $('immBootBanner')?.classList.add('done');
+    const wantPanel = new URLSearchParams(location.search).get('panel') === '1';
+    if (!wantPanel && !userToggledPanel) {
+      document.body.classList.add('game-mode');
+      syncGameModeLabel();
+    }
+    if (!reducedMotion && $('immLaunchHint')) {
+      $('immLaunchHint').classList.add('visible');
+      launchHintTimer = setTimeout(dismissLaunchHint, 6500);
+    }
     if(pending)try{installTrack()}catch(error){$('fixReadout').textContent=String(error.message||error)}
   }catch(e){
     $('engineState').textContent='ENGINE BLOCKED';$('engineLed').style.background='#db7c62';$('renderInfo').textContent='Rust WebGPU renderer unavailable';
-    document.body.classList.remove('game-mode');$('startupError').textContent=String(e).slice(0,160);$('startupError').className='error';
+    document.body.classList.remove('game-mode');syncGameModeLabel();
+    const errText = String(e && e.message || e).slice(0,180);
+    $('startupError').textContent=errText;$('startupError').className='error';
+    if ($('immBootBanner')) {
+      $('immBootBanner').classList.remove('done');
+      $('immBootBanner').classList.add('error');
+      if ($('immBootTitle')) $('immBootTitle').textContent = 'WebGPU 渲染器未就绪';
+      if ($('immBootMsg')) $('immBootMsg').textContent = errText + '（已自动展开科研面板，可使用 3104 轨迹与地球档案）';
+    }
   }
   if(!raf)raf=requestAnimationFrame(tick);
 }
