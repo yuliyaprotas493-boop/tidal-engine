@@ -134,3 +134,14 @@ test('树丛筛选保留横竖屏及转弯时视野内的网格，排除水面',
   assert.ok(verified>10)
  }
 })
+
+test('伴飞姿态随高度趋势改变，缺测及跨缺口保持中性',async()=>{
+ const {flightEffort}=await api
+ const points=[{time:0,height:600},{time:1800000,height:950},{time:3600000,height:500}]
+ assert.ok(flightEffort(points,900000)>.5)
+ assert.ok(flightEffort(points,2700000)<-.5)
+ assert.equal(flightEffort(points,0),0)
+ points[1].height=null
+ assert.equal(flightEffort(points,900000),0)
+ assert.equal(flightEffort([points[0],{time:7200000,height:900}],3600000),0)
+})

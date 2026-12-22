@@ -26,9 +26,9 @@ function dispose(root){
  })
 }
 export class FlightLayer{
- constructor(canvas){
+ constructor(canvas,antialias=true){
   this.canvas=canvas;this.scene=new T.Scene();this.camera=new T.PerspectiveCamera(42,1,.08,200)
-  this.r=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
+  this.r=new T.WebGLRenderer({canvas,alpha:true,antialias})
   this.r.toneMapping=T.AgXToneMapping
   this.sky=new T.HemisphereLight(0xe4edf9,0xc3b99a,1.4)
   this.sun=new T.DirectionalLight(0xffe6be,2.1)
@@ -99,10 +99,22 @@ export class FlightLayer{
    const hold=p.hover&&hover?1:0
    if(p.hover)p.hover.weight+=(hold-p.hover.weight)*(1-Math.exp(-dt*5))
    const flight=1-(p.hover?.weight||0)
-   p.beat.weight=(1-p.glide)*flight;p.glideClip.weight=p.glide*flight
+   // 下行时穿插短滑翔，急转时缩短。节律只随真实播放秒数推进。
+   const cruise=solar?Math.max(0,-lift)*(1-Math.abs(flock.bank))*
+    T.MathUtils.smoothstep(Math.sin(flock.time*1.31),-.3,.55):0
+   const glide=Math.max(p.glide,cruise)
+   p.beat.weight=(1-glide)*flight;p.glideClip.weight=glide*flight
    p.mixer.update(dt)
    const bob=.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
    p.root.position.set(p.x+range*follow,p.y-range*.128+bob,p.z-range)
+   // 伴飞时把主鸟锁在镜头下方三分区，俯仰和侧视都保留身体。
+   if(solar&&p.i===0){
+    const a=side-follow
+    p.root.position.set(p.x*Math.cos(a)+p.z*Math.sin(a)+range*follow,
+     p.y+bob-range*.058,p.z*Math.cos(a)-p.x*Math.sin(a)-range)
+    p.root.position.applyQuaternion(cam.quaternion)
+    p.beat.timeScale=1+.16*Math.max(0,lift)+.06*Math.abs(flock.bank)
+   }
    p.root.rotation.set(lift*.14-(coast?.08:0),side-follow-p.vx*.12,-flock.bank*.47-p.vx*.09,'YXZ')
   }
   this.r.render(this.scene,cam)

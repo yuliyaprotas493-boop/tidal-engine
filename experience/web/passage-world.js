@@ -107,6 +107,9 @@ void main(){
  vec3 c=mix(vec3(.133,.152,.094),fieldColor,smoothstep(.1,.87,layers.a));
  float leaf=clamp(.7*textureFine+.43*grove+.18*coarse-.16,0.,1.);
  vec3 canopy=mix(vec3(.012,.022,.029),vec3(.127,.174,.135),leaf*leaf);
+ // 相邻林冠的明暗差形成林缘投影，远景逐渐合并。
+ float neighbour=texture2D(materials,(p+vec2(.028,-.017))*.116).g;
+ canopy*=clamp(.91+1.7*(grove-neighbour),.42,1.38);
  c=mix(c,canopy,forest);
  c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
@@ -128,17 +131,20 @@ void main(){
  c*=1.+.13*ridge-.21*hollow;
  c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
  // 城市灯群只出现在建成区，远处按像素足迹衰减。
- float lamps=smoothstep(.74,.91,noise(p*44.))*grain+.058*(1.-grain);
- lamps+=.23*smoothstep(.42,.78,noise(p*6.));
- // 居住区内的光点按像素足迹展宽。远处只保留微光。
  vec2 streets=mat2(10.,6.,-6.,10.)*p;
+ vec2 footprint=fwidth(streets);
+ if(town>0.&&daylight<1.){
+ float lamps=smoothstep(.74,.91,textureLod(grainMap,(p*44.+.5)/512.,0.).r)*grain+.058*(1.-grain);
+ lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,0.).r);
+ // 居住区内的光点按像素足迹展宽。远处只保留微光。
  vec2 lampCell=floor(streets);
  vec2 centre=.5+.41*(vec2(rnd(lampCell),rnd(lampCell+7.))-.5);
  vec2 delta=fract(streets)-centre;
- float area=max(.002,dot(fwidth(streets),fwidth(streets))*.09);
+ float area=max(.002,dot(footprint,footprint)*.09);
  float core=exp(-dot(delta,delta)/area)*min(1.,.024/area);
  float windows=core*step(.51,rnd(lampCell+19.));
  c+=vec3(1.,.45,.13)*(lamps*.72+windows*2.6)*town*(1.-daylight);
+ }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
  float waveLod=clamp(log2(max(1.,length(fwidth(p))*90.)),0.,5.);
  if(layers.g>.24||code==90.){
@@ -190,7 +196,7 @@ export async function makeWorld(canvas){
  const raster=document.createElement('canvas')
  raster.width=land.image.width;raster.height=land.image.height
  const ctx=raster.getContext('2d',{willReadFrequently:true});ctx.drawImage(land.image,0,0)
- const layer=new FlightLayer(canvas)
+ const layer=new FlightLayer(canvas,false)
  await layer.load('white-fronted-goose',true,1)
  layer.camera.far=90000
  // 保留分类原值供手记查表。独立通道做缩小过滤，避免把不同类别的编号取平均。
@@ -261,8 +267,8 @@ export async function makeWorld(canvas){
   float extent=(1.-smoothstep(1.3,2.57,length(offset)))*density;
   // 不同地块的树高和受光变化，避免整片林地像复制出来的同一排树。
   float stand=texture2D(grainMap,st*3.2).r;
-  float width=extent*(24.+stand*8.+shade*8.);
-  float crownH=position.y*extent*(17.+stand*13.+rnd(key+4.)*12.);
+  float width=extent*(14.+stand*6.+shade*13.);
+  float crownH=position.y*extent*(12.+stand*12.+rnd(key+4.)*18.);
   vec2 index=floor(4.*vec2(shade,rnd(key+5.)));
   atlasUV=(index+vec2(.5+.493*position.x,.012+.976*position.y))*.25;
   shade=.82+.26*rnd(key+7.)+.13*position.x*sun.x;
@@ -331,7 +337,7 @@ export async function makeWorld(canvas){
    cells.addUpdateRange(0,trees.instanceCount*2)
    cells.needsUpdate=true
   }
-  layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
+  layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:p.effort??0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
   return coverAt(p)
  }
  return {render,coverAt}

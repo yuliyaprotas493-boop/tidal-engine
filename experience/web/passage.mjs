@@ -189,3 +189,10 @@ export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,as
  }
  return n
 }
+
+// 高度趋势只驱动演绎姿态。用前后各两分钟缓和航点处的变化。
+export function flightEffort(points,ms){
+ const a=flightProfile(points,ms-120000),b=flightProfile(points,ms+120000)
+ if(!Number.isFinite(a)||!Number.isFinite(b)||flightProfile(points,ms)==null)return 0
+ return Math.tanh((b-a)/32)
+}

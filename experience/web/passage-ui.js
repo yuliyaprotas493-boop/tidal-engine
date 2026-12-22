@@ -1,5 +1,5 @@
 import {voyageLog,mapView} from './passage-log.js'
-import {passage,readPassage,fieldNotes,teachingRoute,flightProfile,flightClock,escortCamera} from './passage.mjs'
+import {passage,readPassage,fieldNotes,teachingRoute,flightProfile,flightEffort,flightClock,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  let view=screen
@@ -37,14 +37,14 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   clean.hidden=ms===end
   const stamp=Math.round(ms),p=route.at(stamp)
   log(stamp)
-  if(p){p.ms=stamp;p.cameraHeight=flightProfile(points,stamp)}
+  if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
   if(p){
    const {pitch,side,range}=rig.camera
    p.side=side;p.range=range
    const cover=render(p,step.seconds,0,pitch,step.seconds)
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
-   const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
+   const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
    status.textContent=label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
    $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
   }else{status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}
@@ -61,7 +61,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
  const shot=$('passageShot')
  const shots=[[0,-.09,1],[1.26,-.135,.76],[-1.26,-.135,.76],[0,-.21,.68]]
- const titles=['跟飞','右侧','左侧','近景']
+ const titles=['第三人称','右侧','左侧','近景']
  shot.onclick=()=>{
   preset=(preset+1)%shots.length
   rig.aim(...shots[preset]);shot.textContent=titles[preset]
