@@ -120,6 +120,7 @@ jobs:
             experience/web/cartography/README.md
             experience/web/woodland.webp
             experience/web/estonia-structure.webp
+            experience/web/koeru-streets.bin.gz
             experience/web/tutorial-villages.glb.gz
             experience/web/passage-roofs.mjs
             experience/web/passage-weather.mjs
