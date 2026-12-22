@@ -7,3 +7,12 @@
 ### 2026-12-21 · 飞行研究室 02
 
 基于 main 的 f9e9d64 与交接分支的 93137d4。Codex 在 experience/flight-studio 新增九种鸟的独立精模、离线验收页和复现工具。运行 `python3 experience/flight-studio/start.py`。浏览器三动作逐种切换、Blender 4.3.2 导入和新增动作抽样变形检查通过。完整游戏仍用原群飞模型。猛禽为新建原型，翼根、穿插和运动真实性仍需人工验收。下次先在该目录运行 `python verify.py`。
+
+### 湖区鸟群行为第一版
+
+从仓库根目录运行 `python -m http.server 8000 --directory experience`，访问 /web/。须同时提供 atlas 和 flight-studio 两个目录。地形使用 WebGPU，近景鸟群使用 WebGL 2，实际设备性能待测。
+
+- [自由群飞](../experience/flight-studio/views/free-flight.png) 对应 /atlas/web/?flock=1 。A、D 转向，W、S 升降，G 切换滑翔。白额雁、白颊黑雁分别结队，低画质三只，标准五只。毛脚鵟单飞，开阔地自动盘旋并周期性减速，手动操作优先。3104 是示意伴飞。
+- [雁群停歇](../experience/flight-studio/views/stopover.png) 对应 /flight-studio/?rest=1 。独立草地演示，七只白颊黑雁轮替啄草、移动和抬头。原观测点的静态雁群尚未替换。
+- 从已加载的 WorldCover 分类按每 8×8 像元取中心样本。只判断领鸟附近地表，未加载时不判为开阔地。地域说明为代表性生境，未做实时分布、物候或风场推断。鸟数、速度、队形和动作时间为动画参数，不能进入观测统计。
+- 运行 `node --test tests/ecology.test.js`。已安装 Playwright、Chromium 时，可在本地服务运行期间执行 `python experience/flight-studio/check_ecology.py http://127.0.0.1:8000`。
