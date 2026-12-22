@@ -26,7 +26,7 @@ fn tint(t:u32)->vec3f{
  let hq=f.classes.xy+v.uv*f.classes.zw;
 
  let hpx=hq*vec2f(textureDimensions(habitat))-.5;let hc=vec2i(floor(hpx));let hf=fract(hpx);
- let ground=mix(mix(classColour(hc),classColour(hc+vec2i(1,0)),hf.x),mix(classColour(hc+vec2i(0,1)),classColour(hc+vec2i(1)),hf.x),hf.y);
+ let ids=mix(mix(coverWeights(hc),coverWeights(hc+vec2i(1,0)),hf.x),mix(coverWeights(hc+vec2i(0,1)),coverWeights(hc+vec2i(1)),hf.x),hf.y);
  let px=v.uv*vec2f(textureDimensions(shore))-.5;let c=vec2i(floor(px));let t=fract(px);
  let shoreM=mix(mix(shoreAt(c),shoreAt(c+vec2i(1,0)),t.x),mix(shoreAt(c+vec2i(0,1)),shoreAt(c+vec2i(1)),t.x),t.y);
  let aa=clamp(fwidth(shoreM)*.55,.60,5.);let water=smoothstep(-aa,aa,shoreM);
@@ -41,8 +41,24 @@ fn tint(t:u32)->vec3f{
  let normal=normalize(vec3f(slopes.x,1.,slopes.y));let reflected=reflect(-eyeDir,normal);
  let fres=.0204+.9796*pow(1.-clamp(dot(eyeDir,normal),0.,1.),5.);
  let waterCol=mix(mix(vec3f(.006,.021,.034),vec3f(.024,.084,.072),1.-smoothstep(0.,15.,shoreM))*light,dome(reflected,max(0.,reflected.y)),fres);
- let rough=textureSample(atlas,samp,v.world.xz*.009).rg;
- let mat=ground*light*mix(.84,1.18,rough.x)*mix(.89,1.11,rough.y);
+ // Matching existing visual material scales, evaluated in the original geographic ground-km frame.
+ let p=f.placement.xy+(v.uv*f.dimensions.xy-f.eye.xz)*vec2f((.078/18.)*1120.,(.040/9.)*1000.)/f.dimensions.xy;
+ let footprint=length(fwidth(p));let coarse=noise(p*.91);let fine=mix(.5,noise(p*32.),1.-smoothstep(.008,.09,footprint));
+ let bend=vec2f(noise(p*4.),noise(p*6.+vec2f(7.)))-.5;let drift=vec2f(noise(p*.22),noise(p*.29+vec2f(37.)))-.5;
+ let fp=p+.48*drift;let field=vec2f(dot(fp,vec2f(.065,-.018)),dot(fp,vec2f(.018,.065)));
+ let soil=textureSampleBias(atlas,samp,field+.00084*bend,.52).r;
+ let fineMat=textureSample(atlas,samp,p*.31+drift*.05).g;let grove=textureSample(atlas,samp,p*.116).g;
+ let rows=.5+.5*cos(160.*p.x+48.*p.y+11.*drift.x);
+ let fieldColor=mix(vec3f(.038,.069,.055),vec3f(.37,.265,.159),soil*soil)*(.73+.38*fineMat+.14*coarse+.082*rows*(1.-smoothstep(.008,.029,footprint))*smoothstep(.32,.61,soil));
+ let leaf=clamp(.7*fineMat+.43*grove+.18*coarse-.16,0.,1.);var canopy=mix(vec3f(.012,.022,.029),vec3f(.127,.174,.135),leaf*leaf);
+ let neighbour=textureSample(atlas,samp,(p+.036*f.sun.xz)*.116).g;let deciduous=smoothstep(.4,.77,.57*coarse+.43*grove);
+ canopy=mix(canopy,vec3f(.166,.104,.043)*(.45+leaf),deciduous*.56)*clamp(.91+1.7*(grove-neighbour),.42,1.38);
+ var ground=mix(vec3f(.133,.152,.094),fieldColor,smoothstep(.1,.87,ids.y));ground=mix(ground,canopy,smoothstep(.13,.91,ids.x));
+ ground=mix(ground,vec3f(.22,.184,.154)*(.6+fine),ids.z);
+ let diffuse=clamp(dot(nu,normalize(f.sun.xyz))-f.sun.y,-.16,.16);
+ let irradiance=mix(vec3f(.146,.218,.32),vec3f(1.03,.99,.93),f.wx2.y)+f.wx2.z*vec3f(.25,.092,.054);
+ let bog=mix(vec3f(.073,.072,.030),vec3f(.170,.132,.060),.55*grove+.45*fineMat)*(.80+.25*coarse+.13*fineMat);
+ let mat=mix(ground*(.67+.46*coarse+.24*fine)*irradiance*(1.+diffuse*2.)*(1.-.17*f.wx.y*f.wx.w),bog,ids.w);
  let air=dome(-eyeDir,0.);
  let col=mix(mix(mat,waterCol,water),air,1.-exp(-dist/17000.));return vec4f(srgb(col),1.);
 }
@@ -85,7 +101,7 @@ struct SkyVertex{@builtin(position) pos:vec4f,@location(0) ray:vec3f};
  let side=t.x*f.optics.w/f.optics.z;let up=t.y/f.optics.z;
  // Physical east/up/north ray; pitch and heading from the same Three camera.
  let forward=f.optics.y-up*f.optics.x;
- var o:SkyVertex;o.pos=vec4f(t,.999999,1.);
+ var o:SkyVertex;o.pos=vec4f(t,1.,1.);
  o.ray=vec3f(side*f.dimensions.z+forward*f.eye.w,f.optics.x+up*f.optics.y,forward*f.dimensions.z-side*f.eye.w);return o;
 }
 @fragment fn sky_fs(v:SkyVertex)->@location(0) vec4f{return vec4f(srgb(sky_at(normalize(v.ray))),1.);}
@@ -93,6 +109,90 @@ fn shoreAt(px:vec2i)->f32{
  let q=clamp(px,vec2i(0),vec2i(textureDimensions(shore))-vec2i(1));
  return (f32(textureLoad(shore,q,0).r)/255.-.5)*32.;
 }
+@group(0) @binding(8) var worldGrain:texture_2d<f32>;
+fn noise(p:vec2f)->f32{return textureSample(worldGrain,samp,(p+.5)/512.).r;}
+fn coverWeights(px:vec2i)->vec4f{let q=clamp(px,vec2i(0),vec2i(textureDimensions(habitat))-vec2i(1));let id=textureLoad(habitat,q,0).r;return vec4f(f32(id==10u),f32(id==40u),f32(id==50u),f32(id==90u));}
 fn classColour(px:vec2i)->vec3f{
  let q=clamp(px,vec2i(0),vec2i(textureDimensions(habitat))-vec2i(1));return tint(textureLoad(habitat,q,0).r);
+}
+
+@group(0) @binding(7) var crownAtlas:texture_2d<f32>;
+struct Stem { @location(0) rootH:vec4f,@location(1) shape:vec4f,@location(2) sectors:vec4f };
+struct Crown { @builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) optical:vec4f,@location(2) toEye:vec3f };
+@vertex fn crown_vs(@builtin(vertex_index) v:u32,s:Stem)->Crown{
+ let d=s.rootH.xyz-f.eye.xyz;
+
+ if(s.shape.y<0.){
+  let corner=vec2f(f32(v==1u||v==4u||v==5u),f32(v==2u||v==3u||v==5u));
+  let bx=vec2f(cos(s.shape.w),sin(s.shape.w));let bz=vec2f(-bx.y,bx.x);let eye=-d.xz;
+  let ray=abs(vec3f(dot(eye,bx),-d.y-.46*s.rootH.w,dot(eye,bz)));
+  var axis=select(2u,0u,ray.x>ray.z);if(ray.y>max(ray.x,ray.z)){axis=1u;}
+  let tile=u32(s.shape.z)*15u+axis*5u+4u;let hull=textureLoad(crownAtlas,vec2i(i32(tile),833),0);
+  let uv=mix(hull.xy,hull.zw,corner);
+  var cube=vec3f(uv.x,uv.y,.5);if(axis==0u){cube=vec3f(.5,uv.y,uv.x);}else if(axis==1u){cube=vec3f(uv.x,.5,uv.y);}
+  let rel=(bx*(cube.x-.5)+bz*(cube.z-.5))*s.shape.x;let en=d.xz+rel;let p=vec3f(en.x*f.dimensions.z-en.y*f.eye.w,d.y-1.+s.rootH.w*cube.y,-en.x*f.eye.w-en.y*f.dimensions.z);
+  let clip=f.clipFromCamera*vec4f(p,1.);var o:Crown;o.pos=vec4f(clip.xy,(clip.z+clip.w)*.5,clip.w);
+  o.uv=(vec2f(f32(tile%12u),9.-f32(tile/12u))*64.+uv*63.+vec2f(.5,192.5))/vec2f(768.,834.);
+  let rootSun=normalize(f.sun.xz+vec2f(.00001));let plane=select(select(dot(bx,rootSun),dot(bz,rootSun),axis==0u),.7071*(dot(bx,rootSun)+dot(bz,rootSun)),axis==1u);
+  o.optical=vec4f(-1.,0.,(.65+.42*cube.y)*clamp(.95+.32*dot(rel/max(1.,s.shape.x),rootSun),.74,1.17),plane*f.wx2.y);
+  o.toEye=d;return o;
+ }
+ let hs=s.shape.x*.1;let vs=s.rootH.w/52.;
+ let ctr=vec3f(d.x*f.dimensions.z-d.z*f.eye.w,d.y+26.*vs,-d.x*f.eye.w-d.z*f.dimensions.z);
+ let sight=normalize(-ctr);let xy=max(.00001,length(sight.xz));
+ var side=vec3f(1.,0.,0.);if(xy>.0001){side=vec3f(sight.z,0.,-sight.x)/xy;}
+ let up=normalize(cross(sight,side));let slope=atan2(max(.00001,sight.y*hs),max(.00001,xy*vs));
+ let viewID=u32(clamp(floor(slope*(6./3.141593)+.5),0.,3.));
+ let idx=(u32(s.shape.y)*2u+u32(s.shape.z>=.5))*4u+viewID;
+ let bb=textureLoad(crownAtlas,vec2i(i32(120u+idx),833),0);
+ let corner=vec2f(f32(v==1u||v==4u||v==5u),f32(v==2u||v==3u||v==5u));
+ let uv=mix(bb.xy,bb.zw,corner);let sy=length(vec2f(xy*vs,sight.y*hs));
+ let p=ctr+side*((uv.x-.5)*64.*hs)+up*((uv.y-.5)*64.*sy);let c=f.clipFromCamera*vec4f(p,1.);var o:Crown;
+ o.pos=vec4f(c.xy,(c.z+c.w)*.5,c.w);if(f.drawArea.z>0.5 && length(ctr)<=29.){o.pos=vec4f(2.,2.,2.,1.);}
+ o.uv=(vec2f(f32(idx%12u),1.-f32(idx/12u))*64.+uv*63.+vec2f(.5,64.5))/vec2f(768.,834.);
+ let lightTheta=atan2(f.sun.x,f.sun.z)-s.shape.w;let lt=vec2f(sin(lightTheta),cos(lightTheta));
+ let expN=max(vec4f(lt,-lt),vec4f(0.));let branchMask=clamp(dot(expN*expN,s.sectors)*1.5707963+.37*(.60-uv.y),0.,1.5);
+ let sunI=mix(.57,1.,smoothstep(-.18,.16,asin(clamp(f.sun.y,-1.,1.))-branchMask));
+ let diffuse=1.-.28*dot(s.sectors,vec4f(.25))*(1.-uv.y);
+ o.optical=vec4f(s.shape.y,s.shape.z,(.56+.51*uv.y)*diffuse*sunI,lt.x);
+ o.toEye=d;return o;
+}
+@fragment fn crown_fs(c:Crown)->@location(0) vec4f{
+ let x=textureSample(crownAtlas,samp,c.uv);if(x.a<.39){discard;}let m=x.rgb/max(x.a,.39);
+ let pine=vec3f(.047,.065,.037);let spruce=vec3f(.029,.049,.035);
+ let birch=mix(vec3f(.069,.101,.047),vec3f(.127,.106,.050),smoothstep(.13,.84,c.optical.y));
+ var pigment=select(select(spruce,pine,c.optical.x>.5),birch,c.optical.x>1.5);
+ if(c.optical.x<0.){let warm=clamp(m.b,0.,1.);if(warm<.16){pigment=mix(spruce,pine,warm/.16);}else if(warm<.45){pigment=mix(pine,vec3f(.069,.101,.047),(warm-.16)/.29);}else{pigment=mix(vec3f(.069,.101,.047),vec3f(.127,.106,.050),(warm-.45)/.55);}}
+ let front=clamp((2.*m.g-1.)*c.optical.w,-.55,.55);
+ let lit=pigment*(.29+1.28*pow(clamp(m.r,0.,1.),1.85))*c.optical.z*(1.+.68*front);
+ let daylight=f.wx2.y;let clr=lit*mix(vec3f(.14,.225,.33),vec3f(1.12,1.,.96),daylight);
+ let dist=length(c.toEye);let air=dome(normalize(c.toEye),0.);
+ let out=mix(clr,air,1.-exp(-dist/17000.));return vec4f(srgb(out),1.);
+}
+
+struct WoodVertex{
+ @location(0) spruce:vec3f,@location(1) pine:vec3f,@location(2) birch:vec3f,
+ @location(3) n0:vec2f,@location(4) n1:vec2f,@location(5) n2:vec2f,@location(6) part:vec4f,
+ @location(7) site:vec4f,@location(8) shape:vec4f,@location(9) arc:vec4f,@location(10) slope:vec4f
+};
+struct Bough{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) local:vec3f,@location(2) normal:vec3f,@location(3) bot:vec4f};
+@vertex fn bough_vs(i:WoodVertex)->Bough{
+ let sp=i.shape.y;var q=select(select(i.spruce,i.pine,sp>.5),i.birch,sp>1.5);
+ let n=select(select(i.n0,i.n1,sp>.5),i.n2,sp>1.5);var gn=vec3f(n,1.-abs(n.x)-abs(n.y));if(gn.z<0.){gn=vec3f((1.-abs(n.yx))*select(vec2f(-1.),vec2f(1.),n>=vec2f(0.)),gn.z);}
+ let cs=cos(i.shape.w);let sn=sin(i.shape.w);let en=i.shape.x*vec2f(cs*q.x-sn*q.z,sn*q.x+cs*q.z);
+ if(i.part.z< -1.5){q.y=(.30+q.y*i.shape.x+dot(i.slope.xy,en))/i.site.w;}
+ let xyz=i.site.xyz+vec3f(en.x,q.y*i.site.w,en.y)-f.eye.xyz;let p=vec3f(xyz.x*f.dimensions.z-xyz.z*f.eye.w,xyz.y,-xyz.x*f.eye.w-xyz.z*f.dimensions.z);
+ let c=f.clipFromCamera*vec4f(p,1.);var o:Bough;o.pos=vec4f(c.xy,(c.z+c.w)*.5,c.w);
+ o.uv=(vec2f(sp*4.+max(0.,i.part.z),0.)*64.+i.part.xy*63.+.5)/vec2f(768.,834.);
+ o.local=vec3f(q.x*i.shape.x,q.y*i.site.w,q.z*i.shape.x);o.normal=vec3f(cs*gn.x-sn*gn.z,gn.y*select(5.8*i.shape.x/max(.01,i.site.w),1.,i.part.z< -1.5),sn*gn.x+cs*gn.z);
+ let a=f.sun.xz;let dir=normalize(vec2f(cs*a.x+sn*a.y,-sn*a.x+cs*a.y)+vec2f(.0001));let dw=max(vec4f(dir,-dir),vec4f(0.));
+ let open=smoothstep(-.17,.23,asin(clamp(f.sun.y,-1.,1.))-dot(dw*dw,i.arc)*1.570796-.44*(.60-q.y));
+ o.bot=vec4f(i.part.z,sp,clamp(q.y,0.,1.),(.81+.13*i.shape.z)*mix(.54,1.08,open)*(1.-.34*dot(i.arc,vec4f(.25))*(1.-q.y)));return o;
+}
+@fragment fn bough_fs(i:Bough)->@location(0) vec4f{
+ var tint:vec3f;let b=i.bot;
+ if(b.x<0.){let slope=normalize(i.normal);let sunlit=.64+.36*max(0.,dot(slope,normalize(f.sun.xyz)));let bark=textureSampleLevel(atlas,samp,vec2f((i.local.x+i.local.z)*.41,i.local.y*.074),1.).g;
+ tint=mix(vec3f(.088,.063,.044),vec3f(.147,.1,.068),smoothstep(.25,1.,b.y));if(b.y>1.5){tint=mix(vec3f(.12,.106,.075),vec3f(.235,.22,.186),.37+.45*b.z);}tint*=sunlit*(.65+.62*bark);
+ }else{let x=textureSampleLevel(crownAtlas,samp,i.uv,0.);if(x.a<.32){discard;}tint=select(select(vec3f(.027,.056,.034),vec3f(.042,.064,.039),b.y>.5),vec3f(.091,.093,.043),b.y>1.5)*(.47+1.12*x.r);}
+ return vec4f(srgb(tint*b.w*(.65+.40*b.z)*mix(vec3f(.13,.20,.29),vec3f(1.05,1.,.94),f.wx2.y)),1.);
 }
