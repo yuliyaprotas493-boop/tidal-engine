@@ -947,7 +947,6 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   un.scaleUV.value.set(1/((alpine?266.868:2001.51)*Math.cos(p.lat*Math.PI/180)),1/(alpine?200.151:1000.755))
   const lateral=(p.pilot?.x??0)*.001
   un.origin.value.set(u+lateral*Math.cos(p.yaw)*un.scaleUV.value.x,v-lateral*Math.sin(p.yaw)*un.scaleUV.value.y)
-  if(un.roadRect.value.z>0.)un.roadPhase.value.set((un.origin.value.x*1032114.182)%2048,(un.origin.value.y*1001880.)%2048);
   un.heading.value.set(Math.sin(heading),Math.cos(heading))
   const up=p.sun.up,az=p.sun.az-heading
   const day=T.MathUtils.smoothstep(up,-.16,.18)
@@ -1010,6 +1009,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const probe=geographicEyeSweep(bird,solidAt,timber)
   const chase=arm.step({heading,pitch,look,roll,rangeScale:p.range??1,aspect:w/h,dt:armDt},probe)
   un.origin.value.set(birdU+chase.eye.east*.001*un.scaleUV.value.x,birdV+chase.eye.north*.001*un.scaleUV.value.y)
+  // Road detail is projected from the actual chase eye, not the immutable bird anchor.
+  if(un.roadRect.value.z>0.)un.roadPhase.value.set((un.origin.value.x*1032114.182)%2048,(un.origin.value.y*1001880.)%2048);
   un.eye.value=subjectHeight+chase.eye.up
   p.renderEye=chase // reusable render-only receipt; not a measured point, never serialized
   if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
