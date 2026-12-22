@@ -384,6 +384,7 @@ export async function makeWorld(canvas,alpine=false){
  })
  const [dem,materials,woodland,baseMap]=maps
  const land=baseMap??dem
+ const {width,height}=land.image
  materials.wrapS=materials.wrapT=T.RepeatWrapping
  materials.anisotropy=2
 
@@ -392,16 +393,19 @@ export async function makeWorld(canvas,alpine=false){
  const ctx=raster.getContext('2d',{willReadFrequently:true});ctx.drawImage(land.image,0,0)
  layer.camera.far=90000
  // 保留分类原值供手记查表。独立通道做缩小过滤，避免把不同类别的编号取平均。
+ // 这张离散底图只用来初始化分类；高山模式的 DEM 仍是活跃着色器纹理。
+ if(baseMap){baseMap.dispose();baseMap.image=null}
  const pixels=ctx.getImageData(0,0,raster.width,raster.height).data
  const codes=new Uint8Array(raster.width*raster.height)
  const wet=new Uint8Array(codes.length)
+ // 一次写完四个独立权重。查表和输出共享同样的字节序，不假定机器为小端。
+ const ink=new Uint8Array(256*4)
+ ink[10*4]=ink[80*4+1]=ink[50*4+2]=ink[40*4+3]=255
+ const palette=new Uint32Array(ink.buffer),packed=new Uint32Array(pixels.buffer,pixels.byteOffset,codes.length)
  for(let i=0;i<codes.length;i++){
-  const j=i*4,k=codes[i]=alpine?(pixels[j]<132?10:pixels[j]<167?30:60):pixels[j]
+  const v=pixels[i*4],k=codes[i]=alpine?(v<132?10:v<167?30:60):v
   wet[i]=k===90?255:k===0?0:64
-  pixels[j]=k===10?255:0
-  pixels[j+1]=k===80?255:0
-  pixels[j+2]=k===50?255:0
-  pixels[j+3]=k===40?255:0
+  packed[i]=palette[k]
  }
  // 湿地与无覆盖区域使用单通道过滤，原分类仍供航迹查表。
  const mask=new T.DataTexture(wet,raster.width,raster.height,T.RedFormat)
@@ -615,7 +619,6 @@ export async function makeWorld(canvas,alpine=false){
   #include <colorspace_fragment>
  }`,-1)
 
- const width=land.image.width,height=land.image.height
  const names={10:'森林',20:'灌丛',30:'草地',40:'农田',50:'建成区',60:'裸地',80:'水面',90:'湿地'}
  function coverAt(p){
   if(alpine)return '塔特拉山 · 地貌模拟'
@@ -707,7 +710,7 @@ export async function makeWorld(canvas,alpine=false){
   contact.dispose();nearby.dispose()
   layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
-  for(const t of [land,dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
+  for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
   layer.r.dispose()
  }}
 }
