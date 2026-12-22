@@ -39,6 +39,10 @@ export function set_biome_by_name(name: string): boolean;
  */
 export function set_camera(x: number, z: number): void;
 
+export function set_fly_vertical(v: number): void;
+
+export function set_flyway_cruise(on: boolean): void;
+
 /**
  * Continuously morph terrain, water, sky, grass, atmosphere, and ecological props
  * along the Afro-Palearctic flyway latitude (`70.0°N → 15.0°N`).
@@ -101,6 +105,8 @@ export function set_resolution(width: number, height: number): void;
 
 export function set_scope(on: boolean): void;
 
+export function set_soaring_mode(on: boolean): void;
+
 export function set_sun_phase(phase: number): void;
 
 /**
@@ -139,6 +145,8 @@ export interface InitOutput {
     readonly set_biome_blend: (a: number, b: number, c: number) => void;
     readonly set_biome_by_name: (a: number, b: number) => number;
     readonly set_camera: (a: number, b: number) => void;
+    readonly set_fly_vertical: (a: number) => void;
+    readonly set_flyway_cruise: (a: number) => void;
     readonly set_flyway_latitude: (a: number, b: number) => void;
     readonly set_input: (a: number, b: number, c: number) => void;
     readonly set_look: (a: number, b: number) => void;
@@ -155,18 +163,19 @@ export interface InitOutput {
     readonly set_replay_track_json: (a: number, b: number, c: number) => void;
     readonly set_resolution: (a: number, b: number) => void;
     readonly set_scope: (a: number) => void;
+    readonly set_soaring_mode: (a: number) => void;
     readonly set_sun_phase: (a: number) => void;
     readonly snapshot_rgba: () => any;
     readonly start: (a: any) => any;
     readonly start_snapshot: (a: any) => any;
-    readonly __wasm_bindgen_func_elem_821: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_1477: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1477_40: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1477_41: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3477: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3479: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1478: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1478_39: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_831: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1489: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1489_43: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1489_44: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3489: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3491: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1490: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1490_42: (a: number, b: number, c: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
