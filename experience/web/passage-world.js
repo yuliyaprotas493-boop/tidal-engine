@@ -1,9 +1,35 @@
+import {localRain} from './passage-rain.js'
+import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
+// Optional near detail never blocks the first scene: the old far flock
+// is used until both the optional module and compact index table are ready.
+const companionDither='fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))'
+// A packed page imports this module from data:, which is not a usable URL base.
+// Keep lookup inside async code: an absent/corrupt optional detail must never stop the frame.
+async function wingmateIndices(){
+ const r=await fetch(globalThis.maps?.wingmate||new URL('./wingmate.idx',import.meta.url))
+ if(!r.ok)throw Error('wingmate index unavailable')
+ return r.arrayBuffer()
+}
+function lazyWingmates(layer){
+ let near=null,pending=false,dead=false,retryAfter=0
+ return {
+  draw(q,point,attitude,time,dt,pixels,inView){
+   if(near)return near.draw(q,point,attitude,time,dt,pixels,inView)
+   if(!dead&&!pending&&inView&&pixels>16&&(!retryAfter||performance.now()>=retryAfter)){
+    pending=true
+    Promise.all([import('./wingmates.js'),wingmateIndices()])
+     .then(([m,b])=>{if(!dead)near=m.nearWingmates(layer,b,companionDither)}).catch(()=>{retryAfter=performance.now()+30000}).finally(()=>{pending=false})
+   }return 0
+  },
+  hide(){near?.hide()},dispose(){dead=true;near?.dispose()}
+ }
+}
 const common=`
 uniform vec2 origin,scaleUV,heading;
 uniform vec4 detailBounds,detailWeights;
@@ -18,6 +44,19 @@ float tileBlend(vec2 st){
 uniform sampler2D detailMap,cover,relief,biomes,grainMap,materials,woodland;
 uniform float handNear;
 uniform vec2 wind;
+uniform vec4 weatherAir;   // coverage, wetness, rainfall mm/hour, public simulation gate
+uniform float eyeAGL,wxBaseM;
+uniform vec4 weatherSight; // visibility above/within low mist, depth m, wind m/s
+float cloudDeck(float sampleValue){
+ float shift=(.53-weatherAir.x)*.65*weatherAir.w;
+ return smoothstep(.39+shift,.65+shift,sampleValue);
+}
+float cloudLevel(){return mix(3.4,.001*wxBaseM,weatherAir.w);}
+float wxSight(float slantKm,float clearanceMetres){
+ float groundWeight=exp(-max(0.,clearanceMetres)/max(15.,weatherSight.z));
+ float extinction=mix(1./max(1.,weatherSight.x),1./max(.38,weatherSight.y),groundWeight);
+ return slantKm*max(0.,2.95*extinction-.055)*weatherAir.w;
+}
 uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
 uniform float sidereal,vertical;
 uniform float daylight,twilight,eye,dawn;
@@ -49,6 +88,16 @@ float groundHeight(vec2 st,vec2 offset){
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
 vec3 airglow(vec3 d){return vec3(.0017,.003,.005)*exp(-21.*abs(d.y+.01))*(1.-daylight);}
 vec3 skyBase(vec3 d){return domeAt(d,max(0.,d.y));}
+vec3 throughDeck(vec3 direction,float distKm,vec3 terrain){
+ if(weatherAir.w<.5||weatherAir.x<.22||direction.y>-.018||eye*.001<cloudLevel()-.05)return terrain;
+ float intercept=(cloudLevel()-eye*.001)/direction.y;
+ if(intercept<=.02||intercept>=distKm)return terrain;
+ vec2 station=groundKm(origin)+wind+world(vec2(direction.x,-direction.z))*intercept;
+ float opacity=cloudDeck(clouds(station))*smoothstep(.0,.22,distKm-intercept);
+ vec3 top=mix(vec3(.019,.031,.061),vec3(.62,.70,.75),daylight);
+ top+=twilight*vec3(.09,.039,.022)*max(0.,dot(direction,sun));
+ return mix(terrain,top,opacity*(.56+.25*weatherAir.x));}
+
 
 `
 const sky=`
@@ -76,13 +125,20 @@ void main(){
  // 两个独立高度的云层。薄云透光，低云底部保留冷色。
  vec2 base=groundKm(origin);
  vec2 slope=bearing/(.074+h);
- vec2 p=base+slope*(3.4-eye*.001)+wind;
+ vec2 p=base+slope*(cloudLevel()-eye*.001)+wind;
  float cloud=clouds(p);
  vec2 lightDir=world(vec2(sun.x,-sun.z));
  float edge=cloud-clouds(p+lightDir*2.35);
  float veil=clouds(base+slope*(7.-eye*.001)+wind*.53);
- float high=smoothstep(.32,.72,veil)*smoothstep(.006,.085,h);
- float low=smoothstep(.39,.65,cloud)*smoothstep(.008,.075,h);
+ float high=smoothstep(.32+.12*(.55-weatherAir.x)*weatherAir.w,.72+.12*(.55-weatherAir.x)*weatherAir.w,veil)*smoothstep(.006,.11,h);
+ // The last bank recedes by optical path, not a horizontal clipping band.
+ float distant=mix(smoothstep(.008,.075,h),1.-exp(-h*(10.+10.*cloud)),weatherAir.w);
+ float below=mix(1.,1.-smoothstep(cloudLevel()-.08,cloudLevel()+.15,eye*.001),weatherAir.w);
+ // Fractional broken-cloud field: a dry open sector should be clear blue
+ // with isolated veils, not a second low grey deck painted across all bearings.
+ float overcast=mix(1.,smoothstep(.06,.46,weatherAir.x),weatherAir.w);
+ high*=mix(1.,.14+.86*smoothstep(.14,.80,weatherAir.x),weatherAir.w);
+ float low=cloudDeck(cloud)*distant*below*overcast;
  vec3 silver=mix(vec3(.033,.046,.069),vec3(.74,.79,.82),daylight);
  float facing=max(0.,dot(d,sun));
  // High veils keep light slightly longer. A low opaque deck cannot self-light
@@ -97,8 +153,12 @@ void main(){
  float angular=length(d-sun),disk=1.-smoothstep(.0035,.0065,angular);
  col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),smoothstep(.02,.37,sun.y))*
    (disk*1.2+.38*exp(-21.*angular))*smoothstep(-.007,.009,sun.y);
+ float rain=clamp(weatherAir.z/4.8,0.,1.)*weatherAir.w;
+ vapour*=1.-.23*rain;
  col=mix(col,vapour,low*.98);
- col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y);
+ col=mix(col,skyBase(vec3(0.,.10,-1.))*(.80+.15*daylight),
+          rain*.32*(1.-smoothstep(.02,.34,h)));
+ col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y)*overcast;
  col+=airglow(d)+stars*(1.-low)*(1.-high);
  col+=solarBand*vec3(.12,.055,.018)*pow(sunward,7.)*exp(-8.*h)*(1.-low*.82);
  gl_FragColor=vec4(col,1.);
@@ -150,13 +210,15 @@ void main(){
  float fog=(1.-exp(-dist*.078))*(1.-smoothstep(.74,1.97,height));
  vec3 mist=vec3(.27,.345,.414)+vec3(.24,.105,.028)*max(0.,dot(ray,sun));
  col=mix(col,mist,fog*(.25+.38*coarse));
- col=mix(col,horizon(ray)+airglow(ray),1.-exp(-dist*.026));
+ col=mix(col,horizon(ray)+airglow(ray),1.-exp(-dist*.026-wxSight(dist,.5*max(0.,eyeAGL))));
  col=mix(col,skyBase(ray)+airglow(ray),smoothstep(25.,48.,dist));
+ col=throughDeck(ray,dist,col);
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
 
 const ground=`
+uniform sampler2D landmarks;uniform float landmarkReady;
 varying vec3 v;
 void main(){
  vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
@@ -179,6 +241,19 @@ void main(){
   (1.-smoothstep(4.4,5.1,dist))*smoothstep(.02,.24,patchData.a);
  layers=mix(layers,vec4(patchData.rgb,smoothstep(.52,.91,patchData.a)),blend);
  wet=mix(wet,1.-smoothstep(.26,.49,patchData.a),blend);
+ // A small public vector survey, not an aerial photograph or a flight record.
+ // Attribute only the categories covered by the source; outside it preserve
+ // the regional teaching palette and all real land-cover observations.
+ vec2 lu=(uv0-vec2((25.84-15.)/18.,(58.92-51.)/9.))*vec2(18./.235,9./.13);
+ vec4 marks=vec4(0.,0.,0.,.502);float localMap=0.;
+ if(landmarkReady>.5&&all(greaterThanEqual(lu,vec2(0.)))&&all(lessThanEqual(lu,vec2(1.)))){
+  marks=texture2D(landmarks,lu);
+  localMap=smoothstep(.0,.045,min(min(lu.x,1.-lu.x),min(lu.y,1.-lu.y)));
+  float f=marks.r, crop=smoothstep(.03,.31,marks.g);
+  float coverage=max(f,crop)*localMap;
+  layers.r=mix(layers.r,f,coverage);
+  layers.a=mix(layers.a,crop,coverage);
+ }
  float forest=smoothstep(.13,.91,layers.r);
  float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
  float water=smoothstep(.32,.66,coast);
@@ -210,7 +285,22 @@ void main(){
  canopy=mix(canopy,vec3(.166,.104,.043)*(.45+leaf),deciduous*.56);
  canopy*=clamp(.91+1.7*(grove-neighbour),.42,1.38);
  c=mix(c,canopy,forest);
- c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
+ // Different physical parcels, woodland margins, roads and drainage lines
+ // share the same location as the terrain. Do not paint source photo lighting.
+ float farm=localMap*smoothstep(.035,.30,marks.g);
+ float parcel=clamp((marks.g-.34)*1.57,0.,1.);
+ vec2 cropAxis=vec2(cos(parcel*5.4),sin(parcel*5.4));
+ float fieldGrain=.5+.5*cos(dot(p,cropAxis)*325.+.8*coarse);
+ vec3 cropColour=mix(vec3(.087,.149,.063),vec3(.305,.245,.12),parcel);
+ cropColour*=.67+.47*textureFine+.22*coarse+
+             .083*(fieldGrain-.5)*(1.-smoothstep(.0015,.015,footprintKm));
+ c=mix(c,cropColour,farm*.77);
+ c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
+ float road=localMap*smoothstep(.03,.64,marks.b);
+ float stream=localMap*smoothstep(.525,.83,marks.a);
+ c=mix(c,mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),road*(1.-water)*.91);
+ c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
+
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
  base=texture2D(relief,uv0).r;
@@ -224,24 +314,25 @@ void main(){
  // 低云投影使用天空同一主层与风；日落后没有直射光，不必再读云纹理。
  shade=1.;
  if(cloudSun.z>0.){
-  vec2 blocker=p+wind+cloudSun.xy*(3.4-base*.51);
-  shade-=.36*cloudSun.z*smoothstep(.42,.75,texture2D(materials,mat2(.013,-.002,.003,.011)*blocker).b);
+  vec2 blocker=p+wind+cloudSun.xy*(cloudLevel()-base*.51);
+  float shadowSample=texture2D(materials,mat2(.013,-.002,.003,.011)*blocker).b;
+  shade-=.36*cloudSun.z*mix(smoothstep(.42,.75,shadowSample),cloudDeck(shadowSample),weatherAir.w);
  }
  float diffuse=clamp(dot(normal,sun)-sun.y,-.16,.16);
  diffuse*=mix(.22,1.,max(daylight,twilight))*(1.-smoothstep(6.,23.,dist));
- c*=1.+.25*ridge-.32*hollow;
+ c*=(1.+.25*ridge-.32*hollow)*(1.-.17*weatherAir.y*weatherAir.w);
  c+=vec3(.075,.034,.011)*ridge*twilight*shade;
  c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
  // 城市灯群只出现在建成区，远处按像素足迹衰减。
  vec2 streets=uv0*vec2(21600.,18000.);
  vec2 footprint=fwidth(streets);
- if(town>0.){
+ if(town>0.&&localMap<.999){
  // 街巷与三维建筑共用地块坐标，细线在远处渐隐。
  vec2 stripe=abs(fract(streets*.5+.5)-.5);
  float lane=1.-smoothstep(.012,.044+min(.06,length(footprint)*.23),min(stripe.x,stripe.y));
  float road=lane*(1.-smoothstep(.18,.73,length(footprint)));
  float district=rnd(floor(streets/6.));
- c*=1.-town*(road*.48+.24*(1.-district));
+ c*=1.-town*(1.-localMap)*(road*.48+.24*(1.-district));
  float lamps=smoothstep(.74,.91,textureLod(grainMap,(p*44.+.5)/512.,0.).r)*grain+.058*(1.-grain);
  lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,log2(max(1.,footprintKm*6.))).r);
  // 居住区内的光点按像素足迹展宽。远处只保留微光。
@@ -260,14 +351,15 @@ void main(){
  if(layers.g>.17||wet>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
   vec2 slopes=vec2(.015*bend.x+.032*ripple.x,.016*bend.y+.035*ripple.y);
+  slopes*=mix(1.,.47+.115*weatherSight.w+min(.38,weatherAir.z*.09),weatherAir.w);
   // Keep the water texture's east/north slopes fixed in the world as the
   // player turns, then express its normal in the camera's horizontal axes.
   vec3 n=normalize(vec3(dot(slopes,vec2(heading.y,-heading.x)),1.,-dot(slopes,heading)));
   vec3 refl=reflect(d,n);
   float m=1.-clamp(-dot(d,n),0.,1.),m2=m*m;
   float fresnel=.0204+.9796*m2*m2*m; // 空气到淡水 n≈1.333；没有固定蓝色自发光
-  vec2 reflectedPoint=p+world(vec2(refl.x,-refl.z))*((3.4-base*.51)/(.074+max(.001,refl.y)))+wind;
-  float band=smoothstep(.39,.65,textureLod(materials,mat2(.013,-.002,.003,.011)*reflectedPoint,1.).b);
+  vec2 reflectedPoint=p+world(vec2(refl.x,-refl.z))*((cloudLevel()-base*.51)/(.074+max(.001,refl.y)))+wind;
+  float band=cloudDeck(textureLod(materials,mat2(.013,-.002,.003,.011)*reflectedPoint,1.).b);
   vec3 reflection=skyBase(refl);
   // 湖面像素跨越细云边，倒影只读预滤波主云层，不再跑一次天空着色器。
   vec3 cloud=mix(vec3(.029,.042,.064),vec3(.242,.347,.487),daylight);
@@ -289,7 +381,7 @@ void main(){
   if(cloudSun.z>0.){
   vec3 halfDir=normalize(sun-d+vec3(0.,.0001,0.));
   vec2 facet=(halfDir.xz/max(.03,halfDir.y))-n.xz;
-  float rough=.075+.033*coarse,rough2=rough*rough;
+  float rough=(.075+.033*coarse)*mix(1.,.67+.065*weatherSight.w,weatherAir.w),rough2=rough*rough;
   float distribution=rough2/(rough2+dot(facet,facet));
   float normalView=max(.035,-dot(d,n)),normalSun=max(.01,sun.y);
   float narrow=.36+.64*mix(.5,smoothstep(-.24,.31,ripple.x-ripple.y),grain);
@@ -319,7 +411,7 @@ void main(){
  float cloudBand=texture2D(materials,(p+wind*.38)*vec2(.012,.048)).b;
  float mistPocket=smoothstep(.40,.73,cloudBand)*(.22+.78*moisture)*(1.-ridge);
  float depth=max(0.,dist-.060);
- float aerosol=depth*(.023+.006*coarse);
+ float aerosol=depth*(.023+.006*coarse)+wxSight(depth,.5*max(0.,eyeAGL));
  // The finite lower layer matters while looking across a damp valley, not
  // straight down from altitude. It is invisible at the near plane.
  float belowLayer=exp(-max(0.,(eye*.001+v.y*.5)-.23)*3.8);
@@ -327,11 +419,12 @@ void main(){
  vec3 lowAir=horizon(d)+airglow(d);
  vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket));
  panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
- gl_FragColor=vec4(panorama,1.);
+ gl_FragColor=vec4(throughDeck(d,dist,panorama),1.);
  #include <colorspace_fragment>
 }`
 // 一个网格绘制七只远景雁。翼根和腕关节分段弯曲，不复制主鸟骨架。
-function escortMesh(scene,un){
+function escortMesh(scene,un,detail){
+ const fades=new Float32Array(7)
  const vertices=[],ids=[],tones=[],slots=Array.from({length:7},()=>new T.Vector4())
  for(let i=0;i<slots.length;i++){
   function tri(a,b,c,t){
@@ -367,10 +460,12 @@ function escortMesh(scene,un){
  const angle={value:0},bank={value:0},worldFrame={value:false}
  const orient=Array.from({length:7},()=>new T.Vector3(1,0,0))
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
+ const nearPoint=new T.Vector3()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
+  side:T.DoubleSide,uniforms:{nearFade:{value:fades},slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
   vertexShader:`
    attribute float slotId,tone;
+   varying float mateFade; uniform float nearFade[7];
    uniform vec4 slots[7];
    uniform float angle,bank;
    uniform bool worldFrame;
@@ -378,6 +473,8 @@ function escortMesh(scene,un){
    uniform vec3 anchor;
    varying float ink;
    void main(){
+    mateFade=nearFade[int(slotId)];
+    if(mateFade>=.99999){ink=0.;gl_Position=vec4(2.,2.,2.,1.);return;}
     vec4 s=slots[int(slotId)];
     vec3 v=position;
     float span=abs(v.x);
@@ -402,17 +499,19 @@ function escortMesh(scene,un){
    }`,
   fragmentShader:`
    uniform float daylight,twilight;
-   varying float ink;
+   varying float ink,mateFade;
    void main(){
+    if(mateFade>0.&&${companionDither}<mateFade)discard;
     gl_FragColor=vec4(ink*(vec3(.028,.039,.055)+twilight*.026+daylight*.18),1.);
     #include <colorspace_fragment>
    }`
  }))
  mesh.frustumCulled=false
  scene.add(mesh)
- return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect)=>{
+ return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect,frameHeight,dt)=>{
   worldFrame.value=!!wild
   mesh.visible=!!wild||enabled
+  if(!wild){fades.fill(0);detail.hide()}
   if(!mesh.visible)return
   if(wild){
    // Same eye, focal length and hero camera anchor as FlightLayer.draw.
@@ -434,7 +533,10 @@ function escortMesh(scene,un){
     q.screenY=depth>.08?screenPoint.y/(depth*f):null
     q.visible=depth>.08&&depth<90000&&Math.abs(q.screenX)<=1&&Math.abs(q.screenY)<=1
     q.screenRadius=q.visible?.91/(depth*f):0
-    visible ||= depth>-.95&&depth<90000
+    const diameter=depth>.08 ? .91*frameHeight/(depth*f) : 0
+    const inView=depth>.08&&Math.abs(q.screenX)<1+.95/(depth*f*aspect)&&Math.abs(q.screenY)<1+.95/(depth*f)
+    fades[i]=detail.draw(q,nearPoint.set(x,q.up,z).add(anchor),attitude,time,dt,diameter,inView)
+    visible ||= fades[i]<.99999&&depth>-.95&&depth<90000
    }
    mesh.visible=visible
    return
@@ -450,7 +552,7 @@ function escortMesh(scene,un){
  }
 }
 
-export async function makeWorld(canvas,alpine=false){
+export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
@@ -580,8 +682,33 @@ export async function makeWorld(canvas,alpine=false){
  const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
+ un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
+ // The optional self-hosted survey is selected from fixed public tutorial
+ // bounds. No device position or private tracking point leaves this site.
+ un.landmarks={value:mask};un.landmarkReady={value:0}
+ let siteMap=null,siteRequested=false,seenAt=-Infinity,epoch=0,retry=0
+ function requestSite(lon,lat){
+  if(!publicTeaching||alpine)return
+  const now=performance.now()
+  if(lon<25.79||lon>26.13||lat<58.88||lat>59.09){
+   if(now-seenAt>45000&&(siteRequested||siteMap)){
+    ++epoch;siteRequested=false;retry=0;siteMap?.dispose();siteMap=null
+    un.landmarks.value=mask;un.landmarkReady.value=0;delete canvas.dataset.survey;village.unload()
+   }
+   return
+  }
+  seenAt=now;if(siteRequested||now<retry)return
+  const id=++epoch
+  siteRequested=true
+  const url=globalThis.maps?.estoniaStructure||new URL('estonia-structure.webp',import.meta.url).href
+  new T.TextureLoader().load(url,t=>{
+   if(disposed||id!==epoch){t.dispose();return}
+   siteMap=t;t.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy())
+   un.landmarks.value=t;un.landmarkReady.value=1;canvas.dataset.survey='ready'
+  },undefined,()=>{if(id===epoch){siteRequested=false;retry=performance.now()+30000}})
+ }
  // Small directional sky-view table reuses the Atlas physical_sky terms.
  // Recompute only as solar elevation or altitude actually changes. Static
  // directions and native source texture fit in 6 KiB; no extra request/bake.
@@ -590,7 +717,10 @@ export async function makeWorld(canvas,alpine=false){
  dome.minFilter=dome.magFilter=T.LinearFilter;dome.generateMipmaps=false;dome.needsUpdate=true
  un.skyRadiance={value:dome}
  const updateDome=skyView(skyPixels)
- const escort=escortMesh(layer.scene,un)
+ const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
+ const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
+ const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
+ const detail=lazyWingmates(layer),escort=escortMesh(layer.scene,un,detail)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
@@ -622,7 +752,7 @@ export async function makeWorld(canvas,alpine=false){
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume'),cells=trees.positions
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',Boolean(un.weatherAir)),cells=trees.positions
  let lastNear=-1
  // 屋脊收短形成四坡顶。烟囱和高楼设备间共用顶部网格。
  const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
@@ -716,6 +846,7 @@ export async function makeWorld(canvas,alpine=false){
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
+  requestSite(p.lon,p.lat)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -749,15 +880,17 @@ export async function makeWorld(canvas,alpine=false){
   un.handNear.value=0
   if(p.manual){
    const {x:cu,y:cv}=un.origin.value
-   const floor=sampleFloor(cu,cv),speed=Math.max(0,Math.min(420,p.speed||0)),reach=.036+speed*(.0032+.0019*T.MathUtils.smoothstep(speed,45,320))
+   const terrainFloor=sampleFloor(cu,cv),hasObstacles=village.hasRoofs()&&p.altitude-terrainFloor<160;
+   const obstacle=(u,v)=>hasObstacles?Math.max(sampleFloor(u,v),village.roofAt(u,v,sampleFloor)??-Infinity):sampleFloor(u,v);
+   const floor=hasObstacles?obstacle(cu,cv):terrainFloor,speed=Math.max(0,Math.min(420,p.speed||0)),reach=.036+speed*(.0032+.0019*T.MathUtils.smoothstep(speed,45,320))
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
    let target=floor+6,safeSpeed=speed
    // Look along the flight path rather than lifting the bird for the entire
    // surrounding mountainside. Distances are km, clearance is metres.
-   const steps=Math.max(2,Math.ceil(reach/.071))
+   const steps=Math.max(2,Math.ceil(reach/(hasObstacles ? .014 : .071)))
    for(let i=1;i<=steps;i++){
     const d=reach*i/steps
-    const future=sampleFloor(cu+dx*d,cv+dy*d)+6
+    const future=obstacle(cu+dx*d,cv+dy*d)+6
     const rise=future-Math.max(p.altitude,floor+6)
     if(rise>2)safeSpeed=Math.min(safeSpeed,12*d*1000/rise)
     const front=future-d*210
@@ -772,9 +905,13 @@ export async function makeWorld(canvas,alpine=false){
    const safe=Math.max(near,localFloor)
    p.avoid=p.altitude<safe
    p.altitude=Math.max(p.altitude,safe)
-   p.clearance=p.altitude-floor;un.eye.value=p.altitude
+   p.clearance=p.altitude-terrainFloor;un.eye.value=p.altitude
    p.descent=1-T.MathUtils.smoothstep(p.clearance,150,590)
    un.handNear.value=1-T.MathUtils.smoothstep(p.clearance,16,85)
+  }else if(publicTeaching&&!alpine&&p.habitatCamera){
+   // Camera clearance for the public visual exercise, never a measured bird altitude.
+   const ground=sampleFloor(un.origin.value.x,un.origin.value.y);
+   un.eye.value=ground+72;localFloor=ground;p.descent=1;
   }else if(alpine||p.descent>0){
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
    const groundAt=r=>terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1)
@@ -783,20 +920,31 @@ export async function makeWorld(canvas,alpine=false){
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
   }else{localFloor=0;un.eye.value=altitude}
   wasHand=!!p.manual
+  if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Number.isFinite(p.clearance)?p.clearance:Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
   if(updateDome(up,un.eye.value))dome.needsUpdate=true
   canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
   const wind=passageWind(hours,p.yaw)
-  un.wind.value.set(wind.x,wind.y)
+  const weather=p.weather?.source==='teaching-simulation'&&publicTeaching?p.weather:null
+  if(weather){
+   const e=weather.windEastMps,n=weather.windNorthMps;
+   wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
+   wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';
+   un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
+   un.wxBaseM.value=weather.cloudBaseM;un.weatherAir.value.set(weather.cloudCover,weather.wetness,weather.rainMmH,1);
+   un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
+  }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
+
+  rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
-  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h)
+  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt)
   canvas.dataset.escort=p.wildFlock||p.escort?'7':'0'
   canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
-  if(!alpine)nearby.update(u,v,dt)
+  if(publicTeaching&&!alpine)nearby.update(u,v,dt)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:nearby.objectAt,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
@@ -804,11 +952,12 @@ export async function makeWorld(canvas,alpine=false){
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
+  village.update(p.lon,p.lat,heading)
   if(alpine)canvas.dataset.houses='0'
   else{
    houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
    houses.instanceCount=townLots(lots.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-    un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density,nearby.objectAt)
+    un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density,baseLot)
    if(houses.instanceCount){
     lots.clearUpdateRanges();lots.addUpdateRange(0,houses.instanceCount*4);lots.needsUpdate=true
    }
@@ -827,9 +976,9 @@ export async function makeWorld(canvas,alpine=false){
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
-  disposed=true;dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();nearby.dispose()
-  layer.clear()
+  detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
   layer.r.dispose()

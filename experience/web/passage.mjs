@@ -251,15 +251,16 @@ export function escortSlot(i,time,wind,bank,effort=0){
 }
 
 // Pixel density is independent of world simulation, flock size and the scene's frame budget.
-// "Detail" requests real raster pixels (up to 3 DPR / 1080p area), never a stretched screenshot.
+// Manual raster tiers allocate physical pixels. Neither increases the automatic/low-end GPU budget.
 export function flightResolution(cssWidth,cssHeight,dpr,deviceScale,mode='auto',inspect=false,relief=false){
  const width=Math.max(1,cssWidth),height=Math.max(1,cssHeight)
  const dpi=Math.max(1,Number(dpr)||1),base=Math.min(dpi,1600/width,Math.sqrt(1300000/(width*height)))
- const detail=Math.max(base,Math.min(dpi,3,2160/Math.max(width,height),Math.sqrt(2073600/(width*height))))
+ const large=mode==='large',detail=Math.max(base,Math.min(dpi,3,(large?2880:2160)/Math.max(width,height),
+  Math.sqrt((large?3686400:2073600)/(width*height))))
  const moving=base*Math.min(1,Math.max(.46,deviceScale))
  // Balanced keeps silhouettes legible on low-DPR screens; truly slow devices can still choose
  // the original throughput-first range. Never exceed the old automatic full-resolution budget.
- const scale=mode==='detail'||inspect?detail:mode==='speed'||relief?moving:
+ const scale=large||mode==='detail'||inspect?detail:mode==='speed'||relief?moving:
   Math.min(base,Math.max(moving,Math.min(.72,base),base*.63))
  return [Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale))]
 }

@@ -12,7 +12,8 @@ export function acousticScene(p,cover,simulation){
  if(!w)return v
  const east=num(w.windEastMps),north=num(w.windNorthMps),mean=Math.hypot(east,north),gust=Math.max(mean,num(w.gustMps))
  const breeze=unit((mean-0.4)/10),bursts=unit((gust-mean)/6)
- const low=Number.isFinite(p.clearance)?1/(1+Math.pow(Math.max(0,p.clearance)/32,1.65)):0
+ const agl=Number.isFinite(p.visualClearanceM)?p.visualClearanceM:p.clearance
+ const low=Number.isFinite(agl)?1/(1+Math.pow(Math.max(0,agl)/32,1.65)):0
  const wooded=cover==='森林'?1:cover==='灌丛'?.64:cover==='草地'||cover==='湿地'?.25:cover==='农田'?.15:0
  const water=cover==='水面'?1:cover==='湿地'?.18:0
  const heading=num(p.yaw)+num(p.side)

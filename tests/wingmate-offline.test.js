@@ -1,0 +1,16 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
+const web=path.join(__dirname,'../experience/web')
+test('single-file public/private packs share optional wingmate assets and an invalid data: base can only reject asynchronously',async()=>{
+ const world=fs.readFileSync(path.join(web,'passage-world.js'),'utf8')
+ const pack=fs.readFileSync(path.join(web,'pack_private.py'),'utf8')
+ assert.match(pack,/files=\[.*'wingmates\.js'/)
+ assert.match(pack,/^maps\['wingmate'\]=uri\(\(web\/'wingmate\.idx'\)\.read_bytes\(\),'application\/octet-stream'\)/m)
+ const body=world.match(/(async function wingmateIndices\(\)\{[\s\S]+?\n\})/)[1]
+ const code=body.replace('globalThis.maps','maps').replace('import.meta.url',"'data:text/javascript,standalone'")
+ const run=Function('fetch','maps','return ('+code+')()')
+ await assert.rejects(run(()=>{throw Error('should not fetch invalid URL')},{}),TypeError)
+ const index=fs.readFileSync(path.join(web,'wingmate.idx'))
+ const b=await run(async u=>{assert.equal(u,'data:local');return new Response(index)},{wingmate:'data:local'})
+ assert.deepEqual(Buffer.from(b),index)
+ await assert.rejects(run(async()=>new Response(null,{status:404}),{wingmate:'data:local'}),/wingmate index unavailable/)
+})

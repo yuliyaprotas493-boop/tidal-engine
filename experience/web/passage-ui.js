@@ -1,3 +1,4 @@
+import {teachingWeather,riisaLesson} from './passage-weather.mjs'
 import {sight,pilotStep} from './pilot-input.mjs'
 import {createWildFlock} from './wild-flock.mjs'
 import {flockGame} from './formation.mjs'
@@ -6,14 +7,14 @@ import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProf
 export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  const game=flockGame(box),credits=$('passageCredits').textContent
- let alpine=false,playingGame=false
+ let alpine=false,playingGame=false,habitat=null
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
  // Quality lives in the active flight menu, not the archived Rust station. No per-frame DOM writes.
  const sharpLabel=document.createElement('label'),quality=document.createElement('select'),sizeNote=document.createElement('small')
  let shownRelief=false
- const options={auto:'自动 · 平衡',detail:'清晰优先',speed:'流畅优先'}
+ const options={auto:'自动 · 平衡',detail:'清晰优先 · 最高 1080p',large:'大屏精细 · 最高 1440p',speed:'流畅优先'}
  sharpLabel.textContent='三维画质　';quality.setAttribute('aria-label','三维画质')
  for(const [k,v] of Object.entries(options))quality.add(new Option(v,k))
  try{const m=localStorage.getItem('tidal-flight-quality');if(Object.hasOwn(options,m))quality.value=m}catch{}
@@ -22,7 +23,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  flightMenu.querySelector('small').after(sharpLabel,sizeNote)
  function qualityNote(){
   sizeNote.textContent=(view===screen&&render?'上帧 '+screen.width+' × '+screen.height+' 像素。':'')+
-   (quality.value==='detail'?'清晰优先保留实际细节；弱显卡可能变慢。':quality.value==='speed'?'流畅优先可降低飞行中的分辨率。':'自动兼顾轮廓和流畅度；觉得模糊可选清晰优先。')+' 暂停和留影会重新精绘。'
+   (quality.value==='large'?'最高约 369 万绘制像素；只建议大屏显卡使用，变慢请切回自动。':quality.value==='detail'?'最高约 207 万绘制像素；弱显卡可能变慢。':quality.value==='speed'?'流畅优先可降低飞行中的分辨率。':'自动兼顾轮廓和流畅度；觉得模糊可选清晰优先。')+' 暂停和留影会重新精绘。'
  }
  quality.onchange=()=>{try{localStorage.setItem('tidal-flight-quality',quality.value)}catch{}qualityNote();if(render&&flightMenu.hidden)redraw()}
  qualityNote()
@@ -269,6 +270,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   if(!p)sound?.gate(false)
   if(p){
    if(pilot){if(!playingGame)p.ms+=pilot.elapsed;p.effort=pilot.effort;p.wildFlock=flockView}
+   if(habitat&&!pilot)p.habitatCamera=true
+   p.weather=teachingWeather(p.lat,p.lon,p.ms,p.sun?.up,demo)
    if(playingGame)game.paint(p,simDt,(ms-start)/(end-start),running)
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
@@ -321,7 +324,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   companions=on
   escort.setAttribute('aria-pressed',String(on))
   escort.textContent=on?'切回单飞':'模拟雁阵'
-  $('passageID').textContent=alpine?'塔特拉山 · 模拟航线':(demo?'教学模拟 · 非实测':'白额雁　/　3104')+(view!==screen?' · 航图':on?' · 雁阵与风为模拟':'')
+  $('passageID').textContent=habitat?'里萨湿地 · 教学模拟':alpine?'塔特拉山 · 模拟航线':(demo?'教学模拟 · 非实测':'白额雁　/　3104')+(view!==screen?' · 航图':on?' · 雁阵与风为模拟':'')
  }
  escort.onclick=()=>{formation(!companions);view.focus();redraw()}
  const shot=$('passageShot')
@@ -428,10 +431,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   if(loading)return
   sound?.gate(false);lastAcousticTime=-Infinity
   unlock()
+  habitat=!file&&['riisa-clear','riisa-shower'].includes(mode)?mode:null
   const nextAlpine=mode==='mountain'
   const nextGame=mode==='game'
   const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
-  if(nextAlpine!==alpine||view!==screen||mapOnly){
+  if((world&&demo!==!file)||nextAlpine!==alpine||view!==screen||mapOnly){
    world?.dispose?.();world=null;view=screen
   }
   $('mapAttribution').hidden=true;album.newTrip();render=null;takeControl(false);record=null
@@ -443,11 +447,18 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   rig.aim(0,-.09,1);rig.step(0,true);shot.textContent='第三人称';preset=0
   lowFlight(false);descent=0
   playingGame=nextGame;alpine=nextAlpine;touring=alpine||mode==='tour'
-  speed.value=alpine?'60':playingGame||touring?'440':'180'
+  speed.value=habitat?'1':alpine?'60':playingGame||touring?'440':'180'
   $('mapOnly').checked=mapOnly
   launch(file)
  }
  $('tatraStart').onclick=()=>choose('mountain')
+ if(!localFile){
+  const lesson=document.createElement('div'),title=document.createElement('small');title.textContent='里萨湿地 · 同一条路线的两种天气：';lesson.append(title)
+  for(const [key,desc] of [['riisa-clear','晴朗'],['riisa-shower','横风过雨']]){
+   const button=document.createElement('button');button.type='button';button.textContent=desc+' · 75 秒';button.dataset.habitat=key;button.onclick=()=>choose(key);lesson.append(button)
+  }
+  lesson.style.margin='8px 0';flightMenu.querySelector('small').after(lesson)
+ }
  $('gameStart').onclick=()=>choose('game')
  $('flockPause').onclick=()=>{
   if(ms===end)return
@@ -469,7 +480,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   $('passageIntro').querySelector('p').textContent='从暮色追到清晨。沿着真实定位飞过 860 公里。定位之间为推算，终点不代表已降落。'
  }
  box.showModal()
- choose(localFile?'tour':'game',localFile)
+ const query=new URLSearchParams(location.search);
+ choose(localFile?'tour':query.get('habitat')==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
  async function launch(file){
   if(loading)return
   dismissTools()
@@ -479,7 +491,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    status.textContent='正在本机核验定位…'
    demo=!file
    record=demo?null:await readPassage(file,parseTrack)
-   const arr=alpine?tatraRoute():demo?teachingRoute():record.arr
+   const arr=habitat?riisaLesson(habitat==='riisa-shower'):alpine?tatraRoute():demo?teachingRoute():record.arr
    points=arr
    $('passageID').textContent=demo?'教学模拟 · 非实测':'白额雁　/　3104'
    status.textContent='正在加载沿途地形…'
@@ -492,7 +504,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
      firstGL=undefined
      if(!gl||gl.isContextLost())throw Error('WebGL2 不可用')
      const {makeWorld}=await import('./passage-world.js')
-     world=await makeWorld(screen,alpine)
+     world=await makeWorld(screen,alpine,demo)
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
    }
    if(playingGame&&!world)playingGame=false
@@ -524,6 +536,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
     $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · 山地植被、积雪与飞行路线为模拟'
    }else if(view===screen)$('passageCredits').textContent=credits
    if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
+   if(habitat){$('passageID').textContent='里萨湿地 · 75秒公开教学 · 非实测';$('passageCredits').textContent='Soomaa · RMK Riisa 区域 / ESA WorldCover 2021 · 非历史鸟迹；天气、相机与鸟群均为模拟'}
    if(touring&&view===screen){
     shot.textContent=steady.matches?'第三人称':'自动跟飞'
     scenery(true)

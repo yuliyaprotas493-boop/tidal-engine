@@ -22,3 +22,10 @@ test('ground response changes with actual cover, altitude and the same wind, not
  }
  assert.ok(s({...state,clearance:750},'森林',true).foliage<a.foliage*.02)
 })
+
+test('scripted teaching uses the public renderer’s simulated listener clearance, not scientific altitude',async()=>{
+ const {acousticScene}=await load()
+ const p={weather:{source:'teaching-simulation',windEastMps:5,windNorthMps:2,rainMmH:4},altitude:888};
+ const quiet=acousticScene(p,'森林',true),near=acousticScene({...p,visualClearanceM:6},'森林',true),far=acousticScene({...p,visualClearanceM:400},'森林',true);
+ assert.equal(quiet.rain,0);assert.ok(near.rain>far.rain*10);assert.equal(acousticScene({...p,visualClearanceM:6},'森林',false).rain,0)
+})

@@ -44,13 +44,14 @@ export class FlightLayer{
  clear(){
   this.seq++
   if(this.group){this.scene.remove(this.group);dispose(this.group);this.group=null}
-  this.flock=null;this.canvas.hidden=true;this.canvas.dataset.ready=''
+  this.companionSource=null;this.flock=null;this.canvas.hidden=true;this.canvas.dataset.ready=''
  }
  async load(id,lite,count=lite?3:5){
   this.clear()
   const seq=this.seq
   const asset=await new GLTFLoader().loadAsync(new URL('./models/'+id+'.glb',import.meta.url).href)
   if(this.seq!==seq){dispose(asset.scene);return}
+  this.companionSource=id==='white-fronted-goose'&&count===1?asset:null
   const group=this.group=new T.Group()
   this.scene.add(group)
   const flock=this.flock=new Flock(id,Math.min(count,profiles[id][5]))
