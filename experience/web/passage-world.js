@@ -936,7 +936,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
   }else{localFloor=0;un.eye.value=altitude}
   wasHand=!!p.manual
-  if(publicTeaching&&p.weather)un.eyeAGL.value=Number.isFinite(p.clearance)?p.clearance:Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
+  if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Number.isFinite(p.clearance)?p.clearance:Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
   if(updateDome(up,un.eye.value))dome.needsUpdate=true
   canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
