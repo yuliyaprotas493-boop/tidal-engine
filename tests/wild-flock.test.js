@@ -93,3 +93,31 @@ test('an established point bird can guide a modest bend in either direction with
   assert(Math.abs(s.lateral)<3);assert(side*(s.course-course)>12*deg)
  }
 })
+
+test('only the threatened goose sidesteps a same-level overtake, banks and returns; no flock-wide motion from player yaw',()=>{
+ const run=(fps,height,side)=>{
+  const p=home();p.speed=20;const w=createWildFlock(p),dt=1/fps
+  p.altitude+=height;p.lon+=side/(M*Math.cos(56*deg))
+  let clearance=Infinity,between=Infinity,peak=Array(7).fill(0),s,initial,g
+  for(let k=0;k<12*fps;k++){
+   p.speed=20+Math.min(8,k/fps*2);move(p,dt);s=w.step(p,dt)
+   if(!k)initial=observe(s)
+   for(const q of s.slots){
+    peak[q.id]=Math.max(peak[q.id],Math.abs(q.bank))
+    if(q.id===1)clearance=Math.min(clearance,q.distance)
+    for(const n of s.slots.slice(q.id+1))between=Math.min(between,Math.hypot(q.east-n.east,q.north-n.north,q.up-n.up))
+   }
+  }
+  return {clearance,between,peak,end:observe(s),course:s.course,last:s.slots[1].bank}
+ }
+ for(const side of [-2,0,2]){
+  const a=run(30,0,side),b=run(120,0,side),safe=run(120,12,side)
+  assert(a.clearance>1.72&&b.clearance>1.72);assert(Math.abs(a.clearance-b.clearance)<.08)
+  assert(Math.min(a.between,b.between)>3.6)
+  assert(Math.max(...b.peak)>.19&&Math.max(...b.peak)<.6)
+  assert(Math.max(...safe.peak)<.06)
+  assert(b.peak.filter(x=>x>.16).length<=2)
+  assert(Math.abs(b.last)<.08)
+  assert.equal(b.course,safe.course)
+ }
+})

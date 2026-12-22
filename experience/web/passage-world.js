@@ -363,7 +363,7 @@ function escortMesh(scene,un){
  g.setAttribute('slotId',new T.Float32BufferAttribute(ids,1))
  g.setAttribute('tone',new T.Float32BufferAttribute(tones,1))
  const angle={value:0},bank={value:0},worldFrame={value:false}
- const orient=Array.from({length:7},()=>new T.Vector2(1,0))
+ const orient=Array.from({length:7},()=>new T.Vector3(1,0,0))
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
   side:T.DoubleSide,uniforms:{slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
@@ -372,21 +372,22 @@ function escortMesh(scene,un){
    uniform vec4 slots[7];
    uniform float angle,bank;
    uniform bool worldFrame;
-   uniform vec2 orient[7];
+   uniform vec3 orient[7];
    uniform vec3 anchor;
    varying float ink;
    void main(){
     vec4 s=slots[int(slotId)];
     vec3 v=position;
     float span=abs(v.x);
-    v.y+=.28*v.z*smoothstep(.1,.28,span)+max(0.,span-.13)*s.w-.14*smoothstep(.4,.86,span)*(1.-s.w)-v.x*bank*.38;
+    v.y+=.28*v.z*smoothstep(.1,.28,span)+max(0.,span-.13)*s.w-.14*smoothstep(.4,.86,span)*(1.-s.w)-v.x*(worldFrame?0.:bank)*.38;
     // 下拍外展、上拍收腕，抬翼时翼尖向后掠。
     float wrist=smoothstep(.34,.87,span);
     v.x*=1.-(.17+.16*wrist)*s.w*s.w;
     v.z+=wrist*(.047+.13*s.w);
     v.y-=.053*s.w;
     if(worldFrame){
-     vec2 a=orient[int(slotId)];
+     vec3 a=orient[int(slotId)];
+     v.xy=mat2(cos(a.z),-sin(a.z),sin(a.z),cos(a.z))*v.xy;
      v.xz=mat2(a.x,-a.y,a.y,a.x)*v.xz;
      v+=s.xyz+anchor;
     }else{
@@ -421,7 +422,7 @@ function escortMesh(scene,un){
    bank.value=wild.slots[0].bank;let visible=false
    for(const q of wild.slots){
     const i=q.id,attitude=heading-q.heading
-    orient[i].set(Math.cos(attitude),Math.sin(attitude))
+    orient[i].set(Math.cos(attitude),Math.sin(attitude),q.bank)
     const x=q.east*cs-q.north*sn,z=-(q.east*sn+q.north*cs)
     const phase=escortSlot(i,time,wind,0,0)
     slots[i].set(x,q.up,z,phase.beat)
