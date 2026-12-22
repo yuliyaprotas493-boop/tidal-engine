@@ -56,37 +56,6 @@ atlas=np.stack([parcels,.49+canopy*.165,.5+cloud*.17],axis=-1)
 with Path(sys.argv[1]).open('xb') as stream:
     Image.fromarray(np.clip(atlas*255,0,255).astype('uint8')).save(stream,format='PNG')
 
-# 四乘四的林缘剪影，红通道覆盖，绿通道叶簇亮度，蓝通道树种混合。
-def woodland():
-    edge=192
-    sheet=np.zeros((4*edge,4*edge,3),'f')
-    yy,xx=np.indices((edge,edge))
-    for k in range(16):
-        tile=sheet[k//4*edge:k//4*edge+edge,k%4*edge:k%4*edge+edge]
-        for j in range(20):
-            center=rng.uniform(25,167)
-            height=rng.uniform(52,164)*(1-.32*abs(center-96)/80)
-            pine=rng.random()<.74
-            radius=height*(rng.uniform(.09,.17) if pine else rng.uniform(.18,.29))
-            scale=rng.uniform(.54,1.)
-            local=xx-center
-            z=(edge-yy-6)/height
-            if pine:
-                skirt=(1-z)**2*.48+.55*(1-z)
-                skirt*=.78+.22*np.cos(z*46+local*.17)
-                span=radius*skirt+1.2
-                shape=(z<1)&(z>.09)
-            else:
-                span=radius*np.sqrt(np.maximum(.0,1-((z-.67)/.32)**2))
-                shape=(z<.99)&(z>.35)
-            shade=gaussian_filter(rng.random((edge,edge)),.95)
-            mask=shape&(abs(local)<span*(.51+shade))
-            mask|=(abs(local)<.8)&(z>.0)&(z<.62)
-            value=scale*(.06+.48*z+.20*local/radius+.38*shade)
-            tile[mask,0]=1
-            tile[mask,1]=value[mask]
-            tile[mask,2]=.15 if pine else .85
-    return np.clip(sheet*255,0,255).astype('uint8')
-
-with Path(sys.argv[2]).open('xb') as stream:
-    Image.fromarray(woodland()).save(stream,format='PNG')
+# 同一个独立生成器既支持单独重建林冠，也支持整套材质重建。
+from build_woodland_volume import build as woodland_atlas,save as save_woodland
+save_woodland(woodland_atlas(),sys.argv[2])
