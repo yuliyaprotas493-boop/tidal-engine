@@ -4,7 +4,7 @@ const site='data:text/javascript;base64,'+fs.readFileSync(path.join(__dirname,'.
 const load=import('data:text/javascript;base64,'+Buffer.from(source.replace('./tree-sites.mjs',site)).toString('base64'));
 class A{setUsage(){}};
 class G{setAttribute(){}setIndex(){}};
-const three={InstancedBufferAttribute:A,Float32BufferAttribute:A,InstancedBufferGeometry:G};
+const three={InstancedBufferAttribute:A,Float32BufferAttribute:A,Int8BufferAttribute:A,InstancedBufferGeometry:G};
 test('all three canopy LODs inherit the same weather source; disabled shader remains cloud-free',async()=>{
  const {drawWoodland}=await load;
  for(const on of [false,true]){

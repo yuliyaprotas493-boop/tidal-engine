@@ -218,18 +218,19 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  nearStem.setUsage(T.DynamicDrawUsage)
  const profile=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4),coverArc=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4)
  profile.setUsage(T.DynamicDrawUsage);coverArc.setUsage(T.DynamicDrawUsage)
- const dims=[],cameraPlanes=new Float64Array(16)
+ const bedSlope=new T.InstancedBufferAttribute(new Float32Array(26*64*2),2);bedSlope.setUsage(T.DynamicDrawUsage);
+ const slopeCache=new WeakMap();const dims=[],cameraPlanes=new Float64Array(16)
  function youngWood(){
-  const geo=new T.InstancedBufferGeometry(),shape=[[],[],[]],part=[],I=[]
+  const geo=new T.InstancedBufferGeometry(),shape=[[],[],[]],normal=[[],[],[]],part=[],I=[]
   const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,k)=>a.map(v=>v*k)
   const lerp=(a,b,u)=>add(a,mul(sub(b,a),u)), cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],norm=a=>mul(a,1/(Math.hypot(...a)||1))
   const g=(j)=>{let n=Math.sin(j*129.441+17.4)*4738.9;return n-Math.floor(n)}
-  let branchID=-1;const emit=(args,u,v,kind)=>{for(let k=0;k<3;k++)shape[k].push(...args[k]);part.push(u,v,kind,branchID)}
+  let branchID=-1;const emit=(args,u,v,kind,N)=>{for(let k=0;k<3;k++){shape[k].push(...args[k]);const n=N?N[k]:[0,1,0],d=Math.abs(n[0])+Math.abs(n[1])+Math.abs(n[2])||1,x=n[0]/d,y=n[1]/d;normal[k].push(...(n[2]>=0?[x,y]:[(1-Math.abs(y))*(x>=0?1:-1),(1-Math.abs(x))*(y>=0?1:-1)]).map(z=>Math.round(127*z)))}part.push(u,v,kind,branchID)}
   function rod(a,b,r0,r1,num){
    const base=part.length/4
    for(let end=0;end<2;end++)for(let i=0;i<num;i++){
     const th=6.283185*i/num,cs=Math.cos(th),sn=Math.sin(th),r=end?r1:r0
-    const p=[0,1,2].map(k=>{const axis=sub(b[k],a[k]);axis[1]*=5.8;const d=norm(axis),v=norm(cross(d,Math.abs(d[1])>.78?[1,0,0]:[0,1,0])),w=norm(cross(d,v));const ring=mul(add(mul(v,cs),mul(w,sn)),r);ring[1]/=5.8;return add(end?b[k]:a[k],ring)});emit(p,i/num,end,-1)
+    const N=[];const p=[0,1,2].map(k=>{const axis=sub(b[k],a[k]);axis[1]*=5.8;const d=norm(axis),v=norm(cross(d,Math.abs(d[1])>.78?[1,0,0]:[0,1,0])),w=norm(cross(d,v));const around=add(mul(v,cs),mul(w,sn));N.push(around);const ring=mul(around,r);ring[1]/=5.8;return add(end?b[k]:a[k],ring)});emit(p,i/num,end,-1,N)
    }
    for(let i=0;i<num;i++){let j=(i+1)%num;I.push(base+i,base+j,base+num+i,base+j,base+num+j,base+num+i)}
   }
@@ -246,6 +247,23 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
    const r=(.56+.37*g(115+i))*(t*.69+t*t*.31)
    return add(a,p(r,ang+.25*(g(i+29)-.5)*t*t,h))
   }
+  // Flares grow from each live basal trunk. Root tips follow its actual DEM tangent.
+  // Mostly underground on birch; short plates on spruce, low roots on pine.
+  for(let j=0;j<7;j++){
+   const p0=part.length/4,th=j*.8976+.41*(g(j+318)-.5),curl=(g(j+978)-.5)*.79;
+   // Local root y is expressed in radii rather than tree heights. Old 2m
+   // buttress had been sized against the entire height of a 20m conifer.
+   for(let t=0;t<5;t++)for(let j2=0;j2<3;j2++){
+    const u=t/4,side=j2-1,ang=th+curl*u*u;
+    const pos=arr(k=>{const L=[.32,.26,.21][k]*(.64+.68*g(j+241)),r=.033+L*u;
+     const halfWidth=(.039*(1-u)**1.4+.003*(1-u))*side;
+     const h=[.116,.102,.070][k]*(1-u)**2+(.037-.034*u)*(side===0?1:0)-.050*u-.042*u*u;
+     return [Math.cos(ang)*r-Math.sin(ang)*halfWidth,h,Math.sin(ang)*r+Math.cos(ang)*halfWidth]});
+    const n=arr(k=>norm([-.12*Math.cos(ang)-side*.76*Math.sin(ang),.86*(1-u)+.33,.12*Math.sin(ang)+side*.76*Math.cos(ang)]));
+    emit(pos,u,(side+1)/2,-2,n)
+   }
+   for(let a=0;a<4;a++)for(let q=0;q<2;q++){const n=p0+3*a+q;I.push(n,n+1,n+3,n+1,n+4,n+3)}
+  }
   for(let q=0;q<4;q++){
    const a=arr(k=>p(.035*k*q/4,q*.4,q*.25)),b=arr(k=>p(.035*k*(q+1)/4,(q+1)*.4,(q+1)*.25))
    a[2]=birchSpine(q/4);b[2]=birchSpine((q+1)/4); if(q===0){a[0][1]-=.070;a[1][1]-=.070}
@@ -255,6 +273,14 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
    let id=5*tier+j;branchID=id;let t=(tier+.22)/8,th=j*1.25664+tier*1.94+.83*(g(id)-.5)
    const h=[.10+.85*t,.47+.43*t,.24+.65*t],height=[-.045+.08*t,.12-.04*t,.20-.12*t],len=[.97*(1-t)**.68,1.30*Math.sin(Math.PI*(.20+.74*t))**.62,1.03*Math.sin(Math.PI*(.16+.77*t))**.72].map(x=>x*(.75+.43*g(id*2)))
    const a=arr(k=>p(.035*k*h[k],h[k]*1.6,h[k])),b=arr(k=>p(len[k]*.49,th+.11*(g(id+2)-.5),h[k]+height[k]*.36)),c=arr(k=>p(len[k],th+.23*(g(id+9)-.5),h[k]+height[k]))
+   // A spruce's primary bough sweeps through a depressed middle then rises
+   // toward daylight; long pendent secondary shoots do not share that axis.
+   // Pine lower branches are less regular, with needle-bearing terminal pads.
+   const variation=g(id*11+2),drop=(.036+.055*variation)*(1-.7*t);
+   for(const k of [0,1]){const yr=(g(id*17+6)-.5)*(k?.042:.032),L=len[k];a[k][1]+=yr;b[k][1]+=yr;c[k][1]+=yr
+    if(k===0){const phase=th+.24*(variation-.5);b[k]=p(.52*L,phase,h[k]+yr-drop);c[k]=p(L,phase+.28*(g(id+9)-.5),h[k]+yr-drop*.25+.026*t);}
+    else{b[k]=p(.51*L,th+.27*(g(id+71)-.5),h[k]+yr-.009+.08*t);c[k]=p(L,th+.42*(g(id+41)-.5),h[k]+yr+.038+.118*t);}
+   }
    // Birch leaders rise from staggered forks. Secondary limbs originate from
    // these axes, not from forty conifer whorls all glued onto a central pipe.
    const rr=tier/8, l0=leader(j,rr),l1=leader(j,(tier+1)/8), mid=leader(j,(tier+.40)/8)
@@ -271,30 +297,37 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
     spray(start,end,w,Math.floor(4*g(id*7+j2)))
    }
   }
+  for(let i=0;i<3;i++)geo.setAttribute(['nSpruce','nPine','nBirch'][i],new T.Int8BufferAttribute(normal[i],2,true));
   for(const points of shape){
    let r=0,lo=Infinity,hi=-Infinity
    for(let j=0;j<points.length;j+=3){r=Math.max(r,Math.hypot(points[j],points[j+2]));lo=Math.min(lo,points[j+1]);hi=Math.max(hi,points[j+1])}
    dims.push({radius:r,centre:(lo+hi)/2,halfHeight:(hi-lo)/2})
   }
-  geo.setAttribute('position',new T.Float32BufferAttribute(shape[0],3));geo.setAttribute('pinePos',new T.Float32BufferAttribute(shape[1],3));geo.setAttribute('birchPos',new T.Float32BufferAttribute(shape[2],3));geo.setAttribute('partData',new T.Float32BufferAttribute(part,4));geo.setIndex(I);geo.setAttribute('grove',nearStem);geo.setAttribute('profile',profile);geo.setAttribute('stemArc',coverArc);geo.instanceCount=0;return geo
+  geo.setAttribute('position',new T.Float32BufferAttribute(shape[0],3));geo.setAttribute('pinePos',new T.Float32BufferAttribute(shape[1],3));geo.setAttribute('birchPos',new T.Float32BufferAttribute(shape[2],3));geo.setAttribute('partData',new T.Float32BufferAttribute(part,4));geo.setIndex(I);geo.setAttribute('grove',nearStem);geo.setAttribute('profile',profile);geo.setAttribute('stemArc',coverArc);geo.setAttribute('groundTangent',bedSlope);geo.instanceCount=0;return geo
  }
  const closeGeom=youngWood()
  const barkVertex=`${weatherDecl}
  ${canopyPass}
  varying vec4 canopyAir;
  attribute vec3 pinePos,birchPos;attribute vec4 partData,grove,profile,stemArc;
- varying vec4 botanical;varying vec3 twigXYZ,barkSpace;varying vec2 tileUV;varying vec3 colourScale;
+ attribute vec2 groundTangent,nSpruce,nPine,nBirch;varying vec3 woodNormal;varying vec4 botanical;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
  void main(){
   int sp=int(grove.w);vec3 q=sp==0?position:sp==1?pinePos:birchPos;
   float weak=rnd(vec2(profile.w*31.63+partData.w,profile.w*51.2+partData.w*.31));
   if(partData.w>=0. && sp!=2 && weak<.14+.11*(1.-floor(partData.w/5.)/8.)){gl_Position=vec4(2.,2.,2.,1.);return;}
   float rw=profile.x,hw=profile.y,cs=cos(profile.z),sn=sin(profile.z);
   vec2 local=rw*vec2(cs*q.x-sn*q.z,sn*q.x+cs*q.z);
+  bool root=partData.z< -1.5;
+  if(root)q.y=(.30+q.y*rw+dot(groundTangent,local))/hw;
+  vec2 n=sp==0?nSpruce:sp==1?nPine:nBirch;
+  vec3 normal=vec3(n,1.-abs(n.x)-abs(n.y));if(normal.z<0.)normal.xy=(1.-abs(normal.yx))*mix(vec2(-1),vec2(1),step(vec2(0),normal.xy));
+  vec2 nn=vec2(cs*normal.x-sn*normal.z,sn*normal.x+cs*normal.z);
+  woodNormal=vec3(dot(nn,vec2(heading.y,-heading.x)),normal.y*(root?1.:5.8*rw/max(.01,hw)),-dot(nn,heading));
   vec2 en=vec2(grove.x,-grove.z)+local;
   vec3 vertexPos=vec3(dot(en,vec2(heading.y,-heading.x)),grove.y-eye+q.y*hw,-dot(en,heading));
   tileUV=(vec2(float(sp*4)+max(0.,partData.z),0.)*64.+partData.xy*63.+.5)/vec2(768.,834.);
-  twigXYZ=vertexPos;barkSpace=vec3(q.x*rw,q.y*hw,q.z*rw);
-  botanical=vec4(partData.z,float(sp)*.5,clamp(q.y,0.,1.),profile.w);
+  barkSpace=vec3(q.x*rw,q.y*hw,q.z*rw);
+  botanical=vec4(root?-2.-partData.x:partData.z,float(sp)*.5,clamp(q.y,0.,1.),profile.w);
   vec2 solar=world(vec2(sun.x,-sun.z)),sd=normalize(vec2(cs*solar.x+sn*solar.y,-sn*solar.x+cs*solar.y)+vec2(.0001));
   vec4 w=max(vec4(sd,-sd),0.);w*=w;
   float hor=dot(stemArc,w)*1.570796+.44*(.60-q.y);
@@ -304,13 +337,13 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   canopyAir=woodlandAir(vertexPos);
   gl_Position=projectionMatrix*viewMatrix*vec4(vertexPos,1.);
  }`
- const barkFragment=`${weatherDecl}varying vec4 canopyAir; varying vec4 botanical;varying vec3 twigXYZ;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
+ const barkFragment=`${weatherDecl}varying vec4 canopyAir; varying vec4 botanical;varying vec3 woodNormal;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
  void main(){
    float sp=botanical.y;vec3 tint;
    if(botanical.x<0.){
      tint=mix(vec3(.088,.063,.044),vec3(.147,.100,.068),step(.26,sp));
      if(sp>.78)tint=mix(vec3(.12,.106,.075),vec3(.235,.22,.186),.37+.45*botanical.z);
-vec3 normal=normalize(cross(dFdx(twigXYZ),dFdy(twigXYZ)));if(!gl_FrontFacing)normal=-normal;
+vec3 normal=normalize(woodNormal);
 float hemi=clamp(normal.y*.5+.5,0.,1.);
  float direct=.35+.28*hemi+.65*max(0.,dot(normal,sun))*daylight;
  ${cloudInput?'if(weatherAir.w>.5)direct=mix(direct,.64+.22*hemi,woodCover());':''}
@@ -330,7 +363,13 @@ if(sp>.78){
  tint=mix(vec3(.067,.052,.041),vec3(.258,.252,.232)*(.62+.43*botanical.z)*bark,.24+.76*grown);
 }else{
  tint*=.63+.54*grain+.19*seam;
-}tint*=direct;
+}
+    if(botanical.x<=-2.){float tip=smoothstep(.15,.92,-botanical.x-2.);
+      // Basal wood holds damp soil/lichen; do not draw black needle tips.
+      tint=mix(tint,vec3(.083,.067,.042),.22+.53*tip);
+      direct=mix(direct,.64+.21*hemi,.32*tip*daylight);
+    }
+    tint*=direct;
 
    }else{
      vec4 x=texture2D(woodland,tileUV);if(x.a<.32)discard;
@@ -386,9 +425,16 @@ if(sp>.78){
   if(clearance<72)for(const {s,x,z} of field.around(u,v,35)){
    if(stems>=26*64 || Math.hypot(x,z,s.g+.52*s.H-inputs.eye())>29)continue
    const box=dims[s.sp];if(!treeInView(view,x,s.g+box.centre*s.H-inputs.eye(),z,box.radius*s.R,box.halfHeight*s.H))continue
+   // Sample only the current visible near stem, once while it lives in the
+   // terrain cache. The source is the same ground the bird/camera use.
+   let slope=slopeCache.get(s);if(!slope){
+    const du=Math.abs(sx)*.001,dv=Math.abs(sy)*.001;
+    slope=[.5*(inputs.floor(s.u+du,s.v)-inputs.floor(s.u-du,s.v)),.5*(inputs.floor(s.u,s.v+dv)-inputs.floor(s.u,s.v-dv))];slopeCache.set(s,slope);
+   }
+   bedSlope.array[2*stems]=slope[0];bedSlope.array[2*stems+1]=slope[1];
    nearStem.setXYZW(stems,x,s.g,z,s.sp);profile.setXYZW(stems,s.R,s.H,s.phase,s.colour);coverArc.setXYZW(stems,...s.arc);stems++
   }
-  closeGeom.instanceCount=stems;upload(nearStem,4*stems);upload(profile,4*stems);upload(coverArc,4*stems);upload(pattern,4*used);
+  closeGeom.instanceCount=stems;upload(bedSlope,2*stems);upload(nearStem,4*stems);upload(profile,4*stems);upload(coverArc,4*stems);upload(pattern,4*used);
   farGeometry.instanceCount=far;nearGeometry.instanceCount=used
   upload(positions,2*far);upload(near,4*used)
   return used
