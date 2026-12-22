@@ -345,6 +345,77 @@ el('low').onclick=()=>pose([3020,3810,320,-.45,-.23]);
 el('fly').onclick=()=>escort?toggleEscortPause():play(!auto);
 el('escort').onclick=()=>escort?exitEscort():enterEscort();
 // 迁徙路线面板（集成第二片）：只开合面板与复用 enterEscort，不重写伴飞逻辑。
+
+// 地球总览（集成第八片）：正射投影示意地球+北欧放大镜内3104示意路线弧，纯canvas无外部地图库/瓦片/图片。
+// 起终点仅区域示意锚点，数值不上屏，不代表3104真实轨迹/精确位置，非跨洲航线全程。放大镜为示意放大，非比例尺图。
+let globeDrawn=false;
+function drawGlobe(){
+ const cv=el('globeCanvas'); if(!cv||!cv.getContext)return;
+ const ctx=cv.getContext('2d'); if(!ctx)return;
+ const W=cv.width,H=cv.height,D=Math.PI/180;
+ const LAND=[[[-9,43],[-2,49],[0,51],[5,58],[8,57],[12,55],[18,56],[21,59],[28,59],[30,60],[32,64],[35,67],[45,68],[60,69],[75,72],[90,75],[110,74],[130,72],[150,70],[170,66],[178,65],[162,60],[156,51],[142,50],[140,40],[129,33],[122,31],[120,25],[108,12],[103,6],[100,8],[97,16],[92,21],[88,22],[80,13],[76,8],[72,20],[66,25],[57,27],[52,26],[50,29],[48,30],[43,12],[40,15],[35,28],[34,31],[36,36],[30,36],[27,37],[22,37],[19,42],[12,44],[8,44],[3,43],[-2,37],[-6,36],[-9,37]],
+ [[5,58],[5,60],[6,62],[9,63],[12,65],[14,67],[18,69],[25,71],[31,70],[35,68],[33,66],[32,64],[31,62],[30,60],[28,59],[24,59],[22,60],[21,61],[22,63],[23,65],[24,66],[22,65],[20,63],[18,61],[17,59],[18,56],[14,55],[12,56],[8,57]],
+ [[-6,35],[10,37],[20,32],[32,31],[35,24],[38,20],[43,12],[51,12],[48,5],[40,-5],[39,-15],[35,-24],[32,-29],[20,-35],[17,-32],[12,-18],[13,-10],[9,-1],[9,4],[-8,4],[-13,8],[-17,15],[-16,21],[-10,29]]];
+ const inPoly=(x,y,poly)=>{let s=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+  const xi=poly[i][0],yi=poly[i][1],xj=poly[j][0],yj=poly[j][1];
+  if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)s=!s}return s};
+ const mkProj=(cx,cy,R,la0,lo0)=>{const s0=Math.sin(la0*D),c0=Math.cos(la0*D);return(la,lo)=>{
+  const f=la*D,l=lo*D-lo0*D,c=s0*Math.sin(f)+c0*Math.cos(f)*Math.cos(l);
+  if(c<=0.015)return null;
+  return [cx+R*Math.cos(f)*Math.sin(l),cy-R*(c0*Math.sin(f)-s0*Math.cos(f)*Math.cos(l)),c]}};
+ const landDots=(proj,stepLa,stepLo,rad,alpha,laMin=-34,laMax=76,loMin=-24,loMax=180)=>{ctx.fillStyle='#ede8d6';
+  for(let la=laMin;la<=laMax;la+=stepLa)for(let lo=loMin;lo<=loMax;lo+=stepLo){
+   if(!LAND.some(p=>inPoly(lo,la,p)))continue;
+   const p=proj(la,lo); if(!p)continue;
+   ctx.globalAlpha=alpha*(.25+.75*p[2]);ctx.beginPath();ctx.arc(p[0],p[1],rad,0,6.29);ctx.fill()}
+  ctx.globalAlpha=1};
+ const graticule=(proj,step)=>{ctx.strokeStyle='#ede8d62e';ctx.lineWidth=1;
+  for(let lo=-180;lo<180;lo+=step){ctx.beginPath();let pen=false;
+   for(let la=-80;la<=80;la+=2){const p=proj(la,lo);if(p){pen?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);pen=true}else pen=false}ctx.stroke()}
+  for(let la=-60;la<=80;la+=step){ctx.beginPath();let pen=false;
+   for(let lo=-180;lo<=180;lo+=2){const p=proj(la,lo);if(p){pen?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);pen=true}else pen=false}ctx.stroke()}};
+ // 主地球
+ const cx=225,cy=245,R=205,proj=mkProj(cx,cy,R,52,28);
+ ctx.clearRect(0,0,W,H);
+ ctx.beginPath();ctx.arc(cx,cy,R,0,6.29);ctx.fillStyle='#14333b';ctx.fill();
+ ctx.strokeStyle='#ede8d6aa';ctx.lineWidth=2;ctx.stroke();
+ landDots(proj,1.7,1.7,2,.75); graticule(proj,20);
+ const A=[62,23],B=[64.5,31.5]; // 区域示意锚点，非个体轨迹
+ const pm=proj(63.2,27.2);
+ if(pm){ctx.beginPath();ctx.arc(pm[0],pm[1],13,0,6.29);ctx.strokeStyle='#efcb94';ctx.lineWidth=2.5;ctx.stroke();
+  ctx.beginPath();ctx.arc(pm[0],pm[1],3.5,0,6.29);ctx.fillStyle='#efcb94';ctx.fill()}
+ // 北欧放大镜：同一正射投影放大，示意路线弧在此画
+ const ix=545,iy=215,ir=150,iproj=mkProj(ix,iy,1050,63,27);
+ if(pm){ctx.beginPath();ctx.moveTo(pm[0]+11,pm[1]-7);const la2=Math.atan2(pm[1]-iy,pm[0]-ix);ctx.lineTo(ix+ir*Math.cos(la2),iy+ir*Math.sin(la2));
+  ctx.strokeStyle='#efcb9488';ctx.lineWidth=1.5;ctx.setLineDash([5,5]);ctx.stroke();ctx.setLineDash([])}
+ ctx.save();ctx.beginPath();ctx.arc(ix,iy,ir,0,6.29);ctx.clip();
+ ctx.fillStyle='#173a42';ctx.fillRect(ix-ir,iy-ir,ir*2,ir*2);
+ landDots(iproj,.32,.75,2.2,.9,48,76,-12,72); graticule(iproj,5);
+ const vec=([la,lo])=>[Math.cos(la*D)*Math.cos(lo*D),Math.cos(la*D)*Math.sin(lo*D),Math.sin(la*D)];
+ const va=vec(A),vb=vec(B),om=Math.acos(Math.min(1,Math.max(-1,va[0]*vb[0]+va[1]*vb[1]+va[2]*vb[2])));
+ const arcPt=t=>{const s=Math.sin(om)||1,a=Math.sin((1-t)*om)/s,b=Math.sin(t*om)/s;
+  const v=[a*va[0]+b*vb[0],a*va[1]+b*vb[1],a*va[2]+b*vb[2]];
+  const p=iproj(Math.asin(v[2])/D,Math.atan2(v[1],v[0])/D);
+  return p?[p[0],p[1]-Math.sin(t*Math.PI)*52]:null};
+ ctx.strokeStyle='#efcb94';ctx.lineWidth=4.5;ctx.setLineDash([11,7]);ctx.beginPath();
+ let pen=false;for(let i=0;i<=48;i++){const p=arcPt(i/48);if(p){pen?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);pen=true}else pen=false}
+ ctx.stroke();ctx.setLineDash([]);ctx.restore();
+ ctx.beginPath();ctx.arc(ix,iy,ir,0,6.29);ctx.strokeStyle='#efcb94';ctx.lineWidth=2.5;ctx.stroke();
+ const pa=arcPt(0),pb=arcPt(1);
+ ctx.textBaseline='middle';ctx.textAlign='center';
+ const marker=(p,n)=>{ctx.beginPath();ctx.arc(p[0],p[1],11,0,6.29);ctx.fillStyle='#efcb94';ctx.fill();
+  ctx.lineWidth=2.5;ctx.strokeStyle='#faf9ed';ctx.stroke();
+  ctx.font='700 16px system-ui,sans-serif';ctx.fillStyle='#183231';ctx.fillText(n,p[0],p[1]+1)};
+ if(pa)marker(pa,'1'); if(pb)marker(pb,'2');
+ ctx.font='600 20px system-ui,sans-serif';ctx.textAlign='left';ctx.fillStyle='#faf9ed';
+ ctx.fillText('1 芬兰草甸（S1 示意）',ix-132,iy+ir+34);
+ ctx.fillText('2 卡累利阿湖区（示意段）',ix-132,iy+ir+66);
+ ctx.textAlign='center';ctx.font='19px system-ui,sans-serif';ctx.fillStyle='#e2e6db';
+ ctx.fillText('地球总览 · 北欧放大（示意）',cx,H-22);
+ ctx.font='17px system-ui,sans-serif';
+ ctx.fillText('示意路线 · 非 3104 真实轨迹 · 非跨洲航线全程',ix,H-22,ir*2+40);
+ globeDrawn=true;
+}
 let routesOpen=false;
 function setRoutes(open,restoreFocus=true){
  if(routesOpen===open)return;
@@ -355,7 +426,7 @@ function setRoutes(open,restoreFocus=true){
  document.querySelectorAll('header,footer').forEach(n=>n.inert=open);
  const willArrive=!open&&arrivalPending; // 关路线即补弹抵达:跳过焦点/duck瞬切,直达抵达面板
  if(!willArrive)audioSync(); // 面板开合即时压低/恢复,不等tick
- if(open){keys.clear();touch.clear();el('routesClose').focus()}
+ if(open){keys.clear();touch.clear();if(!globeDrawn)drawGlobe();el('routesClose').focus()}
  else if(willArrive){arrivalPending=false;showArrival()}
  else if(restoreFocus)el('routes').focus();
 }

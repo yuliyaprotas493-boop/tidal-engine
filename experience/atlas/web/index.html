@@ -12,9 +12,9 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 #routesPanel h2{font:400 21px serif;letter-spacing:.08em;margin:0}
 .routesHead{display:flex;align-items:start;justify-content:space-between;gap:1em}
 #routesClose{min-width:44px;min-height:44px;border:1px solid #ede8d655}
-.routeOverview svg{flex:none}
-.routeOverview{display:flex;align-items:center;gap:14px;margin:14px 0 4px}
-.routeOverview p{margin:0}
+.routeOverview{margin:12px 0 2px}
+#globeCanvas{position:static;display:block;width:100%;max-width:100%;height:auto;aspect-ratio:36/25;touch-action:auto;cursor:default;border-radius:10px;background:#0d2229}
+.globeNote{margin:6px 0 0;font-size:11px;line-height:1.6;color:#e2e6db}
 .routeCard{border:1px solid #ede8d644;border-radius:12px;padding:14px;margin-top:12px;background:#ffffff10}
 .routeCard h3{margin:0 0 6px;font-size:16px;font-weight:600}
 .routeCard p{margin:0 0 10px}
@@ -22,7 +22,7 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 .routeStart{background:#ede8d6;color:#183231;min-height:44px;font-weight:600}
 .routeWait{border:1px solid #ede8d644;min-height:44px;opacity:.55;cursor:not-allowed}
 .routeWait:hover{background:transparent;color:inherit}
-@media(max-width:740px){#routesPanel{padding:14px}.routeOverview{gap:10px}}
+@media(max-width:740px){#routesPanel{padding:14px}}
 #arrivalBackdrop{position:fixed;inset:0;z-index:6;background:#091c2466;display:flex;align-items:center;justify-content:center}
 #arrivalBackdrop[hidden]{display:none}
 #arrivalPanel{box-sizing:border-box;width:min(92vw,460px);max-height:84vh;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:#102528ec;border:1px solid #ede8d655;border-radius:14px;padding:18px;box-shadow:0 12px 40px #0009}
@@ -57,8 +57,8 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 <div id="meta">自由航览 · 光照与植被为示意 · 非历史航迹<br><a href="source.json" target="_blank">地形来源</a>　Tilezen / ESA WorldCover 2021<br><a id="quality"></a></div></footer>
 <div id="routesBackdrop" hidden><section id="routesPanel" role="dialog" aria-modal="true" aria-label="迁徙路线选择">
 <div class="routesHead"><div><small>地球 / 路线总览</small><h2>迁徙路线</h2></div><button id="routesClose">关闭</button></div>
-<div class="routeOverview"><svg width="86" height="86" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="38" fill="none" stroke="#ede8d6" stroke-width="1.5"/><ellipse cx="43" cy="43" rx="17" ry="38" fill="none" stroke="#ede8d655"/><path d="M14 62 Q40 18 68 30" fill="none" stroke="#efcb94" stroke-width="2.5" stroke-dasharray="5 4"/><circle cx="14" cy="62" r="4" fill="#efcb94"/><circle cx="68" cy="30" r="4" fill="#faf9ed"/></svg>
-<p>从地球与迁徙路线总览选择一条路线，进入第三人称伴飞。图为示意，不代表真实轨迹。</p></div>
+<figure class="routeOverview"><canvas id="globeCanvas" width="720" height="500" role="img" aria-label="地球总览示意图：正射投影地球与 3104 示意路线弧，起点芬兰草甸（S1 示意），终点卡累利阿湖区（示意段）。示意路线，非 3104 真实轨迹、非跨洲航线全程。"></canvas>
+<figcaption class="globeNote">地球总览 · 示意路线：芬兰草甸（S1 示意）→ 卡累利阿湖区（示意段）。非 3104 真实轨迹、非跨洲航线全程，私有轨迹不入公开仓。从总览选择一条路线，进入第三人称伴飞。</figcaption></figure>
 <div class="routeCard"><h3>白额雁 3104<span class="routeTag">首例 · 示意段</span></h3>
 <p>卡累利阿湖区黄昏伴飞（S3）。示意段，非真实轨迹回放；私有轨迹不入公开仓。</p>
 <button id="route3104" class="routeStart">开始伴飞</button></div>
