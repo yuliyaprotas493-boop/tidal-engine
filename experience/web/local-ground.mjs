@@ -43,7 +43,7 @@ export function localGround(T,canvas){
  let active,dirty=false,closed=false
  const weights=new T.Vector4()
  const tileGrid=new T.Vector2()
- const enabled=!import.meta.url.startsWith('data:')
+ const enabled=!globalThis.maps&&!/^(data|blob):/.test(import.meta.url)
  // 每块最多重试两次。仅由可见窗口的正常更新推进，不建后台定时器。
  function request(key,img){
   img.retryAt=0
