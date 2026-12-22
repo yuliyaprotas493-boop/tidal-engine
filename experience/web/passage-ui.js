@@ -1,7 +1,7 @@
 import {sight,pilotStep} from './pilot-input.mjs'
 import {createWildFlock} from './wild-flock.mjs'
 import {flockGame} from './formation.mjs'
-import {makeInset,voyageLog,mapView,fieldAlbum} from './passage-log.js'
+import {voyageLog,mapView,fieldAlbum} from './passage-log.js'
 import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
@@ -99,6 +99,22 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
  screen.ondblclick=()=>clean.click()
  const tools=$('flightTools'),map=$('flightInset'),help=$('flightHelp')
+ // GitHub Pages/CDNs may refresh a module before a previously cached HTML shell.
+ // Upgrade the immediately preceding inset structure; do not make the whole flight depend on a new button.
+ const plot=$('insetPlot'),oldScale=plot.closest('#mapScale')
+ if(oldScale){
+  oldScale.before(plot);plot.tabIndex=0;plot.style.cssText+=';pointer-events:auto;touch-action:none;cursor:grab'
+  const toolbar=document.createElement('div');oldScale.replaceWith(toolbar);toolbar.append(oldScale);toolbar.style.cssText='display:flex;gap:4px;pointer-events:auto'
+  oldScale.style.cssText='width:auto;padding:3px 8px'
+  for(const [id,label,glyph] of [['chartIn','放大航图','＋'],['chartOut','缩小航图','−']]){
+   const button=document.createElement('button');button.id=id;button.type='button';button.ariaLabel=label;button.textContent=glyph;toolbar.prepend(button)
+  }
+  for(const [id,parent] of [['insetAttribution',map],['mapAttribution',box]]){
+   const a=document.createElement('a');a.id=id;a.hidden=true;a.target='_blank';a.rel='noopener noreferrer';a.href='https://geoportaal.maaruum.ee/opendata-licence';a.textContent='ETAK · 爱沙尼亚土地与空间发展局 · 2026';a.title='Estonian Topographic Database · Republic of Estonia Land and Spatial Development Board · 2026-12-22'
+   a.style.cssText='color:#e4efdf;background:#102332dd;font:10px/1.45 system-ui;pointer-events:auto;'+(parent===box?'position:absolute;bottom:2px;right:2px;z-index:3':'');parent.append(a)
+  }
+ }
+
  let paintMap,mapPending=null,lastMap=-Infinity,resume=false,zoom=false
  function scaleMap(on){
   zoom=on
@@ -133,7 +149,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   const el=$('insetPlot')
   if(!paintMap){
    if(!mapPending){const token=mapPending={};$('insetText').textContent='正在绘制航图…'
-    makeInset(el,points,route,world,alpine,demo&&!localFile,scaleMap).then(chart=>{
+    import('./passage-cartography.js').then(({createChart})=>mapPending===token?createChart(el,points,route,world,{mountain:alpine,publicDetail:demo&&!localFile,onChange:scaleMap,inset:true}):null).then(chart=>{
+     if(!chart)return
      if(mapPending!==token){chart.dispose();return}
      paintMap=chart;mapPending=null;const pos=pilot||route.at(ms);if(map.hidden)return
      chart.draw(pos,ms);if(zoom)chart.focus(true);updateCaption(pos)
