@@ -7,6 +7,12 @@ export function backend_name(): string;
 
 export function clear_replay_track(): void;
 
+export function flock_disturb(): void;
+
+export function flock_lifecycle_json(): string;
+
+export function flock_next_phase(): string;
+
 /**
  * m24 lanes 7-12 load report (JSON): placements, per-lane triangles, fetched models, errors.
  */
@@ -105,6 +111,11 @@ export function set_resolution(width: number, height: number): void;
 
 export function set_scope(on: boolean): void;
 
+/**
+ * Enable real NOAA solar position & lighting driven by UTC milliseconds + current latitude/longitude.
+ */
+export function set_sky_utc_ms(utc_ms: number): void;
+
 export function set_soaring_mode(on: boolean): void;
 
 export function set_sun_phase(phase: number): void;
@@ -127,6 +138,11 @@ export function start(canvas: HTMLCanvasElement): Promise<void>;
  */
 export function start_snapshot(canvas: HTMLCanvasElement): Promise<void>;
 
+/**
+ * Single-writer V1 WorldState JSON snapshot (unknown values stay null, never fabricated).
+ */
+export function world_state_json(): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -134,6 +150,9 @@ export interface InitOutput {
     readonly active_biome_json: (a: number) => void;
     readonly backend_name: (a: number) => void;
     readonly clear_replay_track: () => void;
+    readonly flock_disturb: () => void;
+    readonly flock_lifecycle_json: (a: number) => void;
+    readonly flock_next_phase: (a: number) => void;
     readonly lanes_report: (a: number) => void;
     readonly martini_benchmark_json: (a: number) => void;
     readonly metrics_json: (a: number) => void;
@@ -163,19 +182,21 @@ export interface InitOutput {
     readonly set_replay_track_json: (a: number, b: number, c: number) => void;
     readonly set_resolution: (a: number, b: number) => void;
     readonly set_scope: (a: number) => void;
+    readonly set_sky_utc_ms: (a: number) => void;
     readonly set_soaring_mode: (a: number) => void;
     readonly set_sun_phase: (a: number) => void;
     readonly snapshot_rgba: () => any;
     readonly start: (a: any) => any;
     readonly start_snapshot: (a: any) => any;
-    readonly __wasm_bindgen_func_elem_831: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_1489: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1489_43: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1489_44: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3489: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3491: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1490: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1490_42: (a: number, b: number, c: any) => void;
+    readonly world_state_json: (a: number) => void;
+    readonly __wasm_bindgen_func_elem_870: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1549: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1549_48: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1549_49: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3549: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3551: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1550: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1550_47: (a: number, b: number, c: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
