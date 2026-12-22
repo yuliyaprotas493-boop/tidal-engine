@@ -1,5 +1,6 @@
 import {cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
+import {roadDetail} from './passage-streets.js'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
@@ -39,6 +40,7 @@ const common=`
 uniform vec2 origin,scaleUV,heading;
 uniform vec4 detailBounds,detailWeights;
 uniform vec2 tileGrid;
+uniform sampler2D siteCast;uniform vec4 siteCastRect;uniform float siteCastPower;
 uniform sampler2D contact;
 uniform vec2 contactOrigin;
 uniform float lowPass;
@@ -223,7 +225,7 @@ void main(){
 }`
 
 const ground=`
-uniform sampler2D landmarks;uniform float landmarkReady;
+uniform sampler2D landmarks,siteRoad;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
 void main(){
  vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
@@ -302,8 +304,20 @@ void main(){
  c=mix(c,cropColour,farm*.77);
  c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
  float road=localMap*smoothstep(.03,.64,marks.b);
+ // Wide-area 9m markings remain the fallback. The optional current teaching geometry
+ // resolves the same road corridors down to 1.875 m/texel without sharpening or widening roads.
+ vec2 laneUV=(uv0-roadRect.xy)*roadRect.zw;
+ float detailRoad=0.,major=smoothstep(.61,.83,marks.b);
+ if(roadRect.z>0.&&localMap>.0&&dist<1.5&&all(greaterThan(laneUV,vec2(0.)))&&all(lessThan(laneUV,vec2(1.)))){
+  vec2 edges=min(laneUV,1.-laneUV);detailRoad=smoothstep(.012,.085,min(edges.x,edges.y))*(1.-smoothstep(.8,1.5,dist));
+  vec2 sampleRoad=texture2D(siteRoad,laneUV).rg;
+  float nearEdge=1.-smoothstep(.00045,.0024,footprintKm);
+  float coverage=mix(sampleRoad.r,smoothstep(.13,.87,sampleRoad.r),.77*nearEdge);
+  road=mix(road,localMap*coverage,detailRoad);
+  major=mix(major,smoothstep(.31,.66,sampleRoad.g/max(.009,sampleRoad.r)),detailRoad);
+ }
  float stream=localMap*smoothstep(.525,.83,marks.a);
- c=mix(c,mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),road*(1.-water)*.91);
+ c=mix(c,mix(mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),mix(vec3(.29,.242,.179),vec3(.129,.133,.126),major)*(.78+.25*fine),detailRoad),road*(1.-water)*mix(.91,.97,detailRoad));
  c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
 
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
@@ -404,6 +418,12 @@ void main(){
   c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83);
  }
  c=mix(vec3(.027,.045,.064)*(.45+daylight),c,smoothstep(.01,.19,mask));
+ // Shared, periodically rebuilt footprint from the actual local roof and wall triangles.
+ if(siteCastPower>.002&&localMap>.0&&dist<1.20){
+  vec2 shadowUV=(uv0-siteCastRect.xy)*siteCastRect.zw+.5;
+  float edge=min(min(shadowUV.x,shadowUV.y),min(1.-shadowUV.x,1.-shadowUV.y));
+  if(edge>.0)c*=1.-siteCastPower*texture2D(siteCast,shadowUV).r*smoothstep(0.,.10,edge);
+ }
  // 局部遮蔽贴合树根、墙脚。固定地面网格避免随镜头滑动。
  if(lowPass>0.&&dist<1.2){
   vec2 contactUV=(uv0-contactOrigin)*vec2(1120.,1000.)/2.56+.5;
@@ -688,6 +708,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
+ un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
@@ -723,6 +744,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  dome.minFilter=dome.magFilter=T.LinearFilter;dome.generateMipmaps=false;dome.needsUpdate=true
  un.skyRadiance={value:dome}
  const updateDome=skyView(skyPixels)
+ un.siteRoad={value:contact};un.roadRect={value:new T.Vector4()};
+ const street=roadDetail(T,un,canvas,publicTeaching&&!alpine);
  const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
  const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
  const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
@@ -852,7 +875,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
-  requestSite(p.lon,p.lat)
+  requestSite(p.lon,p.lat);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -958,7 +981,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
-  village.update(p.lon,p.lat,heading)
+  village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,p)
   if(alpine)canvas.dataset.houses='0'
   else{
    houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
@@ -983,7 +1006,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  }
  return {render,coverAt,codes,width,height,dispose(){
   disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  contact.dispose();nearby.dispose()
+  contact.dispose();street.dispose();nearby.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
