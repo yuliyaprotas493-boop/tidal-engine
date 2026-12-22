@@ -1,6 +1,7 @@
 import {groundPathExtinction,cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
+import {surveyGround,surveyShader,combinedFootprints} from './survey-ground.mjs'
 import {terrainRoofBound} from './eye-broadphase.mjs'
 import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {settlements} from './passage-settlement.js'
@@ -44,6 +45,7 @@ function lazyWingmates(layer,early){
  }
 }
 const common=`
+${surveyShader}
 uniform vec2 origin,scaleUV,heading,roadPhase;
 uniform vec4 detailBounds,detailWeights;
 uniform vec2 tileGrid;
@@ -98,7 +100,7 @@ float clouds(vec2 p){
 vec2 groundKm(vec2 st){return st*(vertical>600.?vec2(174.,200.):vec2(1120.,1000.));}
 // 使用同一高程与曲率校正，避免林冠悬在远景地表之上。
 float groundHeight(vec2 st,vec2 offset){
- return texture2D(relief,st).r*vertical-dot(offset,offset)*.07848;
+ return surveyedGround(st,texture2D(relief,st).r*vertical)-dot(offset,offset)*.07848;
 }
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
 vec3 airglow(vec3 d){return vec3(.0017,.003,.005)*exp(-21.*abs(d.y+.01))*(1.-daylight);}
@@ -271,9 +273,19 @@ void main(){
   layers.r=mix(layers.r,f,coverage);
   layers.a=mix(layers.a,crop,coverage);
  }
+ // Contemporary bank polygons cover mapped lakes/ponds and flowing channels wider than 8 m.
+ // Unclassified marshes, narrower streams and unknown historical levels are not inferred.
+ float measuredWeight;vec2 measured=surveyAt(uv0,measuredWeight);
+ float shoreM=(measured.g-.5)*32.;
+ float bankWeight=measuredWeight*smoothstep(-15.,-8.,shoreM);
+ float edgeAA=clamp(fwidth(shoreM)*.55,.60,5.);
+ float mappedWet=smoothstep(-edgeAA,edgeAA,shoreM);
+ layers.g=mix(layers.g,mappedWet,bankWeight);
+ wet*=1.-mappedWet*bankWeight; // An official open river is not an illustrated patch of flooded grass.
+ layers.r*=1.-mappedWet*bankWeight;
  float forest=smoothstep(.13,.91,layers.r);
  float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
- float water=smoothstep(.32,.66,coast);
+ float water=mix(smoothstep(.32,.66,coast),mappedWet,bankWeight);
  float town=smoothstep(.19,.94,layers.b);
  float base=0.,hollow=0.,ridge=0.,shade=1.,textureFine=.5,grove=.5;
  vec3 c=vec3(0.);
@@ -375,7 +387,7 @@ void main(){
  hollow=smoothstep(.005,.052,nearH-base);
  ridge=smoothstep(.004,.059,base-nearH);
  // 从连续高程场恢复坡向，近处避免三角网格硬折面。
- vec3 reliefPoint=vec3(v.x,base*.51,v.z);
+ vec3 reliefPoint=vec3(v.x,mix(base*510.,publicEncoding.x+measured.r*publicEncoding.y,measuredWeight)*.001,v.z);
  vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
  // 低云投影使用天空同一主层与风；日落后没有直射光，不必再读云纹理。
@@ -428,6 +440,17 @@ void main(){
  if(layers.g>.17||wet>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
   vec2 slopes=vec2(.015*bend.x+.032*ripple.x,.016*bend.y+.035*ripple.y);
+  if(bankWeight>.01&&mappedWet>.01&&dist<.40){
+   // Water capillaries are metres, not the regional 10–20 m noise wavelength.
+   // Water orientation is earth-fixed, with a filtered footprint at distance.
+   vec2 metres=(uv0-publicRect.xy)/scaleUV*1000.;
+   vec2 flow=normalize(vec2(.7,.3)+.18*wind);
+   vec2 axes=vec2(dot(metres,flow),dot(metres,vec2(-flow.y,flow.x)));
+   vec2 phase=vec2(dot(axes,vec2(4.2,1.1)),dot(axes,vec2(1.4,-6.8)))+wind*7.;
+   vec2 signal=cos(phase)*(1.-smoothstep(vec2(.65),vec2(2.9),fwidth(phase)));
+   vec2 tangent=.042*signal.x*vec2(.967,.253)+.026*signal.y*vec2(.202,-.979);
+   slopes+=bankWeight*mappedWet*(1.-smoothstep(.20,.40,dist))*(flow*tangent.x+vec2(-flow.y,flow.x)*tangent.y);
+  }
   slopes*=mix(1.,.47+.115*weatherSight.w+min(.38,weatherAir.z*.09),weatherAir.w);
   // Keep the water texture's east/north slopes fixed in the world as the
   // player turns, then express its normal in the camera's horizontal axes.
@@ -450,6 +473,33 @@ void main(){
    reflection=mix(reflection,vec3(.026,.067,.052)*light,.78*trees);
    shallows=max(shallows,1.-textureLod(detailMap,localUV,1.6).g);
   }
+  if(bankWeight>.01&&mappedWet>.01&&dist<.9){
+   // Directional, approximate low-bank return. Search the real bank *in the
+   // reflected direction*; only a classified woodland can obscure the sky.
+   vec2 flatDir=world(vec2(refl.x,-refl.z));
+   float hy=max(.001,length(flatDir)),rise=refl.y/hy,bankCover=0.;
+   vec2 rayUV=flatDir/hy*scaleUV*.001;
+   for(int si=0;si<3;si++){
+    float metres=10.+18.*float(si*si),heightAt=metres*rise;
+    if(heightAt>=26.)break;
+    vec2 probe=uv0+metres*rayUV;float certainty;
+    vec2 groundData=surveyAt(probe,certainty);
+    float drySide=1.-smoothstep(.30,.57,groundData.g);
+    if(certainty<.85||drySide<.02)continue;
+    vec2 cc=(probe-detailBounds.xy)*detailBounds.zw;
+    float trees=textureLod(biomes,probe,0.).r;
+    if(all(greaterThanEqual(cc,vec2(0.)))&&all(lessThan(cc,vec2(1.))))trees=mix(trees,textureLod(detailMap,cc,0.).r,blend);
+    vec2 px=studyPx(probe);
+    if(studyBlend>.5&&all(greaterThanEqual(px,vec2(0.)))&&all(lessThan(px,vec2(1656.,852.)))){
+     float code=texelFetch(studyCover,ivec2(px),0).r;
+     trees=mix(trees,float(abs(code*255.-10.)<.5),studyBlend);
+    }
+    bankCover=max(bankCover,trees*certainty*drySide*(1.-smoothstep(10.,24.,heightAt)));
+   }
+   vec3 bankLight=light*mix(vec3(.025,.050,.045),vec3(.070,.10,.061),.5+.5*coarse);
+   reflection=mix(reflection,bankLight,.74*bankCover*(1.-smoothstep(.46,.9,dist)));
+  }
+  shallows=mix(shallows,1.-smoothstep(0.,15.,shoreM),bankWeight);
   vec3 lake=mix(vec3(.006,.021,.034),vec3(.024,.084,.072),shallows);
   lake=mix(lake*light*shade,reflection,fresnel);
   // The elongated glitter path is the distribution of reflected microfacets,
@@ -727,7 +777,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // footprint here; the surrounding high-water safety envelope is not a ground level.
  let probe,probeCtx,wasHand=false
  const probes=new Map()
- function sampleFloor(u,v){
+ function regionalFloor(u,v){
   const image=dem.image,w=image.width,h=image.height,S=32
   const x=T.MathUtils.clamp(u*w-.5,0,w-1),y=T.MathUtils.clamp((1-v)*h-.5,0,h-1)
   const x0=Math.floor(x),y0=Math.floor(y),tx=x0>>5,ty=y0>>5,key=ty*Math.ceil(w/S)+tx
@@ -744,6 +794,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const fx=x-x0,fy=y-y0
   return ((a[i]+(a[j]-a[i])*fx)*(1-fy)+(a[i+k]+(a[j+k]-a[i+k])*fx)*fy)*(alpine?11:2)
  }
+ const sampleFloor=(u,v)=>survey.sample(u,v,regionalFloor(u,v))
  const grain=new Uint8Array(512*512)
  let seed=3104
  for(let j=0;j<grain.length;j++){
@@ -766,6 +817,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const updateContact=contactShadows(marks)
  const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
+ const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
@@ -812,9 +864,15 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const u=(lon-extent[0])/extent[2],v=(lat-extent[1])/extent[3]
   return Math.max(sampleFloor(u,v),village.roofAt(u,v,sampleFloor)??-Infinity)
  }
- solidAt.upperBound=terrainRoofBound({alpine,width:dem.image.width,height:dem.image.height,sampleFloor,roofCeiling:village.roofCeiling})
+ const broadFloor=terrainRoofBound({alpine,width:dem.image.width,height:dem.image.height,sampleFloor:regionalFloor,roofCeiling:village.roofCeiling})
+ solidAt.upperBound=(w,s,e,n)=>{
+  const high=survey.ceiling(w,s,e,n);
+  // Public roof vertices encode at most 125 m above their anchor. The old cached
+  // regional broad bound remains conservative during the heightfield crossfade.
+  return Math.max(broadFloor(w,s,e,n),high+(village.hasRoofs()?125:0))
+ }
 
- const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
+ const baseLot=(u,v)=>survey.water(u,v)?80:village.objectAt(u,v,nearby.objectAt)
  const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
  const detail=lazyWingmates(layer,wingStart),escort=escortMesh(layer.scene,un,detail)
  function surface(geometry,vertex,fragment,order){
@@ -857,8 +915,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
  const stemMetadata=readStemRows(woodland.image)
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints:()=>village.woodFootprints(stemMetadata),floor:sampleFloor,eye:()=>un.eye.value,
-    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&mappedCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
+ const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
+ const publicCover=(u,v)=>survey.water(u,v)?80:mappedCover(u,v)
+ let terrainRevision=''
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
+    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&publicCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
  const forest=forestSafety(trees.field,sampleFloor,alpine)
  trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
@@ -956,7 +1017,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
-  requestSite(p.lon,p.lat);street.update(p)
+  survey.update(p.lon,p.lat);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -1032,7 +1093,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.eye.value=ground+72;localFloor=ground;p.descent=1;
   }else if(alpine||p.descent>0){
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
-   const groundAt=r=>terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1)
+   const groundAt=r=>survey.sample(u+r*dx,v+r*dy,terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1))
    const floor=groundAt(0),target=Math.max(floor,groundAt(.19)-8,groundAt(.38)-18)
    localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,3,dt)):target
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
@@ -1079,7 +1140,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(publicTeaching&&!alpine)nearby.update(u,v,dt)
   if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:mappedCover,alpine)
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:publicCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
   const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h)
   if(nearCount!==lastNear){
@@ -1105,14 +1166,14 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    }
   }else un.lowPass.value=0
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
-  return (!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
+  return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

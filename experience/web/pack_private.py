@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','study-cover.mjs','study-habitat.mjs','local-ground.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','survey-ground.mjs','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','study-cover.mjs','study-habitat.mjs','local-ground.mjs']]
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):
@@ -63,6 +63,12 @@ if with_music:
         if not dst.exists():
             with dst.open('xb') as f:f.write(src.read_bytes())
 maps={k:map_asset(k) for k in ('land','relief','surface','tatra')}
+# Optional single survey for portable teaching; never in a private package.
+terrain_args=[a.removeprefix('--terrain=') for a in sys.argv[3:] if a.startswith('--terrain=')]
+if terrain_args and (not public or len(terrain_args)!=1 or terrain_args[0] not in ('riisa','koeru')):
+    raise SystemExit('--terrain=riisa or --terrain=koeru requires a public teaching pack')
+if terrain_args:
+    k=terrain_args[0];maps[k+'Ground']=uri((web/(k+'-ground.bin.gz')).read_bytes(),'application/gzip')
 if public:
     maps['musicSidecar']=with_music
     maps['streets']=uri((web/'koeru-streets.bin.gz').read_bytes(),'application/gzip')
@@ -72,7 +78,13 @@ if public:
     maps['village']=uri((web/'tutorial-villages.glb.gz').read_bytes(),'application/gzip')
 maps['woodland']=uri((web/'woodland.webp').read_bytes(),'image/webp')
 maps['wingmate']=uri((web/'wingmate.idx').read_bytes(),'application/octet-stream')
-maps['bird']=uri((studio/'models/white-fronted-goose.glb').read_bytes(),'model/gltf-binary')
+# A teaching package may request a detailed region without duplicating the uncompressed
+# 4 MB bird and exceeding a decimal 20 MB file. The original GLB bytes are untouched.
+bird=(studio/'models/white-fronted-goose.glb').read_bytes()
+if terrain_args:
+    import gzip
+    maps['packedBird']=uri(gzip.compress(bird,compresslevel=9,mtime=0),'application/gzip')
+else:maps['bird']=uri(bird,'model/gltf-binary')
 src=(web/'index.html').read_text()
 def excerpt(a,b):
     return src[src.index(a):src.index(b,src.index(a))]
@@ -82,7 +94,10 @@ doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewp
 <style>body{margin:0;background:#081323}button,select{font:inherit}*{box-sizing:border-box}</style>'''
 doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
 doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+ui
-doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'+js
+doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'
+if terrain_args:
+    doc+="const src=await fetch(globalThis.maps.packedBird);const rawBird=await new Response(src.body.pipeThrough(new DecompressionStream('gzip'))).blob();globalThis.maps.bird=URL.createObjectURL(rawBird);delete globalThis.maps.packedBird;"
+doc+=js
 if public:
     doc=doc.replace('3104 私人离线版','秋迁伴飞 · 教学版')
     doc+='startPassage({parseTrack,greatCircle,GAP})</script></html>'

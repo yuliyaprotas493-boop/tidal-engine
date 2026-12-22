@@ -1,3 +1,4 @@
+import {surveyShader} from './survey-ground.mjs'
 import {readWoodMask} from './wood-roof-mask.mjs'
 import {roofIndex,visibleSiteIndices} from './passage-roofs.mjs'
 import * as T from 'three'
@@ -16,7 +17,7 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   const x=(p.lon-west)/(east-west)*nx,z=(north-p.lat)/(north-south)*nz;
   const cx=Math.round(x/80)*80,cz=Math.round(z/80)*80;
   const up=p.sun.up,elev=Math.asin(up),az=p.sun.az;
-  const k=cx+','+cz+','+Math.round(elev*140)+','+Math.round(az*115);
+  const k=cx+','+cz+','+Math.round(uniforms.publicEncoding.value.z*4)+','+Math.round(elev*140)+','+Math.round(az*115);
   let nearby=null;
   if(!caster||caster.cell!==cx+','+cz){
    nearby=groups.filter(c=>Math.abs(c.x-cx)<1290&&Math.abs(c.z-cz)<1290);
@@ -28,13 +29,14 @@ export function settlements(scene,uniforms,common,canvas,enabled){
    const g=new T.BufferGeometry();g.setAttribute('position',model.geometry.getAttribute('position'));g.setAttribute('uv',model.geometry.getAttribute('uv'));
    const u={...uniforms,castDir:{value:new T.Vector2()}};
    const mat=new T.ShaderMaterial({uniforms:u,depthTest:false,depthWrite:false,side:T.DoubleSide,
-    vertexShader:`uniform sampler2D relief;uniform float vertical;uniform vec4 siteCastRect;uniform vec2 castDir,scaleUV;
+    vertexShader:`${surveyShader}
+uniform sampler2D relief;uniform float vertical;uniform vec4 siteCastRect;uniform vec2 castDir,scaleUV;
     void main(){
      vec2 sw=vec2((25.84-15.)/18.,(58.92-51.)/9.),span=vec2(.235/18.,.13/9.);
      vec2 st=sw+vec2(position.x,1.-position.z)*span,centre=sw+vec2(uv.x,1.-uv.y)*span;
-     float terrain=texture2D(relief,centre).r*vertical,height=max(0.,position.y*128.-3.);
+     float terrain=surveyedGround(centre,texture2D(relief,centre).r*vertical),height=max(0.,position.y*128.-3.);
      vec2 hinted=st+castDir*scaleUV*height*.001;
-     float distanceToLand=max(0.,height+terrain-texture2D(relief,hinted).r*vertical);
+     float distanceToLand=max(0.,height+terrain-surveyedGround(hinted,texture2D(relief,hinted).r*vertical));
      vec2 footprint=st+castDir*scaleUV*(distanceToLand*.001);
      gl_Position=vec4(2.*(footprint-siteCastRect.xy)*siteCastRect.zw,0.,1.);
     }`,fragmentShader:`void main(){gl_FragColor=vec4(1.);}`});
