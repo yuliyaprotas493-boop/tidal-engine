@@ -13,6 +13,7 @@ export function createWildFlock(start){
  const slots=Array.from({length:7},(_,id)=>({id,screenX:null,screenY:null,visible:false}))
  const snap={slots,target:slots[0],role:'solo',distance:Infinity,speedError:0,headingError:0,time:0}
  let time=0,join=0,leave=0,lead=0,unlead=0,member=false,leading=false,blend=0
+ let trim=0,turnRate=0,de=0,dn=0
  function step(p,seconds,trackedId=null){
   // Pause/background handling belongs to the flight clock. Never catch up a
   // suspended simulation by jumping the whole flock forward in one frame.
@@ -21,12 +22,28 @@ export function createWildFlock(start){
   const px=wrap((p.lon-lon0)*DEG)/DEG*mlon, pn=(p.lat-lat0)*M
   const along=13.5+cruise*time
   const cross=-3.25+.038*cruise*(1-Math.cos(.11*time))/.11
-  const ax=along*s+cross*c, an=along*c-cross*s
-  const course=yaw0+Math.atan(.038*Math.sin(.11*time))
-  const sc=Math.sin(course),cc=Math.cos(course),ah=h0+.65*Math.sin(.38*time)
+  const baseCourse=yaw0+Math.atan(.038*Math.sin(.11*time))
   const travelSpeed=cruise*Math.hypot(1,.038*Math.sin(.11*time))
-  // NPC leader yields a real slot smoothly when the player earns the point.
-  // The flock's route itself stays independent even when the player is leading.
+  // Only an established point bird can guide the flock. Neighbours need time
+  // to adopt a sustained, gentle turn; a sharp peel-away is not a command.
+  const error=wrap(p.yaw-baseCourse-trim)
+  const guides=leading&&snap.forward>-.7&&snap.forward<18&&
+   Math.abs(snap.lateral)<7&&snap.distance<18&&Math.abs(error)<.70&&
+   Math.abs(p.speed-travelSpeed)<Math.max(4,cruise*.28)&&Math.abs(p.altitude-h0)<7
+  const targetRate=clamp(guides?.86*error:-.24*wrap(trim),-.18,.18)
+  turnRate+=(targetRate-turnRate)*(-Math.expm1(-dt/.82))
+  const oldTrim=trim
+  trim=wrap(trim+turnRate*dt)
+  if(!guides&&Math.abs(trim)<1e-7&&Math.abs(turnRate)<1e-7){trim=0;turnRate=0}
+  // Integrate the displaced course; do not teleport to the original line
+  // when the human-controlled bird leaves or the flock regains autonomy.
+  const midCourse=baseCourse+(oldTrim+wrap(trim-oldTrim)*.5)
+  de+=travelSpeed*dt*(Math.sin(midCourse)-Math.sin(baseCourse))
+  dn+=travelSpeed*dt*(Math.cos(midCourse)-Math.cos(baseCourse))
+  const ax=along*s+cross*c+de, an=along*c-cross*s+dn
+  const course=baseCourse+trim
+  const sc=Math.sin(course),cc=Math.cos(course),ah=h0+.65*Math.sin(.38*time)
+  // The former point bird gives up its slot progressively, not all at once.
   blend+=(Number(leading)-blend)*(-Math.expm1(-dt*1.4))
   let closest=slots[0]
   for(const q of slots){
@@ -37,7 +54,7 @@ export function createWildFlock(start){
    q.east=wx-px;q.north=wn-pn;q.altitude=ah+.24*Math.sin(.89*t+i*1.1);q.up=q.altitude-p.altitude
    q.lat=lat0+wn/M;q.lon=lon0+wx/mlon
    q.heading=q.yaw=course+.011*Math.sin(.81*t+i)
-   q.bank=.035*Math.cos(.11*t)+.009*Math.sin(.54*t+i);q.speed=travelSpeed
+   q.bank=clamp(.035*Math.cos(.11*t)+turnRate*1.8,-.35,.35)+.009*Math.sin(.54*t+i);q.speed=travelSpeed
    q.distance=Math.hypot(q.east,q.north,q.up);q.bearing=Math.atan2(q.east,q.north)
    q.pitch=Math.atan2(q.up,Math.hypot(q.east,q.north))
    if(q.distance<closest.distance)closest=q
@@ -60,7 +77,7 @@ export function createWildFlock(start){
   snap.role=leading?'leader':member?'member':near&&aligned?'approach':'solo'
   snap.target=Number.isInteger(trackedId)&&slots[trackedId]?slots[trackedId]:closest
   snap.distance=closest.distance;snap.speedError=speed;snap.headingError=angle;snap.time=time
-  snap.course=course;snap.forward=forward;snap.lateral=lateral;snap.dt=dt
+  snap.baseCourse=baseCourse;snap.guiding=guides;snap.turnRate=turnRate;snap.course=course;snap.forward=forward;snap.lateral=lateral;snap.dt=dt
   return snap
  }
  return {step}

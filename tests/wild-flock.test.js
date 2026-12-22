@@ -60,3 +60,22 @@ test('a one-second cold first frame cannot make the squad jump ahead of the capp
  assert.equal(w.step(p,0).role,'member')
  assert(Math.abs(score.time-9*.32)<1e-9)
 })
+
+test('verified point bird guides a gentle turn with lag; a sudden peel-away restores autonomous bearing without a snap',()=>{
+ const p=home(),w=createWildFlock(p),dt=1/60
+ let r=simulate(w,p,2);p.speed=21;r=simulate(w,p,6);p.speed=18
+ r=simulate(w,p,1);assert.equal(r.role,'leader')
+ let initialYaw=p.yaw,prev=observe(r),maxStep=0,maxTurnRate=0
+ for(let k=0;k<210;k++){
+  p.yaw=initialYaw+Math.min(k,150)*dt*.052;move(p,dt);const prevCourse=r.course;r=w.step(p,dt)
+  assert.equal(r.role,'leader')
+  maxTurnRate=Math.max(maxTurnRate,Math.abs(r.course-prevCourse)/dt)
+  maxStep=Math.max(maxStep,Math.hypot((r.slots[0].lat-prev[0][0])*M,(r.slots[0].lon-prev[0][1])*M*Math.cos(56*deg)))
+  prev=observe(r)
+ }
+ assert(r.guiding);assert(r.course-r.baseCourse>.045);assert(Math.abs(p.yaw-r.course)>.004)
+ assert(maxStep<.5);assert(maxTurnRate<.20)
+ const influenced=Math.abs(r.course-r.baseCourse)
+ p.yaw+=1.6;r=simulate(w,p,1.5);assert.equal(r.role,'solo');assert(!r.guiding)
+ r=simulate(w,p,16);assert(Math.abs(r.course-r.baseCourse)<influenced*.15)
+})
