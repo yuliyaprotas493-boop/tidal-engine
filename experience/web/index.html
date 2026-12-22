@@ -400,8 +400,11 @@ async function boot(){
   document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.onclick=()=>setRole(+b.dataset.role));
   $('hudTogglePanel').onclick=()=>document.body.classList.toggle('game-mode');
   if($('hudPointerLock'))$('hudPointerLock').onclick=()=>{if(document.pointerLockElement===sceneCanvas)document.exitPointerLock?.();else sceneCanvas.requestPointerLock?.();};
-  document.addEventListener('mousemove',e=>{if(document.pointerLockElement!==sceneCanvas||!engine||flightMode)return;const sens=0.0026/(document.getElementById('scope').classList.contains('active')?3:1);lookYaw-=e.movementX*sens;lookPitch=Math.max(-1.4,Math.min(1.4,lookPitch-e.movementY*sens));engine.set_look?.(lookYaw,lookPitch);});
-  window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;if(e.key.toLowerCase()==='l'&&!flightMode){e.preventDefault();$('hudPointerLock')?.click();}});
+  sceneCanvas.addEventListener('click',()=>{if(engine&&!flightMode&&document.pointerLockElement!==sceneCanvas){try{const m=JSON.parse(engine.metrics_json());lookYaw=m.yaw;lookPitch=m.pitch;}catch(_){}sceneCanvas.requestPointerLock?.();}});
+  document.addEventListener('pointerlockchange',()=>{const locked=document.pointerLockElement===sceneCanvas;if($('hudPointerLock'))$('hudPointerLock').textContent=locked?'🎯 已锁定视角 (Esc退出)':'🎯 点击画面鼠标操控';});
+  document.addEventListener('mousemove',e=>{if(document.pointerLockElement!==sceneCanvas||!engine||flightMode)return;const sens=0.0024/(document.getElementById('scope').classList.contains('active')?3:1);lookYaw-=e.movementX*sens;lookPitch=Math.max(-1.42,Math.min(1.42,lookPitch-e.movementY*sens));engine.set_look?.(lookYaw,lookPitch);});
+  window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;const k=e.key.toLowerCase();if(k==='l'&&!flightMode){e.preventDefault();$('hudPointerLock')?.click();}if(k===' '||k==='shift'){e.preventDefault();pressed.add(k);setControls();}});
+  window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k===' '||k==='shift'){pressed.delete(k);setControls();}});
   if($('hudWeather'))$('hudWeather').onclick=()=>engine?.cycle_weather?.();
   $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
   $('hudDisturb').onclick=()=>engine?.flock_disturb?.();

@@ -162,26 +162,27 @@ impl SpatialBody {
         ground_y: &F,
     ) {
         self.yaw += inp.turn * dt * 1.45;
-        let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
+        let cp = self.pitch.cos();
+        let sp = self.pitch.sin();
+        // MC-style 3D mouse-aim forward vector: wherever you aim (up or down), W flies there.
+        let forward_3d = Vec3::new(-self.yaw.sin() * cp, sp, -self.yaw.cos() * cp);
         let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
         let fwd_input = if inp.flyway_cruise && inp.forward.abs() < 0.05 { 0.42 } else { inp.forward };
 
         // Coordinated aerodynamic banking when turning or strafing
         let bank_input = (inp.strafe * 0.75 - inp.turn * 0.95).clamp(-1.0, 1.0);
-        let target_roll = -bank_input * 0.24;
-        self.roll += (target_roll - self.roll) * (1.0 - (-dt * 5.2).exp());
+        let target_roll = -bank_input * 0.20;
+        self.roll += (target_roll - self.roll) * (1.0 - (-dt * 5.5).exp());
 
-        // Energy conservation: diving converts potential energy to airspeed; climbing drains speed
-        let dive_boost = (-self.pitch - 0.10).max(0.0) * 19.0;
-        let climb_drag = (self.pitch - 0.12).max(0.0) * 6.5;
+        // Energy conservation: diving boosts speed, climbing trades speed smoothly
+        let dive_boost = (-self.pitch - 0.10).max(0.0) * 18.0;
         let base_speed = if inp.role == 2 { 25.5 } else { 20.5 };
-        let desired_speed = (base_speed + dive_boost - climb_drag).clamp(13.0, 44.0);
+        let desired_speed = (base_speed + dive_boost).clamp(15.0, 44.0);
 
-        let wind_drift = Vec3::new(inp.wind_xz[0], 0.0, inp.wind_xz[1]) * (inp.wind_strength * 1.8);
-        let target_vel = (forward * fwd_input + right * inp.strafe) * desired_speed + wind_drift * 0.35;
-        let k_vel = 1.0 - (-dt * 3.8).exp();
-        self.velocity.x += (target_vel.x - self.velocity.x) * k_vel;
-        self.velocity.z += (target_vel.z - self.velocity.z) * k_vel;
+        let wind_drift = Vec3::new(inp.wind_xz[0], 0.0, inp.wind_xz[1]) * (inp.wind_strength * 1.4);
+        let target_vel = (forward_3d * fwd_input + right * inp.strafe) * desired_speed + wind_drift * 0.25;
+        let k_vel = 1.0 - (-dt * 5.2).exp();
+        self.velocity += (target_vel - self.velocity) * k_vel;
 
         let limit = inp.world_half_m * 0.42;
         let mut nx = (self.position.x + self.velocity.x * dt).clamp(-limit, limit);
@@ -193,24 +194,20 @@ impl SpatialBody {
 
         // Thermal updraft pockets over warm sunlit slopes/meadows
         let thermal_wave = ((nx * 0.035).sin() * (nz * 0.035).cos()).max(0.0);
-        let thermal_lift = if thermal_wave > 0.60 { (thermal_wave - 0.60) * 14.5 } else { 0.0 };
+        let thermal_lift = if thermal_wave > 0.60 { (thermal_wave - 0.60) * 12.0 } else { 0.0 };
         self.in_thermal = thermal_lift > 0.1;
 
-        // Ground-effect cushion when skimming low over water/meadow
-        let ground_eff = if self.soaring_alt_m < 6.0 { (6.0 - self.soaring_alt_m) * 0.35 } else { 0.0 };
-        let glide_sink = if inp.vertical.abs() < 0.05 && !self.in_thermal { -0.82 } else { 0.0 };
-        let climb_rate = inp.vertical * 16.0 + thermal_lift + ground_eff + glide_sink;
-        self.soaring_alt_m = (self.soaring_alt_m + climb_rate * dt).clamp(3.2, 120.0);
-
+        // Vertical motion follows 3D aim ray (velocity.y) + Space/Shift override + thermal lift
+        let vertical_vel = self.velocity.y + inp.vertical * 15.0 + thermal_lift;
         let ground = ground_y(nx, nz).max(inp.water_level_m);
-        let (rx, rz) = push_out_obstacles(nx, nz, ground + self.soaring_alt_m, 1.4, obstacles);
+        let (rx, rz) = push_out_obstacles(nx, nz, self.position.y + vertical_vel * dt, 1.4, obstacles);
         let final_g = ground_y(rx, rz).max(inp.water_level_m);
-        let target_y = final_g + self.soaring_alt_m;
-        let smooth_y = self.position.y + (target_y - self.position.y) * (1.0 - (-dt * 5.0).exp());
+        let next_y = (self.position.y + vertical_vel * dt).clamp(final_g + 2.2, final_g + 135.0);
 
-        self.position = Vec3::new(rx, smooth_y.max(final_g + 2.6), rz);
-        self.airspeed_mps = self.velocity.x.hypot(self.velocity.z);
-        self.agl_m = (self.position.y - final_g).max(0.0);
+        self.position = Vec3::new(rx, next_y, rz);
+        self.soaring_alt_m = (self.position.y - final_g).clamp(2.2, 135.0);
+        self.airspeed_mps = self.velocity.length();
+        self.agl_m = self.soaring_alt_m;
         self.wading = false;
     }
 

@@ -251,27 +251,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let band_high = BAND_HIGH_M + jitter;
     let band_rock = BAND_ROCK_M + jitter;
 
-    // V15 多尺度微地形法线（草甸苔藓起伏 + 近景泥土/岩纹微凹凸，按距离平滑抗锯齿）
+    // V15/V27 多尺度微地形法线（按距离平滑衰减中高频，彻底消除远景马赛克与闪烁）
     let dist_cam = length(world - camera.camera_position.xyz);
     let micro_aa = 1.0 - smoothstep(18.0, 110.0, dist_cam);
-    let n_high = value_noise(world.xz * NOISE_HIGH_FREQ) * 0.65
-               + value_noise(world.xz * 0.32 + vec2<f32>(17.3, 9.1)) * 0.35;
+    let mid_aa = 1.0 - smoothstep(160.0, 680.0, dist_cam);
+    let n_high = mix(0.5, value_noise(world.xz * NOISE_HIGH_FREQ) * 0.65
+               + value_noise(world.xz * 0.32 + vec2<f32>(17.3, 9.1)) * 0.35, mid_aa);
     let high_tap = 1.2;
-    let nx = value_noise((world.xz + vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ)
-           - value_noise((world.xz - vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ);
-    let nz = value_noise((world.xz + vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ)
-           - value_noise((world.xz - vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ);
+    let nx = (value_noise((world.xz + vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ)
+           - value_noise((world.xz - vec2<f32>(high_tap, 0.0)) * NOISE_HIGH_FREQ)) * mid_aa;
+    let nz = (value_noise((world.xz + vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ)
+           - value_noise((world.xz - vec2<f32>(0.0, high_tap)) * NOISE_HIGH_FREQ)) * mid_aa;
     // Near-field tussock & soil micro-bump (0.6 m wavelength)
     let mtap = 0.22;
     let mnx = value_noise((world.xz + vec2<f32>(mtap, 0.0)) * 1.45)
             - value_noise((world.xz - vec2<f32>(mtap, 0.0)) * 1.45);
     let mnz = value_noise((world.xz + vec2<f32>(0.0, mtap)) * 1.45)
             - value_noise((world.xz - vec2<f32>(0.0, mtap)) * 1.45);
-    // V23: Biome geomorphology micro-relief (wind-rippled dunes, permafrost polygons, karst strata)
+    // V23: Biome geomorphology micro-relief (attenuated at far distance to prevent aliasing)
     let arid_w = clamp(biome.bounce_and_tint.w * 3.2, 0.0, 1.0);
     let dune_phase = world.x * 0.28 + world.z * 0.16 + value_noise(world.xz * 0.025) * 3.8;
-    let dune_grad = cos(dune_phase) * 0.12 * arid_w;
-    let strata_n = sin(world.y * 2.6 + value_noise(world.xz * 0.08) * 2.2) * 0.10 * smoothstep(SLOPE_GENTLE, SLOPE_ROCK, slope);
+    let dune_grad = cos(dune_phase) * 0.12 * arid_w * mid_aa;
+    let strata_n = sin(world.y * 2.6 + value_noise(world.xz * 0.08) * 2.2) * 0.10 * smoothstep(SLOPE_GENTLE, SLOPE_ROCK, slope) * mid_aa;
     let normal = normalize(normal0
         + vec3<f32>(nx * (NORMAL_JITTER * 1.65) + mnx * 0.085 * micro_aa + dune_grad + strata_n,
                     0.0,
@@ -300,13 +301,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         + rock_bias * 0.35 * smoothstep(SLOPE_GENTLE, SLOPE_STEEP, slope),
         0.0, 1.0);
 
-    // Reference 01-Finland patchwork: straw / fresh-green / dark damp patches (2-10 m).
-    let patch_n = value_noise(world.xz * 0.16);
-    let patch2 = value_noise(world.xz * 0.85 + vec2<f32>(31.0, 17.0));
+    // Reference 01-Finland patchwork: attenuated cleanly at far distance to avoid mosaic aliasing.
+    let patch_n = mix(0.5, value_noise(world.xz * 0.16), mid_aa);
+    let patch2 = mix(0.5, value_noise(world.xz * 0.85 + vec2<f32>(31.0, 17.0)), micro_aa);
     // V20: Macro-scale ecological mosaic (50-240 m) so bird's-eye soaring views break homogeneity
     let macro_a = value_noise(world.xz * 0.014 + vec2<f32>(7.3, -11.2));
     let macro_b = value_noise(world.xz * 0.036 + vec2<f32>(macro_a * 2.4, -macro_a * 1.8));
-    let dune_ripple = 0.5 + 0.5 * sin(world.x * 0.16 + world.z * 0.09 + macro_a * 4.5);
+    let dune_ripple = mix(0.5, 0.5 + 0.5 * sin(world.x * 0.16 + world.z * 0.09 + macro_a * 4.5), mid_aa);
     let arid_strength = clamp(biome.bounce_and_tint.w * 3.2, 0.0, 1.0);
     // Multi-biome organic patchwork derived from biome.ground_main / ground_high / ground_low
     let dark_patch = mix(meadow * 0.66, wetland, 0.46);
@@ -451,6 +452,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         base = mix(base,mix(clay,puddle,wet),mask);
     }
 
-    let lit_fog = apply_fog(base, world);
+    var lit_fog = apply_fog(base, world);
+    // Seamless horizon dissolve: fade ultra-distant terrain and DEM edges into sky horizon color.
+    let edge_r = max(abs(world.x), abs(world.z));
+    let horizon_fade = max(smoothstep(1400.0, 3600.0, dist), smoothstep(3200.0, 4400.0, edge_r));
+    let horizon_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
+    lit_fog = mix(lit_fog, horizon_col, clamp(horizon_fade, 0.0, 1.0));
     return output_color(lit_fog);
 }

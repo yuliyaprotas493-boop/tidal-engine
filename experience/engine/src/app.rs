@@ -1489,7 +1489,9 @@ impl Engine {
         };
         let zoom = if self.scope && !self.replay_follow { 3.0 } else { 1.0 };
         let fov = 2.0 * (34f32.to_radians().tan() / zoom).atan();
-        let projection = Mat4::perspective_rh(fov, width / height, 0.10, 20_000.0);
+        // Higher near plane improves Depth32Float far-field precision by up to 8.5x, eliminating distant Z-fighting.
+        let near_m = if self.soaring_mode { 0.85 } else { 0.25 };
+        let projection = Mat4::perspective_rh(fov, width / height, near_m, 20_000.0);
         let view_proj = projection * view;
         let dt_step = (self.last_time - self.last_render_time).clamp(0.0, 0.05) as f32;
         let step_dt = if dt_step > 0.0001 { dt_step } else { 1.0 / 60.0 };

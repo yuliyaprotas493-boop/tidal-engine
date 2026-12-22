@@ -416,11 +416,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    // 8. Subtle near-shore water-lap micro-foam (suppressed on dry salt-pans)
+    // 8. Subtle near-shore water-lap micro-foam (distance-AA'd, suppressed on dry salt-pans)
     let foam_n = noise2(wp.xz * 3.8 + vec2<f32>(t * 0.35, -t * 0.22));
-    let foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.58, 0.85, foam_n) * 0.28 * (1.0 - arid_w * 0.75);
+    let foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.58, 0.85, foam_n) * 0.28 * aa * (1.0 - arid_w * 0.75);
     water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.78, 0.82, 0.80)) * (hemi + sun_direct(ndotl)), foam);
 
     water_color = apply_fog(water_color, wp);
+    let edge_r = max(abs(wp.x), abs(wp.z));
+    let horizon_fade = max(smoothstep(1400.0, 3600.0, dist), smoothstep(3200.0, 4400.0, edge_r));
+    let horizon_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
+    water_color = mix(water_color, horizon_col, clamp(horizon_fade, 0.0, 1.0));
     return output_color(water_color);
 }
