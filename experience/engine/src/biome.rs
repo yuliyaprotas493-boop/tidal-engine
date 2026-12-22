@@ -194,10 +194,16 @@ pub struct BiomeUniform {
     pub sky_zenith: [f32; 4],
     /// rgb: ground-bounce ambient multiplier; w: sun warmth tint (-0.2..+0.3)
     pub bounce_and_tint: [f32; 4],
+    /// V26 physical-world complexity channels (smoothly interpolated across latitudes):
+    /// x: arid_salt_pan (0..1: dry sabkha cracks, braided sandbars, Nile oasis knife-edge, aeolian glint)
+    /// y: ice_aurora    (0..1: Arctic drift-ice floes, Alpine glacial shelf, snow diamond glint, aurora)
+    /// z: horizon_ridge (0..1: distant 30-80km horizon mountain/mesa/headland silhouette & strata scale)
+    /// w: water_clarity (-1..+1: -1 dendritic Wadden mudflat/marsh tannin, +1 Adriatic crystal caustics)
+    pub biome_fx: [f32; 4],
 }
 
 pub const BIOME_UNIFORM_BYTES: usize = core::mem::size_of::<BiomeUniform>();
-const _: () = assert!(BIOME_UNIFORM_BYTES == 144, "BiomeUniform must be 144 bytes");
+const _: () = assert!(BIOME_UNIFORM_BYTES == 160, "BiomeUniform must be 160 bytes");
 
 fn lin4(srgb: [f32; 3], w: f32) -> [f32; 4] {
     let l = srgb_to_linear(srgb);
@@ -235,6 +241,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.68, 0.77, 0.86], 0.00),
                 sky_zenith: lin4([0.15, 0.31, 0.58], 1.00),
                 bounce_and_tint: [0.48, 0.51, 0.35, 0.00],
+                biome_fx: [0.00, 0.22, 0.42, 0.05],
             },
             // 02 Arctic Tundra: Kolguev Island permafrost moss-lichen & icy ponds
             BiomeId::Tundra => Self {
@@ -247,6 +254,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.64, 0.72, 0.80], -0.05),
                 sky_zenith: lin4([0.18, 0.28, 0.44], 1.24),
                 bounce_and_tint: [0.44, 0.46, 0.42, -0.10],
+                biome_fx: [0.00, 0.95, 0.38, -0.20],
             },
             // 03 Adriatic Coast: Dalmatian karst limestone, cypress/olive & turquoise sea
             BiomeId::Adriatic => Self {
@@ -259,6 +267,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.74, 0.85, 0.95], 0.14),
                 sky_zenith: lin4([0.10, 0.30, 0.68], 0.55),
                 bounce_and_tint: [0.60, 0.58, 0.48, 0.12],
+                biome_fx: [0.08, 0.00, 0.78, 1.00],
             },
             // 04 Levant Rift Valley: Hula marsh + ochre wadi limestone & dry maquis
             BiomeId::Levant => Self {
@@ -271,6 +280,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.85, 0.79, 0.71], 0.18),
                 sky_zenith: lin4([0.20, 0.39, 0.66], 0.96),
                 bounce_and_tint: [0.64, 0.52, 0.36, 0.18],
+                biome_fx: [0.45, 0.00, 0.72, -0.42],
             },
             // 05 Egypt Nile Delta & Desert: golden sand dunes, date palm oasis & silty lagoon
             BiomeId::Egypt => Self {
@@ -283,6 +293,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.90, 0.82, 0.69], 0.26),
                 sky_zenith: lin4([0.22, 0.44, 0.70], 1.42),
                 bounce_and_tint: [0.72, 0.58, 0.38, 0.24],
+                biome_fx: [0.95, 0.00, 0.62, 0.20],
             },
             // 06 Wadden Sea: UNESCO intertidal mudflats, saltmarsh cordgrass & North Sea mist
             BiomeId::Wadden => Self {
@@ -295,6 +306,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.72, 0.79, 0.85], -0.06),
                 sky_zenith: lin4([0.16, 0.32, 0.56], 1.18),
                 bounce_and_tint: [0.50, 0.52, 0.46, -0.04],
+                biome_fx: [0.18, 0.05, 0.14, -0.88],
             },
             // 07 European Alps: high-altitude autumn larch treeline, granite scree & glacial tarn
             BiomeId::Alpine => Self {
@@ -307,6 +319,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.74, 0.84, 0.94], 0.08),
                 sky_zenith: lin4([0.09, 0.24, 0.62], 0.62),
                 bounce_and_tint: [0.54, 0.58, 0.58, -0.06],
+                biome_fx: [0.00, 0.80, 1.00, 0.74],
             },
             // 08 Sahel Savanna Wetland: Inner Niger Delta seasonal floodplain, ochre savanna & Harmattan haze
             BiomeId::Sahel => Self {
@@ -319,6 +332,7 @@ impl BiomeUniform {
                 sky_horizon: lin4([0.92, 0.80, 0.64], 0.22),
                 sky_zenith: lin4([0.24, 0.44, 0.68], 1.50),
                 bounce_and_tint: [0.70, 0.54, 0.34, 0.26],
+                biome_fx: [0.68, 0.00, 0.32, -0.68],
             },
         }
     }
@@ -336,6 +350,7 @@ impl BiomeUniform {
             sky_horizon: lerp4(a.sky_horizon, b.sky_horizon, t),
             sky_zenith: lerp4(a.sky_zenith, b.sky_zenith, t),
             bounce_and_tint: lerp4(a.bounce_and_tint, b.bounce_and_tint, t),
+            biome_fx: lerp4(a.biome_fx, b.biome_fx, t),
         }
     }
 
@@ -608,8 +623,7 @@ pub fn scatter_biome_props(
             let yaw_deg = rand01(cell_seed + 29) * 360.0;
             let sc_var = 0.82 + 0.42 * rand01(cell_seed + 31);
 
-            // V24: Organic multi-scale ecological patch clustering (groves + open breathing vistas)
-            // Replaces uniform checkerboard spacing with natural pockets and clearings
+            // V24/V25: Organic multi-scale ecological patch clustering (groves + open breathing vistas)
             let grove_wave = 0.5
                 + 0.30 * (x * 0.065 + (biome.index() as f32) * 1.3).sin() * (z * 0.058 - 0.7).cos()
                 + 0.20 * ((x * 0.032 - z * 0.041) + 2.1).cos();
@@ -869,7 +883,7 @@ pub fn scatter_biome_props(
             };
             out.push(placement);
 
-            // V24: Natural companion sub-cluster (hero trees/crags/ruins spawn 1-2 smaller understory/rock companions nearby)
+            // V24/V25: Natural companion sub-cluster (hero trees/crags/ruins spawn 1-2 understory/rock companions)
             if placement.source == BiomeAssetSource::HeroKit && rand01(cell_seed + 41) < 0.48 {
                 let comp_ang = rand01(cell_seed + 43) * std::f32::consts::TAU;
                 let comp_rad = 2.4 + rand01(cell_seed + 47) * 2.5;
@@ -973,7 +987,11 @@ mod tests {
 
     #[test]
     fn biome_uniform_layout_and_lerp() {
-        assert_eq!(core::mem::size_of::<BiomeUniform>(), 144);
+        assert_eq!(core::mem::size_of::<BiomeUniform>(), 160);
+        assert!(BiomeUniform::for_biome(BiomeId::Egypt).biome_fx[0] > 0.9);
+        assert!(BiomeUniform::for_biome(BiomeId::Tundra).biome_fx[1] > 0.9);
+        assert!(BiomeUniform::for_biome(BiomeId::Alpine).biome_fx[2] > 0.95);
+        assert!(BiomeUniform::for_biome(BiomeId::Adriatic).biome_fx[3] > 0.9);
         let fin = BiomeUniform::for_biome(BiomeId::Finland);
         let egy = BiomeUniform::for_biome(BiomeId::Egypt);
         let mid = BiomeUniform::lerp(fin, egy, 0.5);
