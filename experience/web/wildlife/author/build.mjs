@@ -1,3 +1,4 @@
+import {fieldDistanceIndices} from './field-distance-indices.mjs'
 import {fitUpperCoverts} from './upper-coverts.mjs'
 import {createHash} from 'node:crypto'
 import {tuckInFlight} from './tuck-in-flight.mjs'
@@ -24,6 +25,7 @@ for(const name of ['barnacle-goose']){
  await d.transform(weld(),simplify({simplifier:MeshoptSimplifier,ratio:.06,error:.045}))
  restoreSleeve();mes.addPrimitive(q)
  await d.transform(resample(),dedup(),prune(),quantize({quantizePosition:14,quantizeNormal:10,quantizeTexcoord:12,quantizeWeight:10}))
+ fieldDistanceIndices(d,MeshoptSimplifier)
  const glb=await io.writeBinary(d);await fs.writeFile(resolve(out,name+'.glb.gz'),gzipSync(glb,{level:9}));
- const bytes=glb.byteLength;console.log(name,bytes,'skin',r.listSkins().map(s=>s.listJoints().length),'actions',r.listAnimations().map(a=>a.getName()),'tris',r.listMeshes().flatMap(m=>m.listPrimitives()).reduce((a,p)=>a+p.getIndices().getCount()/3,0))
+ const bytes=glb.byteLength;console.log(name,bytes,'skin',r.listSkins().map(s=>s.listJoints().length),'actions',r.listAnimations().map(a=>a.getName()),'tris',[mes].flatMap(m=>m.listPrimitives()).reduce((a,p)=>a+p.getIndices().getCount()/3,0))
 }
