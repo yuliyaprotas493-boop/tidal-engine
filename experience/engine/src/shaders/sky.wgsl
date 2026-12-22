@@ -341,7 +341,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let h_far = (0.018 + 0.105 * ridge_scale) * f_sharp;
         if (view_dir.y < h_far) {
             let snow_line = smoothstep(max(h_far,0.001) * 0.62, max(h_far,0.001) * 0.92, view_dir.y) * bio_snow;
-            var far_col = mix(dust_warm * 0.72, biome.ground_slope.rgb * 0.55 + dust_warm * 0.55, 0.45);
+            var far_col = mix(dust_warm * 0.72, srgb_to_linear(biome.ground_slope.rgb) * 0.55 + dust_warm * 0.55, 0.45);
             far_col = mix(far_col, srgb_to_linear(vec3<f32>(0.90, 0.93, 0.97)) * (0.45 + 0.55 * sun_side) + alpenglow * 0.35, snow_line * 0.72);
             col = mix(far_col, dust_warm, 0.62);
         }
@@ -352,7 +352,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let h_mid = (0.010 + 0.068 * ridge_scale) * m_sharp;
         if (view_dir.y < h_mid) {
             let ridge_rim = smoothstep(h_mid - 0.010, h_mid, view_dir.y);
-            var mid_col = mix(biome.ground_slope.rgb * 0.42, biome.ground_main.rgb * 0.34, 1.0 - ridge_scale * 0.6);
+            var mid_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.42, srgb_to_linear(biome.ground_main.rgb) * 0.34, 1.0 - ridge_scale * 0.6);
             mid_col = mid_col * (0.65 + 0.55 * sun_side) + alpenglow * ridge_rim * 0.28;
             col = mix(mid_col, dust_warm, 0.44);
         }
@@ -361,7 +361,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let n_raw = fbm5(vec2<f32>(az_h * 8.2 + 5.4, 3.20));
         let h_near = (0.005 + 0.032 * ridge_scale) * n_raw;
         if (view_dir.y < h_near) {
-            let near_col = biome.ground_main.rgb * (0.28 + 0.24 * sun_side);
+            let near_col = srgb_to_linear(biome.ground_main.rgb) * (0.28 + 0.24 * sun_side);
             col = mix(near_col, dust_warm, 0.26);
         }
     }

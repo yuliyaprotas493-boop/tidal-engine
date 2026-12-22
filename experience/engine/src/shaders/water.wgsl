@@ -199,7 +199,7 @@ fn fbm3(p: vec2<f32>) -> f32 {
 }
 
 
-// V26: Compact 3x3 Voronoi cellular metric -> vec3(d1, edge_dist = d2 - d1, cell_hash)
+// V27: Compact 3x3 Voronoi cellular metric -> vec3(d1, edge_dist = d2 - d1, cell_hash)
 fn voronoi_cell(p: vec2<f32>) -> vec3<f32> {
     let n = floor(p);
     let f = fract(p);
@@ -313,7 +313,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     let hemi = hemisphere_ambient(n);
     let ndotl = max(dot(n, sun_dir), 0.0);
-    let shad = shadow_factor(wp);
+    let sun_proj_w = sun_dir.xz / max(sun_dir.y, 0.24);
+    let w_cloud_uv = (wp.xz + sun_proj_w * 950.0) * 0.0022 + vec2<f32>(t * 0.009, t * 0.004);
+    let w_cloud_n = fbm3(w_cloud_uv) * 0.72 + noise2(w_cloud_uv * 2.4 + vec2<f32>(4.2, -2.7)) * 0.28;
+    let w_cloud_th = clamp(0.54 - biome.sky_horizon.w * 0.16, 0.30, 0.72);
+    let w_cloud_shad = mix(0.42, 1.0, 1.0 - smoothstep(w_cloud_th, w_cloud_th + 0.22, w_cloud_n));
+    let shad = shadow_factor(wp) * w_cloud_shad;
     let base_lit = (body_col + shallow_lin * caustic * 0.55) * (hemi + sun_direct(ndotl) * shad);
 
     // 2. Sky + animated cumulus reflection + shoreline boreal forest mirror reflection
@@ -343,7 +348,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let glint_broad = pow(ndoth, 28.0) * 0.12;
     water_color += scene.sun_color_intensity.rgb * (glint_tight + glint_broad) * scene.sun_color_intensity.w * shad;
 
-    // 4. V26: Crystal coastal caustics & wind-driven whitecap foam (Adriatic / Alpine)
+    // 4. V27: Crystal coastal caustics & wind-driven whitecap foam (Adriatic / Alpine)
     let clarity_pos = max(biome.biome_fx.w, 0.0);
     if (clarity_pos > 0.15) {
         let vc1 = voronoi_cell(wp.xz * 0.65 + vec2<f32>(t * 0.16, -t * 0.12));
@@ -351,12 +356,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let c_net = (1.0 - smoothstep(0.0, 0.16, vc1.y)) * (1.0 - smoothstep(0.0, 0.18, vc2.y));
         let crystal_caustic = c_net * (1.0 - smoothstep(0.04, 0.48, depth)) * clarity_pos * aa;
         water_color += shallow_lin * crystal_caustic * 0.95 * (0.4 + 0.6 * shad);
-        // Open-water whitecap crests on gusty swells
-        let crest = smoothstep(0.66, 0.86, h0 * wind_gust) * smoothstep(0.18, 0.55, depth) * clarity_pos * 0.42;
-        water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.90, 0.94, 0.96)) * (hemi + sun_direct(ndotl) * shad), crest);
+        let crest = smoothstep(0.64 - rain_w * 0.08, 0.86, h0 * wind_gust) * smoothstep(0.18, 0.55, depth) * (clarity_pos + rain_w * 0.35) * 0.42;
+        water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.90, 0.94, 0.96)) * (hemi + sun_direct(ndotl) * shad), clamp(crest, 0.0, 0.65));
     }
 
-    // 5. V26: Wadden Sea dendritic tidal mudflat fingers, silt plumes & marsh duckweed
+    // 5. V27: Wadden Sea dendritic tidal mudflat fingers, silt plumes & marsh duckweed
     let marsh_w = max(-biome.biome_fx.w, 0.0);
     if (marsh_w > 0.15) {
         let warp_m = fbm3(wp.xz * 0.022 + vec2<f32>(5.1, -3.7));
@@ -365,7 +369,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let bar_n = fbm3(wp.xz * 0.045 + vec2<f32>(3.4, -7.1));
         let tidal_ripple = 0.5 + 0.5 * sin(wp.x * 1.8 + wp.z * 0.9 + bar_n * 6.0);
         let mudflat_mask = smoothstep(0.44, 0.70, bar_n + (0.38 - depth) * 1.18) * (1.0 - smoothstep(0.24, 0.52, depth)) * (1.0 - tidal_creek * 0.82) * marsh_w;
-        let mud_albedo = mix(biome.ground_low.rgb * 0.78, biome.ground_high.rgb * 0.74, tidal_ripple * 0.55);
+        let mud_albedo = mix(srgb_to_linear(biome.ground_low.rgb) * 0.78, srgb_to_linear(biome.ground_high.rgb) * 0.74, tidal_ripple * 0.55);
         let mud_wet_spec = pow(ndoth, 42.0) * 0.28 * shad + sky_refl * 0.26;
         let mud_lit = mud_albedo * (hemi + sun_direct(ndotl) * shad) + mud_wet_spec;
         water_color = mix(water_color, mud_lit, clamp(mudflat_mask * 0.90, 0.0, 0.92));
@@ -375,29 +379,27 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         water_color = mix(water_color, duck_col, duck_mask);
     }
 
-    // 6. V25: Sahara cracked salt-pan / sabkha & Sahel braided sandbars (ends 'Finland lake in desert' illusion)
+    // 6. V27: Sahara cracked salt-pan / sabkha & Sahel braided sandbars
     let arid_w = biome.biome_fx.x;
     if (arid_w > 0.22) {
         let sabkha_n = fbm3(wp.xz * 0.032 + vec2<f32>(-9.2, 4.8));
-        // Deepest pockets stay oasis water; shallow/mid basins become sun-baked cracked salt-pan / braided silt
         let dry_thresh = mix(0.22, 0.68, arid_w);
         let sabkha_mask = (1.0 - smoothstep(dry_thresh - 0.18, dry_thresh + 0.14, depth + (sabkha_n - 0.5) * 0.24)) * smoothstep(0.22, 0.65, arid_w);
         if (sabkha_mask > 0.01) {
             let crack_v = voronoi_cell(wp.xz * 0.52);
             let crack_line = 1.0 - smoothstep(0.015, 0.085, crack_v.y);
             let salt_rim = smoothstep(0.06, 0.20, crack_v.y) * (1.0 - smoothstep(0.20, 0.42, crack_v.y));
-            let silt_base = mix(biome.ground_main.rgb * 1.04, biome.ground_high.rgb * 1.12, sabkha_n);
+            let silt_base = mix(srgb_to_linear(biome.ground_main.rgb) * 1.04, srgb_to_linear(biome.ground_high.rgb) * 1.12, sabkha_n);
             let salt_crust = srgb_to_linear(vec3<f32>(0.86, 0.82, 0.74));
             var dry_col = mix(silt_base, salt_crust, salt_rim * 0.45 * arid_w);
             dry_col *= mix(1.0, 0.46, crack_line * 0.85);
-            // Crystalline salt-crust micro-glint
             let salt_glint = pow(max(dot(vec3<f32>(0.0, 1.0, 0.0), half_v), 0.0), 90.0) * step(0.84, noise2(wp.xz * 8.5)) * 0.35 * arid_w * aa;
             let dry_lit = dry_col * (hemi + sun_direct(max(sun_dir.y, 0.0)) * shad) + scene.sun_color_intensity.rgb * salt_glint;
             water_color = mix(water_color, dry_lit, clamp(sabkha_mask * 0.96, 0.0, 0.98));
         }
     }
 
-    // 7. V26: Arctic drift-ice floes & Alpine glacial shore-ice shelf
+    // 7. V27: Arctic drift-ice floes & Alpine glacial shore-ice shelf
     let ice_w = biome.biome_fx.y;
     if (ice_w > 0.35) {
         let drift_uv = wp.xz * 0.085 + flow * (-t * 0.015);
