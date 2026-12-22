@@ -858,3 +858,47 @@ test('R17: computeCascadeProximity computes stereo cascadePan & index.html links
   assert.ok(html.includes('cascadePan'));
   assert.ok(html.includes('hawkDivingFx'));
 });
+
+test('R18: computeFlightKinematics computes wingtipVapor, skimWash & thermalHelix cleanly and zeroes them on ground', () => {
+  const bankDive = hud.computeFlightKinematics(
+    { agl_m: 120, airspeed_mps: 32, roll_deg: 36, in_thermal: false },
+    { y: 240, pitch: -0.25, yaw: 0 },
+    { cloud_density: 0.4, dive_whistle: 0.6, orographic_lift: 0 },
+    { soaring: true, varioMps: -4.2 }
+  );
+  assert.ok(bankDive.fx.wingtipVapor > 0.7, 'fast banked dive should produce strong wingtip vapor');
+  assert.equal(bankDive.fx.skimWash, 0, 'high altitude should have zero skim wash');
+
+  const waterSkim = hud.computeFlightKinematics(
+    { agl_m: 6, airspeed_mps: 24, roll_deg: 5, in_thermal: false },
+    { y: 85, pitch: 0, yaw: 0 },
+    { cloud_density: 0, dive_whistle: 0.1, orographic_lift: 0 },
+    { soaring: true, varioMps: 0 }
+  );
+  assert.ok(waterSkim.fx.skimWash > 0.5, 'fast low-altitude skim should trigger skimWash');
+
+  const thermal = hud.computeFlightKinematics(
+    { agl_m: 180, airspeed_mps: 15, roll_deg: 12, in_thermal: true },
+    { y: 280, pitch: 0.12, yaw: 0 },
+    { cloud_density: 0, dive_whistle: 0, orographic_lift: 0.6 },
+    { soaring: true, varioMps: 4.5 }
+  );
+  assert.ok(thermal.fx.thermalHelix > 0.8, 'thermal + ridge lift should activate thermalHelix');
+
+  const grounded = hud.computeFlightKinematics({ agl_m: 1.5, airspeed_mps: 0 }, { y: 80 }, {}, { soaring: false });
+  assert.equal(grounded.fx.wingtipVapor, 0);
+  assert.equal(grounded.fx.skimWash, 0);
+  assert.equal(grounded.fx.thermalHelix, 0);
+});
+
+test('R18: spatial-soundscape handles dive_pullout & index.html wires wingtipVapor, skimWash, thermalHelix & sunlit wing flash', () => {
+  const sc = soundscapeMod.createSoundscape({ startMuted: true });
+  sc.emit('dive_pullout', { intensity: 0.85 });
+
+  const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
+  assert.ok(html.includes('fx.wingtipVapor'));
+  assert.ok(html.includes('fx.skimWash'));
+  assert.ok(html.includes('fx.thermalHelix'));
+  assert.ok(html.includes('dive_pullout'));
+  assert.ok(html.includes('rgba(255,248,228,0.72)'));
+});
