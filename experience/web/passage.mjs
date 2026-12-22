@@ -250,6 +250,34 @@ export function escortSlot(i,time,wind,bank,effort=0){
    (1-.92*glide)*(1+.14*load)}
 }
 
+// Pixel density is independent of world simulation, flock size and the scene's frame budget.
+// "Detail" requests real raster pixels (up to 3 DPR / 1080p area), never a stretched screenshot.
+export function flightResolution(cssWidth,cssHeight,dpr,deviceScale,mode='auto',inspect=false,relief=false){
+ const width=Math.max(1,cssWidth),height=Math.max(1,cssHeight)
+ const dpi=Math.max(1,Number(dpr)||1),base=Math.min(dpi,1600/width,Math.sqrt(1300000/(width*height)))
+ const detail=Math.max(base,Math.min(dpi,3,2160/Math.max(width,height),Math.sqrt(2073600/(width*height))))
+ const moving=base*Math.min(1,Math.max(.46,deviceScale))
+ // Balanced keeps silhouettes legible on low-DPR screens; truly slow devices can still choose
+ // the original throughput-first range. Never exceed the old automatic full-resolution budget.
+ const scale=mode==='detail'||inspect?detail:mode==='speed'||relief?moving:
+  Math.min(base,Math.max(moving,Math.min(.72,base),base*.63))
+ return [Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale))]
+}
+
+// Distinguish persistent overload at the bottom of the pixel budget from an isolated
+// compile, resize, paused redraw, or hidden-tab gap. The regular governor proves headroom.
+export function flightPixelRelief(){
+ let pressure=0,active=false
+ return (seconds,q)=>{
+  if(!(seconds>0)||!Number.isFinite(seconds))return active
+  const t=Math.min(seconds,.14)
+  if(active){if(q>=.7){active=false;pressure=0}}
+  else if(q<=.58&&seconds>1/16){pressure+=t;if(pressure>=3.5)active=true}
+  else pressure=Math.max(0,pressure-2*t)
+  return active
+ }
+}
+
 // 连续轨道镜头，机位变化不改变航线与时钟。
 export function tourShot(progress){
  const keys=[[0,0,-.09,1],[.12,.22,-.13,1.23],[.24,1.16,-.11,.82],

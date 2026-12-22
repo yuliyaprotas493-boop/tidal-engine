@@ -1,5 +1,5 @@
 import {localGround,terrainEnvelope} from './local-ground.mjs'
-import {townLots,flightBudget,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
@@ -763,7 +763,7 @@ export async function makeWorld(canvas,alpine=false){
   const x=Math.floor((p.lon-15)/18*width),y=Math.floor((60-p.lat)/9*height)
   return names[codes[y*width+x]]||'地表未知'
  }
- const budget=flightBudget()
+ const budget=flightBudget(),rescue=flightPixelRelief()
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
@@ -779,7 +779,10 @@ export async function makeWorld(canvas,alpine=false){
   const roll=steady?0:-lag*.057
   const heading=p.yaw-follow+p.side
   un.roll.value=roll
-  const w=Math.round(quality*Math.min(1600,innerWidth*devicePixelRatio,Math.sqrt(1300000*innerWidth/innerHeight))),h=Math.round(w*innerHeight/innerWidth)
+  const saving=rescue(elapsed,quality)
+  const [w,h]=flightResolution(innerWidth,innerHeight,devicePixelRatio,quality,p.displayMode,p.inspectFrame,saving)
+  const notice=saving&&p.displayMode==='auto'?'1':''
+  if((canvas.dataset.pixelRelief||'')!==notice)canvas.dataset.pixelRelief=notice
   const u=alpine?(p.lon-18.8)/2.4:(p.lon-15)/18,v=alpine?(p.lat-48.4)/1.8:(p.lat-51)/9
   un.scaleUV.value.set(1/((alpine?266.868:2001.51)*Math.cos(p.lat*Math.PI/180)),1/(alpine?200.151:1000.755))
   const lateral=(p.pilot?.x??0)*.001
