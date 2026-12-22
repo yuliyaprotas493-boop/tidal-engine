@@ -97,6 +97,9 @@ jobs:
             exit 1
           fi
 
+      - name: Build opt-in geographic WebGPU example (not a default download)
+        run: sh experience/engine/scripts/build_geo_pilot.sh
+
       - name: Build Atlas WASM & enforce size budget (<= 3 MB)
         shell: bash
         run: bash experience/atlas/build.sh
@@ -107,6 +110,10 @@ jobs:
           name: tidal-engine-web-${{ github.sha }}
           path: |
             experience/web/index.html
+            experience/web/geo-pilot.html
+            experience/web/geo-pilot-poses.json
+            experience/web/geo-pilot-pkg/passage_geo_pilot.js
+            experience/web/geo-pilot-pkg/passage_geo_pilot_bg.wasm
             experience/web/passage*.js
             experience/web/passage.mjs
             experience/web/formation.mjs
