@@ -578,6 +578,11 @@
           ctx.lineWidth = 0.9;
           ctx.beginPath(); ctx.arc(lxy[0], lxy[1], 11, 0, Math.PI * 2); ctx.stroke();
           ctx.beginPath(); ctx.arc(lxy[0], lxy[1], 20, 0, Math.PI * 2); ctx.stroke();
+        } else if (lm.kind === 'cascade' && !ARID_NO_CASCADE[opts.biomeSlug || 'finland']) {
+          var mistPh = ((typeof opts.nowMs === 'number' ? opts.nowMs : 0) % 2400) / 2400;
+          ctx.strokeStyle = 'rgba(148, 228, 248, ' + ((1 - mistPh) * 0.36).toFixed(2) + ')';
+          ctx.lineWidth = 1.0;
+          ctx.beginPath(); ctx.arc(lxy[0], lxy[1], 5 + mistPh * 9, 0, Math.PI * 2); ctx.stroke();
         }
         ctx.fillStyle = lm.kind === 'pass' ? 'rgba(138, 200, 185, 0.9)' : (lm.kind === 'cascade' ? 'rgba(148, 228, 248, 0.92)' : (lm.kind === 'tarn' ? 'rgba(98, 212, 224, 0.90)' : 'rgba(239, 203, 148, 0.78)'));
         ctx.font = '600 9px ui-monospace, monospace';
@@ -1121,9 +1126,9 @@
 
   // V44/V45 alpine cirque tarns & hanging-valley meltwater cascades proximity (aligned with terrain_material.wgsl)
   var ARID_NO_CASCADE = Object.freeze({ levant: true, egypt: true, sahel: true });
-  function computeCascadeProximity(camX, camZ, worldY, biomeSlug, season, replayActive) {
+  function computeCascadeProximity(camX, camZ, worldY, biomeSlug, season, replayActive, yawRad) {
     var empty = {
-      cascadeDistM: null, cascadeIntensity: 0, sprayIntensity: 0,
+      cascadeDistM: null, cascadeIntensity: 0, sprayIntensity: 0, cascadePan: 0,
       tarnDistM: null, nearCascadeId: null, nearTarnId: null,
       cascadeActive: false, icefall: false
     };
@@ -1134,6 +1139,15 @@
     var c2 = Math.hypot(camX - 1465, camZ - (-1900));
     var cDist = Math.min(c1, c2);
     var nearCascadeId = c1 <= c2 ? 'west-cascade' : 'east-cascade';
+    var nearCx = c1 <= c2 ? -115 : 1465;
+    var nearCz = c1 <= c2 ? -1920 : -1900;
+    var cascadePan = 0;
+    var cHead = headingDegFromYaw(yawRad);
+    if (cHead !== null) {
+      var cBrg = ((Math.atan2(nearCx - camX, -(nearCz - camZ)) * 180) / Math.PI + 360) % 360;
+      var cDiff = ((cBrg - cHead + 540) % 360) - 180;
+      cascadePan = Number(Math.max(-0.85, Math.min(0.85, Math.sin((cDiff * Math.PI) / 180) * 0.85)).toFixed(2));
+    }
     var t1 = Math.hypot(camX - (-260), camZ - (-2380));
     var t2 = Math.hypot(camX - 1520, camZ - (-2320));
     var tDist = Math.min(t1, t2);
@@ -1148,6 +1162,7 @@
       cascadeDistM: Math.round(cDist),
       cascadeIntensity: Number(cInt.toFixed(3)),
       sprayIntensity: Number(sprayInt.toFixed(3)),
+      cascadePan: cascadePan,
       tarnDistM: Math.round(tDist),
       nearCascadeId: nearCascadeId,
       nearTarnId: nearTarnId,

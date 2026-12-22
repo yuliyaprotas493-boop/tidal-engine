@@ -141,6 +141,11 @@
       var precipLayer = noiseLayer('highpass', 1800, 0.7);
       var warmBed = noiseLayer('lowpass', 150, 0.9);
       var ridgeLayer = noiseLayer('bandpass', 580, 2.4);
+      var cascadeLayer = noiseLayer('bandpass', 620, 0.78);
+      var cascadePan = (typeof ctx.createStereoPanner === 'function') ? ctx.createStereoPanner() : null;
+      if (cascadePan) {
+        try { cascadeLayer.gain.disconnect(); cascadeLayer.gain.connect(cascadePan); cascadePan.connect(masterFilter); } catch (_) {}
+      }
 
       // Gentle slow LFO on water shore rhythm
       var lfo = ctx.createOscillator();
@@ -160,6 +165,8 @@
         precipLayer: precipLayer,
         warmBed: warmBed,
         ridgeLayer: ridgeLayer,
+        cascadeLayer: cascadeLayer,
+        cascadePan: cascadePan,
         lfo: lfo
       };
     }
@@ -285,6 +292,19 @@
         setParam(nodes.ridgeLayer.filt.frequency, 480 + orographicLift * 360 + ridgeShear * 220, 0.20);
         setParam(nodes.ridgeLayer.filt.Q, 1.8 + orographicLift * 1.4, 0.22);
         setParam(nodes.ridgeLayer.gain.gain, ridgeEnergy * 0.34, 0.22);
+      }
+    }
+
+    function setCascadeAcoustics(c) {
+      if (!nodes || !nodes.cascadeLayer || !ctx) return;
+      var intens = (c && typeof c.intensity === 'number' && isFinite(c.intensity)) ? clamp01(c.intensity) : 0;
+      var ice = !!(c && c.icefall);
+      setParam(nodes.cascadeLayer.filt.frequency, ice ? 1480 : (540 + intens * 280), 0.28);
+      setParam(nodes.cascadeLayer.filt.Q, ice ? 1.85 : 0.78, 0.28);
+      setParam(nodes.cascadeLayer.gain.gain, (ice ? 0.08 : 0.26) * intens, 0.25);
+      if (nodes.cascadePan && nodes.cascadePan.pan) {
+        var cp = (c && typeof c.pan === 'number' && isFinite(c.pan)) ? Math.max(-0.85, Math.min(0.85, c.pan)) : 0;
+        setParam(nodes.cascadePan.pan, cp, 0.22);
       }
     }
 
@@ -592,6 +612,7 @@
       setListener: setListener,
       setBeds: setBeds,
       setFlightAcoustics: setFlightAcoustics,
+      setCascadeAcoustics: setCascadeAcoustics,
       emit: emit,
       setMuted: setMuted,
       isMuted: function () { return muted; },

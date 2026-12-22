@@ -1323,20 +1323,16 @@ function tick(now){
           ? window.TidalImmersionHud.computeCascadeProximity(
               m.x, m.z, m.y, ab?.slug || 'finland',
               activeSeasonProfile ? activeSeasonProfile.id : 'summer',
-              flightMode
+              flightMode,
+              lastYawRad
             )
           : null;
         window.__cascadeProx = cascProx;
-        if (cascProx && cascProx.cascadeIntensity > 0.08 && !document.hidden && !flightMode) {
-          if (!window.__lastCascadeAudioMs || (now - window.__lastCascadeAudioMs) > 850) {
-            window.__lastCascadeAudioMs = now;
-            soundscape?.emit?.('cascade_rush', {
-              intensity: cascProx.cascadeIntensity,
-              icefall: cascProx.icefall,
-              pan: 0
-            });
-          }
-        }
+        soundscape?.setCascadeAcoustics?.(
+          (cascProx && !document.hidden && !flightMode)
+            ? { intensity: cascProx.cascadeIntensity, icefall: cascProx.icefall, pan: cascProx.cascadePan || 0 }
+            : { intensity: 0, icefall: false, pan: 0 }
+        );
         const disc = expeditionTracker.check({
           biomeSlug: ab?.slug || 'finland',
           replayActive: flightMode,
@@ -1686,7 +1682,8 @@ function drawEcoMinimap(r){
     const activeSlugFx = ['finland','tundra','adriatic','levant','egypt','wadden','alpine','sahel'][currentBiomeIdx] || 'finland';
     const guildFx = window.TidalImmersionHud?.BIOME_WILDLIFE_GUILDS?.[activeSlugFx];
     const skyStyle = guildFx ? guildFx.skyStyle : 'mixed_flock';
-    const panicBoost = (lastRadarObj && lastRadarObj.phase === 'collective_takeoff') ? 2.1 : 1.0;
+    const hawkDivingFx = !!(lastRadarObj && lastRadarObj.raptor && lastRadarObj.raptor[2]);
+    const panicBoost = (lastRadarObj && lastRadarObj.phase === 'collective_takeoff') ? 2.1 : (hawkDivingFx ? 1.75 : 1.0);
     let yawShift = 0;
     if (typeof lastYawRad === 'number') {
       if (prevFxYaw !== null) {
