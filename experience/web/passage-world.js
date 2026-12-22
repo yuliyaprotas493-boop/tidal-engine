@@ -42,7 +42,7 @@ function lazyWingmates(layer,early){
  }
 }
 const common=`
-uniform vec2 origin,scaleUV,heading;
+uniform vec2 origin,scaleUV,heading,roadPhase;
 uniform vec4 detailBounds,detailWeights;
 uniform vec2 tileGrid;
 uniform sampler2D siteCast;uniform vec4 siteCastRect;uniform float siteCastPower;
@@ -309,6 +309,7 @@ void main(){
              .083*(fieldGrain-.5)*(1.-smoothstep(.0015,.015,footprintKm));
  c=mix(c,cropColour,farm*.77);
  c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
+ float visualWet=0.,verge=0.,roughness=.5,aggregate=0.,closeRoad=0.;
  float road=localMap*smoothstep(.03,.64,marks.b);
  // Wide-area 9m markings remain the fallback. The optional current teaching geometry
  // resolves the same road corridors down to 1.875 m/texel without sharpening or widening roads.
@@ -319,11 +320,43 @@ void main(){
   vec2 sampleRoad=texture2D(siteRoad,laneUV).rg;
   float nearEdge=1.-smoothstep(.00045,.0024,footprintKm);
   float coverage=mix(sampleRoad.r,smoothstep(.13,.87,sampleRoad.r),.77*nearEdge);
+  // Georeferenced phase in metres: the fractional origin was reduced on the
+  // CPU before the GPU's f32. Subdecimetre aggregate does not swim as a bird turns.
+  // This is illustrative material, not surveyed 2014 pavement or damage.
+  closeRoad=(1.-smoothstep(19.,42.,eyeAGL))*(1.-smoothstep(.034,.135,dist))*detailRoad;
+  if(closeRoad>.002&&sampleRoad.r>.012){
+   vec2 rel=world(vec2(v.x,-v.z))*scaleUV*vec2(1032114.182,1001880.);
+   vec2 m=roadPhase+rel;
+   // The grain atlas already has mipmaps: detail vanishes as its footprint
+   // becomes subpixel, rather than generating glitter along the road.
+   float metresPerPixel=max(.03125,footprintKm*1000.);
+   float lod=log2(metresPerPixel);
+   float broad=textureLod(grainMap,(m*.25+.5)/512.,max(0.,lod-2.)).r;
+   float pebble=textureLod(grainMap,(m*32.+.5)/512.,max(0.,lod+5.)).r;
+   float middle=textureLod(grainMap,(m*2.+.5)/512.,max(0.,lod+1.)).r;
+   // Do not paint metre-wide grey bruises over dry asphalt. A restrained
+   // stone/binder mix reads at its own scale; subpixel aggregate mips to its mean.
+   roughness=.18*broad+.40*middle+.42*pebble;
+   aggregate=clamp((pebble-.50)*1.6,-.6,.6)*(.68+.32*middle);
+   float edge=4.*sampleRoad.r*(1.-sampleRoad.r);
+   float boundary=sampleRoad.r+(middle-.5)*.36+(pebble-.5)*.16;
+   // Quantisation and survey uncertainty do not define a 1m-wide fuzzy strip.
+   // Keep the centre/nominal width fixed; subpixel shoulder remains filtered.
+   float pixelAA=clamp(metresPerPixel*.85,.035,.19);
+   coverage=mix(coverage,smoothstep(.5-pixelAA,.5+pixelAA,boundary),closeRoad);
+   verge=edge*closeRoad*(.58+.38*middle);
+   visualWet=weatherAir.w*weatherAir.y*(.38+.62*(1.-smoothstep(.27,.73,broad)));
+  }
   road=mix(road,localMap*coverage,detailRoad);
   major=mix(major,smoothstep(.31,.66,sampleRoad.g/max(.009,sampleRoad.r)),detailRoad);
  }
  float stream=localMap*smoothstep(.525,.83,marks.a);
- c=mix(c,mix(mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),mix(vec3(.29,.242,.179),vec3(.129,.133,.126),major)*(.78+.25*fine),detailRoad),road*(1.-water)*mix(.91,.97,detailRoad));
+ vec3 roadTone=mix(vec3(.29,.242,.179),vec3(.129,.133,.126),major)*(.78+.25*fine);
+ roadTone*=1.+closeRoad*(roughness-.5)*mix(.61,.33,major);
+ roadTone+=closeRoad*aggregate*mix(vec3(.093,.078,.052),vec3(.058,.057,.054),major);
+ roadTone=mix(roadTone,mix(vec3(.158,.131,.087),vec3(.095,.140,.065),roughness)*(.81+.43*roughness),verge*.89);
+ roadTone*=1.-visualWet*.22*closeRoad;
+ c=mix(c,mix(mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),roadTone,detailRoad),road*(1.-water)*mix(.91,.97,detailRoad));
  c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
 
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
@@ -348,6 +381,13 @@ void main(){
  c*=(1.+.25*ridge-.32*hollow)*(1.-.17*weatherAir.y*weatherAir.w);
  c+=vec3(.075,.034,.011)*ridge*twilight*shade;
  c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
+ // Wet gravel/asphalt is rougher than open water: restrained broad skylight
+ // at grazing incidence, with no synthetic lane markings or fake puddles.
+ if(visualWet*closeRoad*road>.004){
+  vec3 refl=reflect(d,normal);float grazing=pow(1.-clamp(dot(-d,normal),0.,1.),3.);
+  float film=visualWet*closeRoad*road*(1.-water);
+  c+=skyBase(refl)*film*(.006+.12*grazing)*(.70+.30*roughness);
+ }
  // 城市灯群只出现在建成区，远处按像素足迹衰减。
  vec2 streets=uv0*vec2(21600.,18000.);
  vec2 footprint=fwidth(streets);
@@ -703,7 +743,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const contactOrigin=new T.Vector2()
  const updateContact=contactShadows(marks)
  const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
- for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
+ for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
@@ -907,6 +947,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   un.scaleUV.value.set(1/((alpine?266.868:2001.51)*Math.cos(p.lat*Math.PI/180)),1/(alpine?200.151:1000.755))
   const lateral=(p.pilot?.x??0)*.001
   un.origin.value.set(u+lateral*Math.cos(p.yaw)*un.scaleUV.value.x,v-lateral*Math.sin(p.yaw)*un.scaleUV.value.y)
+  if(un.roadRect.value.z>0.)un.roadPhase.value.set((un.origin.value.x*1032114.182)%2048,(un.origin.value.y*1001880.)%2048);
   un.heading.value.set(Math.sin(heading),Math.cos(heading))
   const up=p.sun.up,az=p.sun.az-heading
   const day=T.MathUtils.smoothstep(up,-.16,.18)

@@ -23,3 +23,18 @@ test('道路窗口与正太阳阴影按世界位置缓存：原地转身不重�
  assert.match(sun,/castDir\.value\.set\(-Math\.sin\(az\)\*shadowLen,-Math\.cos\(az\)\*shadowLen\)/)
  assert.ok(!sun.slice(sun.indexOf('function solarFootprint'),sun.indexOf('function publicSun')).includes('yaw'))
 })
+
+test('路面在附近相机跨网格边界时的毫米相位保持，与远景和私密数据无关',()=>{
+ const shader=fs.readFileSync(root+'passage-world.js','utf8'),tile=512
+ // Compare two camera-relative decompositions of an identical physical point
+ // separated by a wrap, including reverse flight; use actual GLES f32 precision.
+ const wrap=(p,t)=>((p%t)+t)%t,at=(c,p,hz)=>wrap(Math.fround(Math.fround(c%2048)+Math.fround(p-c))*hz,tile)
+ for (const x of [2048,131072,1001472])for(const d of [-.3,-.02,.02,.3]){
+  for(const hz of [.25,2,32]){const a=at(x-.025,x+d,hz),b=at(x+.025,x+d,hz),e=Math.abs(a-b)
+   assert.ok(Math.min(e,tile-e)<.005,'visual phase must not jump across a recenter')}
+ }
+ assert.match(shader,/\.\s*roadPhase\.value\.set\(\(un\.origin\.value\.x\*1032114\.182\)%2048/)
+ assert.match(shader,/smoothstep\(19\.,42\.,eyeAGL\)/)
+ for(const hz of ['.25','2.','32.'])assert.ok(shader.includes('textureLod(grainMap,(m*'+hz+'+.5)/512.'))
+ assert.ok(!shader.includes('fwidth(sampleRoad.r)'))
+})
