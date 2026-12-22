@@ -57,26 +57,26 @@ fn vs_gnoise(px: f32, py: f32) -> f32 {
     (0.5 + 0.72 * (m0 + (m1 - m0) * uy)).clamp(0.0, 1.0)
 }
 
-/// CPU mirror of `outer_mountain_lift` in `terrain_material.wgsl` (V31/V32).
-/// Strictly 0.0 inside `r <= 840 m` (preserves 100% of surveyed Finland DEM core)
+/// CPU mirror of `outer_mountain_lift` in `terrain_material.wgsl` (V34 Monumental Barrier Massif).
+/// Strictly 0.0 inside `r <= 740 m` (preserves 100% of surveyed Finland DEM core, barn, hide & shoreline)
 /// and strictly 0.0 on water (`base_y <= 80.5 m`).
 pub fn outer_mountain_lift(x: f32, z: f32, base_y: f32, biome_fx: [f32; 4]) -> f32 {
     let r = (x * x + z * z).sqrt();
-    let land_env = smoothstep(80.5, 86.5, base_y);
-    let ring_in = smoothstep(840.0, 1580.0, r);
+    let land_env = smoothstep(80.5, 85.0, base_y);
+    let ring_in = smoothstep(740.0, 1420.0, r);
     let edge_r = x.abs().max(z.abs());
-    let ring_out = 1.0 - smoothstep(3750.0, 4450.0, edge_r);
+    let ring_out = 1.0 - smoothstep(3900.0, 4500.0, edge_r);
     let env = land_env * ring_in * ring_out;
     if env <= 0.0005 {
         return 0.0;
     }
 
-    let w1 = vs_gnoise(x * 0.00062 + 4.1, z * 0.00062 - 7.3) - 0.5;
-    let w2 = vs_gnoise(x * 0.00062 - 9.5, z * 0.00062 + 3.8) - 0.5;
-    let pwx = x * 0.00095 + w1 * 1.65;
-    let pwz = z * 0.00095 + w2 * 1.65;
+    // Domain-warped 3-octave ridged multifractal for sharp arêtes, cirques, and eroded gullies
+    let w1 = vs_gnoise(x * 0.00052 + 4.1, z * 0.00052 - 7.3) - 0.5;
+    let w2 = vs_gnoise(x * 0.00052 - 9.5, z * 0.00052 + 3.8) - 0.5;
+    let pwx = x * 0.00088 + w1 * 1.55;
+    let pwz = z * 0.00088 + w2 * 1.55;
 
-    // 3-octave ridged multifractal mountain spines (matches WGSL mat2x2(0.80, -0.60, 0.60, 0.80))
     let r1 = 1.0 - (vs_gnoise(pwx, pwz) * 2.0 - 1.0).abs();
     let p2x = (0.80 * pwx + 0.60 * pwz) * 2.12 + 13.2;
     let p2z = (-0.60 * pwx + 0.80 * pwz) * 2.12 - 6.7;
@@ -84,17 +84,43 @@ pub fn outer_mountain_lift(x: f32, z: f32, base_y: f32, biome_fx: [f32; 4]) -> f
     let p3x = (0.80 * p2x + 0.60 * p2z) * 2.08 - 8.4;
     let p3z = (-0.60 * p2x + 0.80 * p2z) * 2.08 + 15.1;
     let r3 = 1.0 - (vs_gnoise(p3x, p3z) * 2.0 - 1.0).abs();
-    let ridged = r1 * r1 * 0.58 + r2 * r2 * 0.28 + r3 * r3 * 0.14;
+    let ridged = r1 * r1 * 0.56 + r2 * r2 * 0.29 + r3 * r3 * 0.15;
+
+    // V34 Sculpted Pyramidal Hero Peaks + Sweeping Saddle Cols + Layered Foreground Foothills
+    // Distinct triangular summits (not a flat wall) so birds face an unmistakable towering massif
+    // that shrinks dramatically into a sculpted relief range as you climb to 1,500-2,400 m.
+    let d_grand = (((x - 760.0) / 1080.0).powi(2) + ((z + 2520.0) / 960.0).powi(2)).sqrt();
+    let d_west  = (((x + 1380.0) / 980.0).powi(2) + ((z + 2280.0) / 880.0).powi(2)).sqrt();
+    let d_east  = (((x - 2450.0) / 960.0).powi(2) + ((z + 2750.0) / 920.0).powi(2)).sqrt();
+    let d_south = (((x + 620.0) / 1150.0).powi(2) + ((z - 2650.0) / 980.0).powi(2)).sqrt();
+    // Sharp pyramidal peak profiles: (1 - smoothstep) * exp(-d) creates concave alpine slopes & razor summits
+    let p_grand = (-d_grand * 1.18).exp() * (1.0 - smoothstep(1.35, 2.35, d_grand));
+    let p_west  = (-d_west  * 1.22).exp() * (1.0 - smoothstep(1.30, 2.25, d_west)) * 0.84;
+    let p_east  = (-d_east  * 1.25).exp() * (1.0 - smoothstep(1.25, 2.20, d_east)) * 0.78;
+    let p_south = (-d_south * 1.20).exp() * (1.0 - smoothstep(1.30, 2.25, d_south)) * 0.72;
+    let peaks = p_grand.max(p_west).max(p_east).max(p_south);
+
+    // Connecting high mountain spine & glacial pass saddle + foreground layered foothills for 3D parallax
+    let spine_z = -2480.0 + (x * 0.00085).sin() * 280.0;
+    let dz_spine = (z - spine_z) / 760.0;
+    let pass_dx = (x + 280.0) / 460.0;
+    let pass_cut = 1.0 - 0.56 * (-pass_dx * pass_dx).exp();
+    let spine_col = (-dz_spine * dz_spine).exp() * smoothstep(0.0, -900.0, z) * pass_cut * 0.44;
+    let foothill_band = (-((r - 1480.0) / 520.0).powi(2)).exp() * 0.28;
+    let outer_ring = (-((r - 2850.0) / 780.0).powi(2)).exp() * 0.36;
 
     let arid_w = biome_fx[0];
     let snow_w = biome_fx[1];
     let ridge_s = biome_fx[2];
     let mesa = (ridged * 4.0).floor() / 4.0 + smoothstep(0.0, 0.35, fract_gl(ridged * 4.0)) * 0.25;
-    let shape = ridged + (mesa - ridged) * (arid_w * 0.45);
-    let dune_wave = (0.5 + 0.5 * (x * 0.0042 + z * 0.0026 + w1 * 4.5).sin()).powf(1.5);
+    let detail = ridged + (mesa - ridged) * (arid_w * 0.42);
+    let dune_wave = (0.5 + 0.5 * (x * 0.0038 + z * 0.0024 + w1 * 4.2).sin()).powf(1.5);
 
-    let amp = 45.0 + ridge_s * 240.0 + (ridge_s * snow_w) * 340.0;
-    let lift = shape * amp + dune_wave * 95.0 * arid_w;
+    // Monumental biome-calibrated scale:
+    // Finland ~1,080m Nordic massif, Alpine ~1,850m Matterhorn-class wall, Adriatic/Levant ~1,250m, Egypt ~850m
+    let hero_amp = 620.0 + ridge_s * 760.0 + (ridge_s * snow_w) * 580.0;
+    let base_form = peaks.max(spine_col).max(outer_ring).max(foothill_band);
+    let lift = base_form * (0.56 + 0.64 * detail) * hero_amp + dune_wave * 115.0 * arid_w;
     lift * env
 }
 
@@ -266,8 +292,9 @@ impl SpatialBody {
         let dive_ratio = (-self.pitch - 0.08).max(0.0);
         let climb_ratio = (self.pitch - 0.12).max(0.0);
         let dive_boost = dive_ratio * 58.0 + dive_ratio * dive_ratio * 24.0;
-        let base_speed = if inp.role == 2 { 30.0 } else { 24.0 };
-        let desired_speed = (base_speed + dive_boost - climb_ratio * 5.0).clamp(16.0, 92.0);
+        let alt_scale = 1.0 + ((self.position.y - 160.0) / 1400.0).clamp(0.0, 0.90);
+        let base_speed = (if inp.role == 2 { 32.0 } else { 26.0 }) * alt_scale;
+        let desired_speed = (base_speed + dive_boost * alt_scale - climb_ratio * 4.0).clamp(16.0, 145.0);
 
         let wind_drift = Vec3::new(inp.wind_xz[0], 0.0, inp.wind_xz[1]) * (inp.wind_strength * 1.4);
         // Active gravity plunge vector when pitching steeply down even with light forward input
@@ -298,15 +325,15 @@ impl SpatialBody {
         let thermal_lift = if thermal_wave > 0.60 { (thermal_wave - 0.60) * 14.0 } else { 0.0 };
         self.in_thermal = thermal_lift > 0.1;
 
-        // Vertical motion follows 3D aim ray + Space/Shift rapid climb/dive + thermal lift (ceiling 1450 m)
-        let vertical_vel = self.velocity.y + inp.vertical * 26.0 + thermal_lift;
+        // V34: Vertical motion follows 3D aim ray + Space/Shift rapid climb/dive + thermal lift (ceiling 2600 m)
+        let vertical_vel = self.velocity.y + inp.vertical * (30.0 * alt_scale) + thermal_lift;
         let _ground = ground_y(nx, nz).max(inp.water_level_m);
         let (rx, rz) = push_out_obstacles(nx, nz, self.position.y + vertical_vel * dt, 1.4, obstacles);
         let final_g = ground_y(rx, rz).max(inp.water_level_m);
-        let next_y = (self.position.y + vertical_vel * dt).clamp(final_g + 1.8, final_g + 1450.0);
+        let next_y = (self.position.y + vertical_vel * dt).clamp(final_g + 1.8, final_g + 2600.0);
 
         self.position = Vec3::new(rx, next_y, rz);
-        self.soaring_alt_m = (self.position.y - final_g).clamp(1.8, 1450.0);
+        self.soaring_alt_m = (self.position.y - final_g).clamp(1.8, 2600.0);
         self.airspeed_mps = self.velocity.length();
         self.agl_m = self.soaring_alt_m;
         self.wading = false;
@@ -395,7 +422,7 @@ mod tests {
     fn outer_mountain_lift_zero_inside_core_and_on_water() {
         let alpine_fx = [0.0, 0.85, 0.95, 0.0];
         assert_eq!(outer_mountain_lift(0.0, 0.0, 95.0, alpine_fx), 0.0);
-        assert_eq!(outer_mountain_lift(580.0, 580.0, 110.0, alpine_fx), 0.0);
+        assert_eq!(outer_mountain_lift(510.0, 510.0, 110.0, alpine_fx), 0.0);
         assert_eq!(outer_mountain_lift(2400.0, -1800.0, 79.3, alpine_fx), 0.0);
     }
 

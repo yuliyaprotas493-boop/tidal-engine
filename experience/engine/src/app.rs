@@ -1719,13 +1719,16 @@ fn load_real_terrain() -> Terrain {
 /// raw elevations, expanded to a flat triangle list with area-weighted smooth
 /// normals. Vertex color is neutral [1,1,1]: shading is fully procedural.
 fn build_terrain_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
-    let tin = terrain.mesh_with_error(DEM_ERROR_M).expect("DEM terrain has an RTIN grid");
-    let vertex_count = tin.vertices.len();
+    // V34: Full 128x128 regular grid (32,768 tris, exact 129x129 real DEM alignment)
+    // Ensures dense 71 m vertex resolution across the full 9.1 km tile so outer 3D mountain
+    // massifs, arêtes, cliffs, and migratory passes have crisp physical geometry (no RTIN starvation).
+    let grid = terrain.mesh(tile_bounds(), 192);
+    let vertex_count = grid.vertices.len();
     let mut normals = vec![Vec3::ZERO; vertex_count];
-    for tri in tin.indices.chunks_exact(3) {
-        let a = Vec3::from_array(tin.vertices[tri[0] as usize]);
-        let b = Vec3::from_array(tin.vertices[tri[1] as usize]);
-        let c = Vec3::from_array(tin.vertices[tri[2] as usize]);
+    for tri in grid.indices.chunks_exact(3) {
+        let a = Vec3::from_array(grid.vertices[tri[0] as usize]);
+        let b = Vec3::from_array(grid.vertices[tri[1] as usize]);
+        let c = Vec3::from_array(grid.vertices[tri[2] as usize]);
         let n = (b - a).cross(c - a);
         for &i in tri { normals[i as usize] += n; }
     }
@@ -1734,14 +1737,14 @@ fn build_terrain_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
         if v.y < 0.0 { v = -v; }
         *n = v;
     }
-    let mut out = Vec::with_capacity(tin.indices.len());
-    for tri in tin.indices.chunks_exact(3) {
+    let mut out = Vec::with_capacity(grid.indices.len());
+    for tri in grid.indices.chunks_exact(3) {
         for &i in tri {
-            let p = tin.vertices[i as usize];
+            let p = grid.vertices[i as usize];
             out.push(Vertex::new(p, normals[i as usize].to_array(), [1.0, 1.0, 1.0]));
         }
     }
-    (out, tin.triangle_count())
+    (out, grid.indices.len() / 3)
 }
 
 // ---------------------------------------------------------------------------
