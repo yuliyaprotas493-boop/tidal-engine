@@ -60,7 +60,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0})
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
  const shot=$('passageShot')
- const shots=[[0,-.18,1],[1.26,-.135,.76],[-1.26,-.135,.76],[0,-.21,.68]]
+ const shots=[[0,-.09,1],[1.26,-.135,.76],[-1.26,-.135,.76],[0,-.21,.68]]
  const titles=['跟飞','右侧','左侧','近景']
  shot.onclick=()=>{
   preset=(preset+1)%shots.length

@@ -125,7 +125,7 @@ export function flightClock(rate){
 
 // 相对镜头朝向，左右转动不会改写航点或航速。
 export function escortCamera(){
- const camera={side:0,pitch:-.18,range:1}
+ const camera={side:0,pitch:-.09,range:1}
  const goal={...camera}
  const limit=(v,a,b)=>Math.min(b,Math.max(a,v))
  return {

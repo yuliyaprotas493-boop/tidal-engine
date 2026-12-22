@@ -60,16 +60,16 @@ test('公开教学路线独立于历史定位，始终在底图范围内',async(
  }
 })
 
-test('地形和分类图使用独立分辨率，单通道数据可供着色器直接取样',()=>{
+test('地形、分类和模拟材质的尺寸与通道符合着色器约定',()=>{
  const {readFileSync}=require('node:fs')
  const {join}=require('node:path')
- for(const [file,width,height] of [['relief.png',3072,2560],['land.png',3600,3000]]){
+ for(const [file,width,height,format=0] of [['relief.png',3072,2560],['land.png',3600,3000],['surface.png',1536,1536,2],['woodland.png',768,768,2]]){
   const bytes=readFileSync(join(__dirname,'../experience/web',file))
   assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a')
   assert.equal(bytes.readUInt32BE(16),width)
   assert.equal(bytes.readUInt32BE(20),height)
   assert.equal(bytes[24],8)
-  assert.equal(bytes[25],0)
+  assert.equal(bytes[25],format)
  }
 })
 

@@ -71,18 +71,27 @@ export class FlightLayer{
   const cam=this.camera
   cam.aspect=w/h;cam.fov=(.66+.10*clamp((950-alt)/650,0,1))*180/Math.PI
   cam.updateProjectionMatrix();cam.rotation.set(pitch,-look,roll,'YXZ')
-  const range=rangeScale*(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
+  const range=(solar ? .83 : 1)*rangeScale*(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
   const sunHour=(hour-12)*Math.PI/12
   this.sun.position.set(-Math.sin(sunHour),.15+.46*Math.cos(sunHour),.86*Math.cos(sunHour)-.08).applyAxisAngle(new T.Vector3(0,1,0),yaw)
-  if(solar)this.sun.position.copy(solar)
+  if(solar){
+   this.sun.position.copy(solar)
+   // 低照度镜头的冷色轮廓补光，独立于天文太阳方向。
+   if(!this.rim){
+    this.rim=new T.DirectionalLight(0xb1d9ff,1)
+    this.scene.add(this.rim)
+   }
+   this.rim.position.set(-.7,.48,-1.)
+   this.rim.intensity=1.42*(1-clamp((solar.y+.16)/.34,0,1))
+  }
   this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)
   this.sky.intensity=.26+clamp((this.sun.position.y+.12)*3,0,1.38)
   if(solar){
    const light=clamp((solar.y+.16)/.34,0,1)
    const dusk=Math.exp(-((solar.y+.035)**2)/.007)
-   this.sky.color.setRGB(.29+.48*light+.19*dusk,.44+.41*light,.73+.22*light)
+   this.sky.color.setRGB(.49+.28*light+.19*dusk,.63+.22*light,.90+.05*light)
    this.sky.groundColor.setRGB(.16+.36*light,.17+.28*light,.22+.13*light)
-   this.sky.intensity=.51+light*.92
+   this.sky.intensity=1.19+light*.32
    this.sun.color.setRGB(1,.86-.4*dusk,.7-.51*dusk)
   }
   flock.step(dt,steer,lift,coast)
