@@ -24,3 +24,9 @@ test('real roof shadows, unsurveyed sites, missing weather, night, and high flig
  assert.equal(queries,1);assert.equal(U.woodSunGain.value,0);assert.equal(U.siteCast.value,prior);
  x.dispose();assert.equal(U.siteCast.value,prior)
 })
+test('a mixed deployment never statically requires the new optional export',()=>{
+ const text=require('node:fs').readFileSync(require('node:path').join(__dirname,'../experience/web/passage-world.js'),'utf8');
+ assert.match(text,/import \* as woodlandOptics from '.\/passage-woodland.js'/);
+ assert.match(text,/woodlandOptics\.forestSun\?\.\(/);
+ assert.doesNotMatch(text,/import\s*\{[^}]*\bforestSun\b[^}]*\}\s*from ['"]\.\/passage-woodland.js/)
+})

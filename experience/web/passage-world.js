@@ -13,7 +13,8 @@ import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {riisaStudyCover} from './study-cover.mjs'
 import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
 import {standSurvey,STAND} from './stand-survey.mjs'
-import {drawWoodland,forestSun} from './passage-woodland.js'
+import * as woodlandOptics from './passage-woodland.js'
+const {drawWoodland}=woodlandOptics
 import * as T from 'three'
 import {makeChaseArm,projectWorldOffset} from './passage-camera.js'
 import {FlightLayer} from '../flight-studio/flock.js'
@@ -1070,7 +1071,10 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
     cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&groveCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
- const canopyLight=forestSun(T,un,woodland,trees.field,sampleFloor,canopy,layer.r,{region:STAND,direct:cloudDirectRatio});
+ // A previous cached woodland module can still draw every tree: only omit
+ // the optional sunlight pass, rather than rejecting the entire module graph.
+ un.woodSunRect={value:new T.Vector4()};un.woodSunGain={value:0};
+ const canopyLight=typeof cloudDirectRatio==='function'?woodlandOptics.forestSun?.(T,un,woodland,trees.field,sampleFloor,canopy,layer.r,{region:STAND,direct:cloudDirectRatio}):null;
  const forest=forestSafety(trees.field,sampleFloor,alpine)
  trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
  let lastNear=-1
@@ -1313,9 +1317,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
-  canopyLight.release();
+  canopyLight?.release();
   village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,p);
-  if(publicTeaching&&!alpine&&p.displayMode!=='speed'&&(!saving||p.displayMode!=='auto'||p.inspectFrame)&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999)canopyLight.update(un.origin.value.x,un.origin.value.y,clearance,p.sun,weather,terrainRevision+":"+canopyRevision);
+  if(canopyLight&&publicTeaching&&!alpine&&p.displayMode!=='speed'&&(!saving||p.displayMode!=='auto'||p.inspectFrame)&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999)canopyLight.update(un.origin.value.x,un.origin.value.y,clearance,p.sun,weather,terrainRevision+":"+canopyRevision);
   if(alpine)canvas.dataset.houses='0'
   else{
    houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
@@ -1367,7 +1371,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   treeSweep:trees.sweep,
   dispose(){
   disposed=true;gooseShadow.dispose();clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  canopyLight.dispose();contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
+  canopyLight?.dispose();contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
