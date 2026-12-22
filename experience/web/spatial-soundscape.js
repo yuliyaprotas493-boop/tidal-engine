@@ -334,6 +334,111 @@
         } catch (_) {}
         return;
       }
+      if (kind === 'flock_takeoff_wave') {
+        try {
+          var tw = ctx.currentTime || 0;
+          var count = Math.min(8, Math.max(4, (payload && payload.count) || 6));
+          for (var wi = 0; wi < count; wi++) {
+            var dt = wi * 0.075 + (wi % 2) * 0.025;
+            var wo = ctx.createOscillator();
+            wo.type = 'triangle';
+            wo.frequency.setValueAtTime(128 + (wi % 3) * 18, tw + dt);
+            wo.frequency.exponentialRampToValueAtTime(50, tw + dt + 0.19);
+            var wg = ctx.createGain();
+            wg.gain.setValueAtTime(0.001, tw + dt);
+            wg.gain.linearRampToValueAtTime(0.095, tw + dt + 0.03);
+            wg.gain.exponentialRampToValueAtTime(0.001, tw + dt + 0.22);
+            wo.connect(wg);
+            wg.connect(masterFilter);
+            wo.start(tw + dt);
+            wo.stop(tw + dt + 0.24);
+          }
+          // Urgent goose alarm double-honk harmonic
+          var ho = ctx.createOscillator();
+          ho.type = 'sawtooth';
+          ho.frequency.setValueAtTime(420, tw + 0.05);
+          ho.frequency.linearRampToValueAtTime(510, tw + 0.18);
+          ho.frequency.linearRampToValueAtTime(380, tw + 0.34);
+          var hf = ctx.createBiquadFilter();
+          hf.type = 'bandpass'; hf.frequency.value = 920; hf.Q.value = 3.2;
+          var hg = ctx.createGain();
+          hg.gain.setValueAtTime(0.001, tw + 0.05);
+          hg.gain.linearRampToValueAtTime(0.055, tw + 0.09);
+          hg.gain.exponentialRampToValueAtTime(0.001, tw + 0.38);
+          ho.connect(hf); hf.connect(hg); hg.connect(masterFilter);
+          ho.start(tw + 0.05); ho.stop(tw + 0.40);
+        } catch (_) {}
+        return;
+      }
+      if (kind === 'raptor_dive') {
+        try {
+          var tr = ctx.currentTime || 0;
+          var ro = ctx.createOscillator();
+          ro.type = 'sine';
+          ro.frequency.setValueAtTime(1920, tr);
+          ro.frequency.exponentialRampToValueAtTime(1140, tr + 0.46);
+          var rg = ctx.createGain();
+          rg.gain.setValueAtTime(0.001, tr);
+          rg.gain.linearRampToValueAtTime(0.052, tr + 0.06);
+          rg.gain.exponentialRampToValueAtTime(0.001, tr + 0.52);
+          ro.connect(rg); rg.connect(masterFilter);
+          ro.start(tr); ro.stop(tr + 0.55);
+        } catch (_) {}
+        return;
+      }
+      if (kind === 'wildlife_call') {
+        try {
+          var tk = ctx.currentTime || 0;
+          var guild = (payload && payload.guild) || 'goose';
+          var vol = clamp01(payload && typeof payload.gain === 'number' ? payload.gain : 0.65);
+          var co = ctx.createOscillator();
+          var cf = ctx.createBiquadFilter();
+          cf.type = 'bandpass';
+          var cg = ctx.createGain();
+          var dur = 0.32;
+          if (guild === 'wader') {
+            co.type = 'sine';
+            co.frequency.setValueAtTime(2150, tk);
+            co.frequency.exponentialRampToValueAtTime(1620, tk + 0.24);
+            cf.frequency.value = 1900; cf.Q.value = 2.0;
+            dur = 0.28;
+          } else if (guild === 'raptor') {
+            co.type = 'triangle';
+            co.frequency.setValueAtTime(1680, tk);
+            co.frequency.exponentialRampToValueAtTime(1180, tk + 0.42);
+            cf.frequency.value = 1450; cf.Q.value = 2.6;
+            dur = 0.46;
+          } else if (guild === 'crane') {
+            co.type = 'sawtooth';
+            co.frequency.setValueAtTime(640, tk);
+            co.frequency.linearRampToValueAtTime(790, tk + 0.16);
+            co.frequency.linearRampToValueAtTime(610, tk + 0.38);
+            cf.frequency.value = 740; cf.Q.value = 3.5;
+            dur = 0.42;
+          } else {
+            // goose conversational foraging / cruising honk
+            co.type = 'sawtooth';
+            co.frequency.setValueAtTime(355, tk);
+            co.frequency.linearRampToValueAtTime(435, tk + 0.12);
+            co.frequency.linearRampToValueAtTime(340, tk + 0.26);
+            cf.frequency.value = 780; cf.Q.value = 2.8;
+            dur = 0.30;
+          }
+          cg.gain.setValueAtTime(0.0008, tk);
+          cg.gain.linearRampToValueAtTime(0.044 * vol, tk + 0.045);
+          cg.gain.exponentialRampToValueAtTime(0.0008, tk + dur);
+          co.connect(cf); cf.connect(cg);
+          if (typeof ctx.createStereoPanner === 'function' && payload && typeof payload.pan === 'number') {
+            var sp = ctx.createStereoPanner();
+            sp.pan.value = Math.max(-0.85, Math.min(0.85, payload.pan));
+            cg.connect(sp); sp.connect(masterFilter);
+          } else {
+            cg.connect(masterFilter);
+          }
+          co.start(tk); co.stop(tk + dur + 0.03);
+        } catch (_) {}
+        return;
+      }
       if (kind !== 'wing_flap') return;
       if (!payload || !Array.isArray(payload.pos) || payload.pos.length !== 3) return;
       try {

@@ -609,10 +609,33 @@
       }
     }
 
-    // Patrolling raptor marker
+    // Ecological alert / collective takeoff expanding ripple ring around startled flock
+    if ((radar.phase === 'alert' || radar.phase === 'collective_takeoff') && Array.isArray(radar.birds) && radar.birds.length > 0) {
+      var fcx = 0, fcz = 0;
+      for (var fi = 0; fi < radar.birds.length; fi++) { fcx += radar.birds[fi][0]; fcz += radar.birds[fi][1]; }
+      var fxy = mapPt(fcx / radar.birds.length, fcz / radar.birds.length);
+      var pulseT = ((num(opts.nowMs) || 0) % 1400) / 1400;
+      var rad = 6 + pulseT * (radar.phase === 'collective_takeoff' ? 22 : 14);
+      ctx.strokeStyle = radar.phase === 'collective_takeoff'
+        ? 'rgba(235,134,104,' + (0.72 * (1 - pulseT)).toFixed(3) + ')'
+        : 'rgba(239,203,148,' + (0.62 * (1 - pulseT)).toFixed(3) + ')';
+      ctx.lineWidth = radar.phase === 'collective_takeoff' ? 1.6 : 1.2;
+      ctx.beginPath();
+      ctx.arc(fxy[0], fxy[1], rad, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Patrolling / diving raptor marker with live dive halo
     if (Array.isArray(radar.raptor)) {
       var rxy = mapPt(radar.raptor[0], radar.raptor[1]);
       if (rxy[0] >= 3 && rxy[0] <= w - 3 && rxy[1] >= 3 && rxy[1] <= h - 3) {
+        if (radar.raptor[2]) {
+          ctx.strokeStyle = 'rgba(235,124,98,0.68)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(rxy[0], rxy[1], 7.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.fillStyle = '#db7c62';
         ctx.beginPath();
         ctx.arc(rxy[0], rxy[1], radar.raptor[2] ? 3.8 : 2.8, 0, Math.PI * 2);
@@ -1061,6 +1084,86 @@
     };
   }
 
+
+  // Distinct wildlife guilds & flight styles across the 8 Afro-Palearctic biomes
+  var BIOME_WILDLIFE_GUILDS = Object.freeze({
+    finland:  Object.freeze({ primary: 'goose',  secondary: 'wader',  skyStyle: 'mixed_flock', labelZh: '白颊黑雁 · 湿地涉禽' }),
+    tundra:   Object.freeze({ primary: 'goose',  secondary: 'raptor', skyStyle: 'v_formation', labelZh: '苔原雁群 · 雪鸮猛禽' }),
+    wadden:   Object.freeze({ primary: 'wader',  secondary: 'goose',  skyStyle: 'darting',     labelZh: '蛎鹬涉禽群 · 滩涂雁群' }),
+    alpine:   Object.freeze({ primary: 'raptor', secondary: 'goose',  skyStyle: 'thermal_circling', labelZh: '高山金雕 · 越岭雁阵' }),
+    adriatic: Object.freeze({ primary: 'wader',  secondary: 'raptor', skyStyle: 'darting',     labelZh: '海鸥剪水鹱 · 崖壁猛禽' }),
+    levant:   Object.freeze({ primary: 'crane',  secondary: 'raptor', skyStyle: 'thermal_circling', labelZh: '白鹳灰鹤群 · 裂谷猛禽' }),
+    egypt:    Object.freeze({ primary: 'crane',  secondary: 'wader',  skyStyle: 'thermal_circling', labelZh: '尼罗河鹭群 · 绿洲水鸟' }),
+    sahel:    Object.freeze({ primary: 'crane',  secondary: 'wader',  skyStyle: 'mixed_flock', labelZh: '冠鹤鸭群 · 泛滥平原水鸟' })
+  });
+
+  // Living multi-species ecological director: reacts immediately to flock panic & raptor dives,
+  // and weaves natural biome-specific wildlife calls when flying below 420m AGL.
+  function createWildlifeChorus(opts) {
+    opts = opts || {};
+    var minGapMs = (typeof opts.minGapMs === 'number' && opts.minGapMs > 500) ? opts.minGapMs : 6800;
+    var prevPhase = null;
+    var prevRaptorDive = false;
+    var lastCallMs = -1e9;
+    var callSeq = 0;
+
+    function update(ctx, nowMs) {
+      ctx = ctx || {};
+      nowMs = typeof nowMs === 'number' ? nowMs : 0;
+      if (ctx.replayActive) return [];
+      var events = [];
+      var phase = ctx.phase || null;
+      var raptorDive = !!ctx.raptorDive;
+      var aglM = num(ctx.aglM);
+      var slug = ctx.biomeSlug || 'finland';
+      var guildInfo = BIOME_WILDLIFE_GUILDS[slug] || BIOME_WILDLIFE_GUILDS.finland;
+
+      // 1. Immediate high-energy flock panic cascade on transition into collective_takeoff
+      if (phase === 'collective_takeoff' && prevPhase !== 'collective_takeoff') {
+        events.push({
+          kind: 'flock_takeoff_wave',
+          payload: { count: Math.min(8, Math.max(5, ctx.birdCount || 6)) },
+          whisper: {
+            kicker: '生态动态 · 集体惊飞',
+            text: '警戒哨兵发出信号后整群在 1 秒内同步振翅升空，以密集队形干扰捕食者锁定。'
+          }
+        });
+      }
+      // 2. Immediate raptor dive screech on transition into hawk dive
+      if (raptorDive && !prevRaptorDive) {
+        events.push({
+          kind: 'raptor_dive',
+          payload: { biomeSlug: slug },
+          whisper: {
+            kicker: '生态动态 · 猛禽俯冲',
+            text: '毛脚鵟收拢双翼沿气流高速俯冲掠过草甸，瞬间拉高整片湿地的警戒张力。'
+          }
+        });
+      }
+      prevPhase = phase;
+      prevRaptorDive = raptorDive;
+
+      // 3. Organic biome-specific multi-species calls (attenuates cleanly above 420m AGL)
+      if ((aglM === null || aglM < 420) && (nowMs - lastCallMs >= minGapMs)) {
+        lastCallMs = nowMs;
+        callSeq++;
+        var pickGuild = (callSeq % 3 === 0) ? guildInfo.secondary : guildInfo.primary;
+        var altGain = aglM === null ? 0.65 : Math.max(0.18, 1 - aglM / 460);
+        var pan = Math.sin(callSeq * 2.17) * 0.72;
+        events.push({
+          kind: 'wildlife_call',
+          payload: { guild: pickGuild, gain: Number(altGain.toFixed(2)), pan: Number(pan.toFixed(2)) }
+        });
+      }
+      return events;
+    }
+
+    return {
+      update: update,
+      reset: function () { prevPhase = null; prevRaptorDive = false; lastCallMs = -1e9; }
+    };
+  }
+
   var api = {
     MINIMAP_RECT: MINIMAP_RECT,
     BIOME_WHISPERS: BIOME_WHISPERS,
@@ -1081,6 +1184,8 @@
     createWorldDirector: createWorldDirector,
     EXPEDITION_MOMENTS: EXPEDITION_MOMENTS,
     createExpeditionTracker: createExpeditionTracker,
+    BIOME_WILDLIFE_GUILDS: BIOME_WILDLIFE_GUILDS,
+    createWildlifeChorus: createWildlifeChorus,
     computeFlightKinematics: computeFlightKinematics,
     computeChapterSegments: computeChapterSegments,
     formatChapterCaption: formatChapterCaption,

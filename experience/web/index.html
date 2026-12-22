@@ -709,6 +709,7 @@ const worldDirector = window.TidalImmersionHud && window.TidalImmersionHud.creat
 let lastDirectedSun = -1, manualLightOverride = false;
 const expeditionTracker = window.TidalImmersionHud && window.TidalImmersionHud.createExpeditionTracker ? window.TidalImmersionHud.createExpeditionTracker() : null;
 const flightTrail = [];
+const wildlifeChorus = window.TidalImmersionHud && window.TidalImmersionHud.createWildlifeChorus ? window.TidalImmersionHud.createWildlifeChorus({ minGapMs: 7200 }) : null;
 const chapterPlayer = window.TidalChapterPlayer ? window.TidalChapterPlayer.createPlayer(window.TidalChapterTable) : null;
 const SEASON_ORDER = ['auto', 'winter', 'autumn', 'spring', 'summer'];
 let currentBiomeIdx = 0, seasonMode = 'auto', activeSeasonProfile = null;
@@ -1330,6 +1331,21 @@ function tick(now){
           soundscape?.emit?.('discovery_chime', { freqHz: disc.freqHz });
         }
       }
+      // Living multi-species wildlife chorus & predator/flock dynamic reaction
+      if (wildlifeChorus && !document.hidden && !flightMode) {
+        const wEvents = wildlifeChorus.update({
+          biomeSlug: ab?.slug || 'finland',
+          replayActive: flightMode,
+          phase: lastRadarObj ? lastRadarObj.phase : null,
+          raptorDive: !!(lastRadarObj && lastRadarObj.raptor && lastRadarObj.raptor[2]),
+          birdCount: lastRadarObj && Array.isArray(lastRadarObj.birds) ? lastRadarObj.birds.length : 0,
+          aglM: lastKinematics ? lastKinematics.aglM : lastAglM
+        }, now);
+        for (const ev of wEvents) {
+          soundscape?.emit?.(ev.kind, ev.payload);
+          if (ev.whisper) whisperDirector?.trigger('wl-' + ev.kind, ev.whisper.kicker, ev.whisper.text, now, true);
+        }
+      }
       // Evaluate breathing scientific whisper
       if (!document.hidden) {
         renderWhisper(now, {
@@ -1434,7 +1450,7 @@ function drawEcoMinimap(r){
         if (flightTrail.length > 64) flightTrail.shift();
       }
     }
-    mmInfo = window.TidalImmersionHud.drawRectMinimap(mctx, lw, lh, r, null, { zoomMode: minimapZoomMode, aglM: lastAglM, biomeSlug: activeSlug, wind: window.__weatherState ? window.__weatherState.wind : null, trail: flightTrail });
+    mmInfo = window.TidalImmersionHud.drawRectMinimap(mctx, lw, lh, r, null, { zoomMode: minimapZoomMode, aglM: lastAglM, biomeSlug: activeSlug, wind: window.__weatherState ? window.__weatherState.wind : null, trail: flightTrail, nowMs: performance.now() });
   }
   if($('staminaFill'))$('staminaFill').style.width=Math.round((r.stamina??1)*100)+'%';
   if($('energyTxt'))$('energyTxt').textContent='雁群 '+Math.round((r.energy??0.7)*100)+'%';
@@ -1521,6 +1537,19 @@ function drawEcoMinimap(r){
     spd: 0.008 + Math.random() * 0.012,
     len: 28 + Math.random() * 44
   }));
+  // Distant atmospheric multi-species sky flocks (distinct behavior per biome: thermal circling, darting shorebirds, V-formation)
+  const skyBirds = Array.from({length: 14}, (_, i) => ({
+    x: Math.random(),
+    y: 0.08 + Math.random() * 0.34,
+    ang: (i / 14) * Math.PI * 2,
+    rad: 0.045 + (i % 4) * 0.018,
+    cx: 0.22 + (i % 3) * 0.28,
+    cy: 0.16 + (i % 2) * 0.12,
+    spd: 0.00055 + (i % 5) * 0.00022,
+    flap: Math.random() * Math.PI * 2,
+    sz: 3.2 + (i % 3) * 1.4,
+    group: i < 5 ? 'circler' : (i < 10 ? 'darter' : 'vform')
+  }));
   const motes = Array.from({length: 46}, () => ({
     x: Math.random(),
     y: Math.random(),
@@ -1591,6 +1620,51 @@ function drawEcoMinimap(r){
           ctx.beginPath(); ctx.arc(m.x * cw, m.y * ch, 1.2 + 1.4 * m.z, 0, Math.PI * 2); ctx.fill();
         }
       }
+    }
+    // 0b. Distant multi-species living sky silhouettes (distinct biome guild behaviors)
+    const activeSlugFx = ['finland','tundra','adriatic','levant','egypt','wadden','alpine','sahel'][currentBiomeIdx] || 'finland';
+    const guildFx = window.TidalImmersionHud?.BIOME_WILDLIFE_GUILDS?.[activeSlugFx];
+    const skyStyle = guildFx ? guildFx.skyStyle : 'mixed_flock';
+    const panicBoost = (lastRadarObj && lastRadarObj.phase === 'collective_takeoff') ? 2.1 : 1.0;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < skyBirds.length; i++) {
+      const b = skyBirds[i];
+      let bx = 0, by = 0, flapFreq = 0.09, wingSpan = b.sz;
+      if (skyStyle === 'thermal_circling' || (skyStyle === 'mixed_flock' && b.group === 'circler')) {
+        // Eagles / Storks / Cranes: slow majestic thermal spirals with wide wings
+        b.ang += 0.0045 * panicBoost;
+        bx = (b.cx + Math.cos(b.ang) * b.rad) * cw;
+        by = (b.cy + Math.sin(b.ang) * b.rad * 0.42) * ch;
+        flapFreq = 0.035;
+        wingSpan = b.sz * 1.45;
+      } else if (skyStyle === 'darting' || (skyStyle === 'mixed_flock' && b.group === 'darter')) {
+        // Shorebirds / Gulls / Swallows: rapid agile undulating swoops
+        b.x += b.spd * 2.1 * panicBoost;
+        if (b.x > 1.08) b.x = -0.08;
+        b.flap += 0.18 * panicBoost;
+        bx = b.x * cw;
+        by = (b.y + Math.sin(b.x * 16 + i) * 0.025) * ch;
+        flapFreq = 0.22;
+        wingSpan = b.sz * 0.85;
+      } else {
+        // Migratory V-formation geese gliding across the far horizon
+        b.x += b.spd * 1.25 * panicBoost;
+        if (b.x > 1.12) b.x = -0.12;
+        const rank = (i % 5) - 2;
+        bx = (b.x - Math.abs(rank) * 0.012) * cw;
+        by = (0.18 + rank * 0.014) * ch;
+        flapFreq = 0.11;
+        wingSpan = b.sz * 1.05;
+      }
+      b.flap += flapFreq;
+      const lift = Math.sin(b.flap) * wingSpan * 0.42;
+      ctx.strokeStyle = 'rgba(22,30,34,0.34)';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(bx - wingSpan, by - lift);
+      ctx.quadraticCurveTo(bx - wingSpan * 0.4, by - wingSpan * 0.35, bx, by);
+      ctx.quadraticCurveTo(bx + wingSpan * 0.4, by - wingSpan * 0.35, bx + wingSpan, by - lift);
+      ctx.stroke();
     }
     if (!airborne) return;
     const fx = lastKinematics.fx;
