@@ -622,3 +622,13 @@ test('R9: index.html wires #immFlywayStrip, #hudTimeOfDay, T/M/C shortcuts, and 
   assert.ok(html.includes("if(k==='m'&&!flightMode)"));
   assert.ok(html.includes("engine.set_sun_phase?.(prof.sunPhase)"));
 });
+
+test('R10: index.html preserves safe non-game-mode boot (0f22305), adds #immBootBanner error fallback & auto-immersive on ready', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('<body>'), 'static body must not hardcode game-mode so boot errors are never hidden');
+  assert.ok(!html.includes('<body class="game-mode">'));
+  assert.ok(html.includes('id="immBootBanner"'));
+  assert.ok(html.includes('id="immLaunchHint"'));
+  assert.ok(html.includes("new URLSearchParams(location.search).get('panel') === '1'"));
+  assert.ok(html.includes("document.body.classList.remove('game-mode');syncGameModeLabel();"));
+});
