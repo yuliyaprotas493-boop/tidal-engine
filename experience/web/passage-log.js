@@ -91,5 +91,80 @@ export async function mapView(canvas,points){
   g.fill();g.stroke();g.restore()
   return coverAt(p)
  }
- return {coverAt,render}
+ return {coverAt,render,codes,width:w,height:h}
+}
+
+// 北向朝上。底图复用已经解码的地表数据，首次打开时才生成。
+export function makeInset(canvas,points,route,world,alpine){
+ const {codes,width,height}=world
+ const lon=points.map(p=>p.lon),lat=points.map(p=>p.lat)
+ const midX=(Math.min(...lon)+Math.max(...lon))/2
+ const midY=(Math.min(...lat)+Math.max(...lat))/2
+ const factor=Math.cos(midY*Math.PI/180)
+ const span=Math.max(.01,(Math.max(...lon)-Math.min(...lon))*factor,Math.max(...lat)-Math.min(...lat))*1.22
+ const size=canvas.width,scale=size/span
+ const x=p=>size/2+(p.lon-midX)*factor*scale,y=p=>size/2-(p.lat-midY)*scale
+ const bg=document.createElement('canvas')
+ bg.width=bg.height=size
+ const c=bg.getContext('2d'),g=canvas.getContext('2d')
+ const pixels=c.createImageData(size,size)
+ const colors={10:0x23453e,20:0x475a42,30:0x68704d,40:0x877451,50:0xad8660,60:0x928b83,80:0x153c55,90:0x45615d}
+ const [west,north,dx,dy]=alpine?[18.8,50.2,2.4,1.8]:[15,60,18,9]
+ for(let j=0;j<size;j++){
+  const row=Math.floor((north-midY+(j-size/2)/scale)/dy*height)
+  for(let i=0;i<size;i++){
+   const col=Math.floor((midX-west+(i-size/2)/scale/factor)/dx*width)
+   const rgb=col>=0&&col<width&&row>=0&&row<height?colors[codes[row*width+col]]:0
+   const v=rgb||0x152b39,k=(j*size+i)*4
+   pixels.data[k]=v>>16;pixels.data[k+1]=(v>>8)&255;pixels.data[k+2]=v&255;pixels.data[k+3]=255
+  }
+ }
+ c.putImageData(pixels,0,0)
+ c.fillStyle='#04122266';c.fillRect(0,0,size,size)
+ const path=[]
+ for(let i=0;i<points.length;i++){
+  const a=points[i]
+  if(i){
+   const b=points[i-1]
+   if(a.time-b.time>5400000)path.push(null)
+   else for(let k=1;k<8;k++){
+    const ms=+b.time+(a.time-b.time)*k/8
+    path.push({...route.at(ms),ms})
+   }
+  }
+  path.push({...a,ms:+a.time})
+ }
+ function trace(ctx,until,p){
+  ctx.beginPath()
+  let start=true
+  for(const q of path){
+   if(!q){start=true;continue}
+   if(q.ms>until)break
+   ctx[start?'moveTo':'lineTo'](x(q),y(q));start=false
+  }
+  if(!start&&p)ctx.lineTo(x(p),y(p))
+  ctx.stroke()
+ }
+ c.strokeStyle='#fffc';c.lineWidth=4;c.setLineDash([7,6]);trace(c,Infinity)
+ c.font='bold 25px system-ui';c.fillStyle='white'
+ for(const [p,name] of [[points[0],'起'],[points.at(-1),'终']]){
+  c.fillStyle='#fff';c.fillText(name,x(p)+(x(p)>size/2?-33:10),y(p)+8)
+ }
+ return (p,ms,zoom)=>{
+  const scaleUp=zoom&&p?2:1
+  g.save()
+  const offset=a=>Math.min(size,Math.max(0,2*a-size/2))
+  const left=scaleUp>1?offset(x(p)):0,top=scaleUp>1?offset(y(p)):0
+  g.translate(-left,-top)
+  g.scale(scaleUp,scaleUp)
+  g.drawImage(bg,0,0)
+  g.strokeStyle='#ffcb71';g.lineWidth=6;trace(g,ms,p)
+  g.restore()
+  g.font='bold 26px system-ui';g.fillStyle='white';g.fillText('北 ↑',12,30)
+  if(!p)return
+  g.save();g.translate(x(p)*scaleUp-left,y(p)*scaleUp-top);g.rotate(p.yaw)
+  g.beginPath();g.moveTo(0,-19);g.lineTo(13,13);g.lineTo(0,7);g.lineTo(-13,13);g.closePath()
+  g.strokeStyle='#091929';g.lineWidth=5;g.stroke();g.fillStyle='#ffdf88';g.fill()
+  g.restore()
+ }
 }

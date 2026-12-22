@@ -772,6 +772,21 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #passageNote{color:#ffdbab}
 @media(max-height:590px){#journeyPlot,#passageControls small{display:none}#journeyReport{top:43%;max-height:42dvh}#passageIntro{margin:18vh 7vw 0}#passageIntro p{margin:12px 0}}
 @media(max-width:540px){#journeyReport{top:39%;max-height:43dvh}#journeyMoments button{font-size:12px;padding:4px}#journey small{font-size:10px}#journey header,#journey footer{padding:12px 4vw}#passageIntro label{display:inline-block}}
+#journey #flightTools{position:absolute;left:4vw;top:clamp(76px,17vh,130px);z-index:4;color:#fff;line-height:1.5}
+#journey #flightTools button{min-width:34px;min-height:34px;font-size:12px;padding:5px 10px;background:#071b2bcc}
+#journey #flightTools button[aria-expanded=true]{background:#ffd38b;color:#152434}
+#flightInset,#flightHelp{background:#061827ee;border:1px solid #c6deea55;border-radius:12px;padding:6px;margin:5px 0 0;box-shadow:0 6px 22px #0003}
+#flightInset{width:clamp(104px,min(22vw,26vh),190px);pointer-events:none}
+#journey #insetPlot{position:static;width:100%;height:auto;display:block;border-radius:7px}
+#journey #mapScale{display:block;width:100%;padding:0;border:0;border-radius:7px;position:relative;pointer-events:auto}
+#mapScale::after{content:"+";position:absolute;bottom:4px;right:4px;background:#061827cf;color:white;border-radius:5px;width:18px}
+#mapScale[aria-pressed=true]::after{content:"−"}
+#insetText{color:#ffdd99;font-size:12px;text-align:center;font-variant-numeric:tabular-nums}
+#flightHelp{padding:12px 18px;font-size:13px;line-height:1.8;max-height:54dvh;overflow:auto;width:166px}
+#journey #quickPause{display:none}
+#journey.view-only:not(.piloting) #quickPause{display:inline-block}
+@media(max-height:500px){#journey #flightTools{top:58px}#flightInset{width:min(22vw,25vh)}}
+@media(max-width:540px){#journey #flightTools{top:110px}#journey.view-only #flightTools,#journey.piloting #flightTools{top:65px}}
 #journey #airToggle{position:absolute;right:5vw;top:17vh;z-index:2;font-size:12px;padding:5px 11px}
 #journey.view-only #airToggle{display:none}
 #journey #gameStart{background:#ffd192;color:#182330;font-weight:700;margin:0 6px 10px 0}
@@ -815,8 +830,20 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <section id="passageIntro"><strong>11 小时　/　23 次定位</strong><h1>随它飞过这一夜</h1>
 <p>挑战中用 ← → 抵消横风，按住 ↑ 振翅追赶。跟群至少 60% 并在队内抵达。挑战与 90 秒伴飞使用教学航线。载入 3104 档案可回放约 860 公里的真实记录，数据只在本机读取。</p>
 <button id="gameStart" title="左右调整方向，按住上键振翅。保持跟群至少 60% 并在队内抵达。">雁阵挑战</button> <button id="tatraStart">飞越塔特拉山</button> <button id="tourStart">90 秒伴飞</button> <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
-<div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。按 H 显示仪表，C 切换镜头，F 切换雁阵。</small></section>
+<div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。按 M 打开地图，按 ? 查看操作。</small></section>
 <section id="journeyReport" hidden><strong>飞行手记　/　UTC</strong><h2 id="journeyEnd"></h2><div id="journeyTotal"></div><small>点选时间重看这一段。地表和日照为估算。</small><div id="journeyMoments"></div></section>
+<nav id="flightTools" hidden aria-label="飞行工具">
+<button id="mapKey" aria-controls="flightInset" aria-expanded="false" aria-keyshortcuts="M">地图 M</button>
+<button id="helpKey" aria-controls="flightHelp" aria-expanded="false" aria-label="操作帮助">?</button>
+<button id="quickPause" aria-keyshortcuts="Space">暂停</button>
+<figure id="flightInset" hidden><button id="mapScale" aria-label="放大附近航线" aria-pressed="false"><canvas width="320" height="320" id="insetPlot" aria-label="北向航线图，金色为已飞航段，虚线为剩余航段"></canvas></button><figcaption id="insetText"></figcaption></figure>
+<div id="flightHelp" hidden>
+<b>飞行操作</b><br>M　开关地图，点图放大<br>空格　暂停或继续<br>
+<div id="cameraKeys">C　切换镜头<br>R　回到后方<br>F　切换雁阵<br>拖动环视，滚轮缩放<br><button id="resetView">复位镜头</button></div>
+<div id="gameKeys">← →　调整方向<br>↑　按住振翅</div>
+<div id="hideKeys">H　显示或隐藏仪表</div>
+Esc　收起面板<br><button id="helpClose">知道了</button></div>
+</nav>
 <section hidden id="flockHud" aria-label="雁阵挑战">
 <progress id="flockProgress" aria-label="航程" max="1"></progress>
 <div id="flockHint"></div><div id="flockStats"></div>

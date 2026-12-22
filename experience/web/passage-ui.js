@@ -1,5 +1,5 @@
 import {flockGame} from './formation.mjs'
-import {voyageLog,mapView} from './passage-log.js'
+import {makeInset,voyageLog,mapView} from './passage-log.js'
 import {passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
@@ -35,8 +35,59 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
  screen.ondblclick=()=>clean.click()
+ const tools=$('flightTools'),map=$('flightInset'),help=$('flightHelp')
+ let paintMap,lastMap=-Infinity,resume=false,zoom=false
+ function scaleMap(on){
+  zoom=on
+  $('mapScale').setAttribute('aria-pressed',String(on))
+  $('mapScale').setAttribute('aria-label',on?'查看全程':'放大附近航线')
+ }
+ $('mapScale').onclick=()=>{
+  scaleMap(!zoom);updateMap(route.at(ms),ms,Infinity);view.focus()
+ }
+ function setMap(on){
+  map.hidden=!on
+  $('mapKey').setAttribute('aria-expanded',String(on))
+  if(on){
+   paintMap??=makeInset($('insetPlot'),points,route,world,alpine)
+   updateMap(route.at(ms),ms,Infinity)
+  }
+ }
+ function updateMap(p,stamp,now){
+  if(map.hidden||running&&now-lastMap<100)return
+  lastMap=Number.isFinite(now)?now:-Infinity
+  paintMap(p,stamp,zoom)
+  $('insetText').textContent=p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失'
+ }
+ function setHelp(on){
+  if(on===!help.hidden)return
+  help.hidden=!on
+  $('helpKey').setAttribute('aria-expanded',String(on))
+  if(on){
+   setMap(false)
+   resume=running
+   if(running)play(false)
+   $('cameraKeys').hidden=playingGame||view!==screen
+   $('gameKeys').hidden=!playingGame
+   $('hideKeys').hidden=playingGame
+   $('helpClose').focus()
+  }else{
+   if(resume&&!running&&ms!==end){play(true);redraw()}
+   resume=false;view.focus()
+  }
+ }
+ function dismissTools(){
+  resume=false;setHelp(false);setMap(false)
+  tools.hidden=true;paintMap=null;scaleMap(false)
+ }
+ $('mapKey').onclick=()=>{setHelp(false);setMap(map.hidden);view.focus()}
+ $('helpKey').onclick=()=>setHelp(help.hidden)
+ $('helpClose').onclick=()=>setHelp(false)
+ $('resetView').onclick=()=>{setHelp(false);preset=-1;shot.click()}
+ $('quickPause').onclick=()=>{toggle.click();view.focus()}
  function leave(){
   if(loading)return
+  dismissTools()
   if(alpine||playingGame){
    if(alpine){
     world?.dispose();world=null;alpine=touring=false
@@ -60,8 +111,13 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   boot(render?record:null,Math.round(ms))
  }
  $('passageExit').onclick=leave
- box.oncancel=e=>{e.preventDefault();leave()}
- function play(on){clock.reset();clock.rate(+speed.value,performance.now());running=on;sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ box.oncancel=e=>{
+  e.preventDefault()
+  if(!help.hidden)setHelp(false)
+  else if(!map.hidden)setMap(false)
+  else leave()
+ }
+ function play(on){clock.reset();clock.rate(+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
   const before=ms
@@ -75,7 +131,10 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   cameraTime=now
   if(ms===end){play(false);scenery(false)}
   clean.hidden=ms===end
+  tools.hidden=ms===end
+  if(ms===end)dismissTools()
   const stamp=Math.round(ms),p=route.at(stamp)
+  updateMap(p,stamp,now)
   // 全屏观景不重绘隐藏的高程图，恢复仪表或抵达终点时立即同步。
   const panel=!playingGame&&!box.classList.contains('view-only')
   if(panel)log(stamp)
@@ -146,7 +205,18 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  box.onkeydown=e=>{
   e.stopPropagation()
-  if(!render||e.repeat||e.altKey)return
+  if(!render||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return
+  if(e.key==='Escape'&&(!help.hidden||!map.hidden)){
+   e.preventDefault()
+   if(!help.hidden)setHelp(false)
+   else setMap(false)
+   return
+  }
+  if(e.target.matches('input:not([type=range]),select,textarea,[contenteditable=true]'))return
+  if(ms!==end&&e.code==='KeyM'){$('mapKey').click();return}
+  if(ms!==end&&(e.key==='?'||e.code==='Slash')){$('helpKey').click();return}
+  if(!help.hidden)return
+  if(e.code==='KeyR'&&!playingGame&&view===screen){$('resetView').click();return}
   if(playingGame){
    if(e.code==='Space'&&e.target===view){e.preventDefault();$('flockPause').click()}
    return
@@ -211,6 +281,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  return open
  async function launch(file,data=null,at){
   if(loading)return
+  dismissTools()
   input.value='';loading=true;input.disabled=true;$('passageDemo').disabled=true
   try{
    status.textContent='正在本机核验定位…'

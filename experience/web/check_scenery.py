@@ -24,6 +24,15 @@ with sync_playwright() as pw:
     page.click('#escortMode')
     page.wait_for_function("()=>passageCanvas.dataset.escort==='7'")
     assert page.input_value('#passageRange')==stamp
+    page.keyboard.press('m')
+    page.wait_for_selector('#flightInset')
+    page.click('#mapScale')
+    assert page.get_attribute('#mapScale','aria-pressed')=='true'
+    page.keyboard.press('Escape')
+    assert page.is_hidden('#flightInset') and page.is_visible('#journey')
+    page.click('#mapKey')
+    page.keyboard.press('m')
+    assert page.is_hidden('#flightInset')
     page.click('#passageShot')
     page.wait_for_function("()=>passageCanvas.dataset.camera.startsWith('1.260,')")
     page.keyboard.press('c')
@@ -40,6 +49,10 @@ with sync_playwright() as pw:
     page.wait_for_function("()=>passageCanvas.height>passageCanvas.width")
     assert page.input_value('#passageRange') == stamp
     assert page.evaluate("()=>passageShot.getBoundingClientRect().right<viewOnly.getBoundingClientRect().left")
+    page.click('#helpKey')
+    page.click('#resetView')
+    page.wait_for_function("()=>passageCanvas.dataset.camera==='0.000,-0.090,1.000'")
+    assert page.inner_text('#passageToggle')=='继续'
     page.keyboard.press('h')
     assert page.is_hidden('#passageControls')
     page.eval_on_selector('#passageRange',"el=>{el.value=el.max;el.dispatchEvent(new Event('input'))}")
