@@ -293,8 +293,94 @@ export class GroundPass {
 if (Symbol.dispose) GroundPass.prototype[Symbol.dispose] = GroundPass.prototype.free;
 
 /**
- * QA host creates a single device, using the same pass constructor as a future
- * engine integration. This is a separate page, never a parallel gameplay device.
+ * Acquire one surface and device before downloading public world layers. In particular,
+ * a browser exposing navigator.gpu but no adapter does not fetch the whole study.
+ */
+export class SurveyDevice {
+    static __wrap(ptr) {
+        const obj = Object.create(SurveyDevice.prototype);
+        obj.__wbg_ptr = ptr;
+        SurveyDeviceFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        SurveyDeviceFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_surveydevice_free(ptr, 0);
+    }
+    cancel() {
+        const ptr = this.__destroy_into_raw();
+        wasm.surveydevice_cancel(ptr);
+    }
+    /**
+     * @param {Uint8Array | number[]} height
+     * @param {Uint8Array | number[]} water
+     * @param {Uint8Array | number[]} land
+     * @param {Uint8Array | number[]} material
+     * @param {Uint8Array | number[]} crowns
+     * @param {Uint8Array | number[]} grain
+     * @returns {GroundPass}
+     */
+    upload(height, water, land, material, crowns, grain) {
+        try {
+            let ptr, retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5;
+            try {
+                ptr = this.__destroy_into_raw();
+                retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+                ptr0 = passArray8ToWasm0(height, wasm.__wbindgen_export);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passArray8ToWasm0(water, wasm.__wbindgen_export);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passArray8ToWasm0(land, wasm.__wbindgen_export);
+                len2 = WASM_VECTOR_LEN;
+                ptr3 = passArray8ToWasm0(material, wasm.__wbindgen_export);
+                len3 = WASM_VECTOR_LEN;
+                ptr4 = passArray8ToWasm0(crowns, wasm.__wbindgen_export);
+                len4 = WASM_VECTOR_LEN;
+                ptr5 = passArray8ToWasm0(grain, wasm.__wbindgen_export);
+                len5 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr5) { wasm.__wbindgen_export3(ptr5, len5 * 1, 1); }
+                if (ptr4) { wasm.__wbindgen_export3(ptr4, len4 * 1, 1); }
+                if (ptr3) { wasm.__wbindgen_export3(ptr3, len3 * 1, 1); }
+                if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+                if (ptr) wasm.__wbg_surveydevice_free(ptr, 1);
+                throw e;
+            }
+            wasm.surveydevice_upload(retptr, ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return GroundPass.__wrap(r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+}
+if (Symbol.dispose) SurveyDevice.prototype[Symbol.dispose] = SurveyDevice.prototype.free;
+
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @returns {Promise<SurveyDevice>}
+ */
+export function acquire_survey_device(canvas) {
+    const ret = wasm.acquire_survey_device(canvas);
+    return ret;
+}
+
+/**
+ * Original atomic entrance for other existing study clients; the playable browser can
+ * instead gate on acquire_survey_device before it starts its public scene requests.
  * @param {HTMLCanvasElement} canvas
  * @param {Uint8Array | number[]} height
  * @param {Uint8Array | number[]} water
@@ -685,7 +771,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_630(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_652(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -1231,6 +1317,10 @@ function __wbg_get_imports() {
         __wbg_submit_8d87f9cb410e6352: function(arg0, arg1, arg2) {
             arg0.submit(getArrayJsValueViewFromWasm0(arg1, arg2));
         },
+        __wbg_surveydevice_new: function(arg0) {
+            const ret = SurveyDevice.__wrap(arg0);
+            return ret;
+        },
         __wbg_then_3a4f899454bcf8c9: function(arg0, arg1) {
             const ret = arg0.then(arg1);
             return ret;
@@ -1261,27 +1351,27 @@ function __wbg_get_imports() {
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 29, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_567);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_589);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 3, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2486);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2511);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 19, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2510);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDeviceLostInfo")], shim_idx: 23, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2535);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 3, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2486_18);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2511_21);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 3, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2486_19);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2511_22);
             return ret;
         },
         __wbindgen_generic_0000000000000006: function(arg0) {
@@ -1314,18 +1404,18 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_2510(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_2510(arg0, arg1, arg2);
+function __wasm_bindgen_func_elem_2535(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_2535(arg0, arg1, arg2);
 }
 
-function __wasm_bindgen_func_elem_630(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_630(arg0, arg1, arg2, arg3);
+function __wasm_bindgen_func_elem_652(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_652(arg0, arg1, arg2, arg3);
 }
 
-function __wasm_bindgen_func_elem_567(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_589(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_567(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_589(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1336,10 +1426,10 @@ function __wasm_bindgen_func_elem_567(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_2486(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_2511(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_2486(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_2511(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1350,10 +1440,10 @@ function __wasm_bindgen_func_elem_2486(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_2486_18(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_2511_21(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_2486_18(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_2511_21(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1364,10 +1454,10 @@ function __wasm_bindgen_func_elem_2486_18(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_2486_19(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_2511_22(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_2486_19(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_2511_22(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1449,6 +1539,9 @@ const __wbindgen_enum_GpuVertexStepMode = ["vertex", "instance"];
 const GroundPassFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_groundpass_free(ptr, 1));
+const SurveyDeviceFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_surveydevice_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__wbindgen_export5();
