@@ -557,7 +557,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
     $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · 山地植被、积雪与飞行路线为模拟'
    }else if(view===screen)$('passageCredits').textContent=credits
    if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
-   if(habitat){$('passageID').textContent='里萨湿地 · 75秒公开教学 · 非实测';$('passageCredits').textContent='Soomaa · RMK Riisa 区域 / ESA WorldCover 2021 · 非历史鸟迹；天气、相机与鸟群均为模拟'}
+   if(habitat){$('passageID').textContent='里萨湿地 · 75秒公开教学 · 非实测';$('passageCredits').textContent='Soomaa · RMK Riisa / ESA WorldCover 2021 · 公开教学，非2014年实测。草地、湿地和水面按当前位置读取；鸟群和天气为模拟'}
    if(touring&&view===screen){
     shot.textContent=steady.matches?'第三人称':'自动跟飞'
     scenery(true)

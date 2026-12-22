@@ -1,0 +1,39 @@
+{
+  "id": "esa-worldcover-2021-v200-riisa",
+  "source_url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N57E024_Map.tif",
+  "source_asset_sha256": "d356f59d404a9a20d538752343d3ffe1ebc2bc887766326ae1715a1698aee8ef",
+  "doi": "10.5281/zenodo.7254221",
+  "license": "CC-BY-4.0",
+  "attribution": "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+  "usage": "Public regional 2021 habitat interpretation. Not private telemetry, a stem or ditch survey, or evidence of habitat in 2014.",
+  "wgs84_outer_edges_wsen": [
+    24.922,
+    58.458,
+    25.06,
+    58.529
+  ],
+  "source_window_xywh": [
+    11064,
+    17652,
+    1656,
+    852
+  ],
+  "pixel_pitch_degrees": [
+    8.333333333333333e-05,
+    -8.333333333333333e-05
+  ],
+  "stored_north_up": true,
+  "nodata": 0,
+  "class_counts": {
+    "10": 681024,
+    "20": 3234,
+    "30": 191255,
+    "40": 147913,
+    "50": 2250,
+    "80": 12858,
+    "90": 372378
+  },
+  "decoded_sha256": "ebfc2661f0c07aa77b05731ab53291ac4bc579cffdcfd439502947f97731721e",
+  "png_sha256": "cdda442b572f0215bd9fde3474edf6ed6fe8c0439261bd95ecc6f30bd1e1e23e",
+  "png_bytes": 54523
+}

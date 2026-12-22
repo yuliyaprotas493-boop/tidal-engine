@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node --test tests/*.test.js
+          node --test tests/*.test.js experience/web/survey-tools/test-riisa-stream.mjs
           python3 -m pip install --quiet numpy pillow
           python3 experience/web/check_tatra.py
           python3 experience/atlas/tools/test_bounce.py
@@ -115,6 +115,8 @@ jobs:
             experience/web/wingmate.idx
             experience/web/flight-dynamics.mjs
             experience/web/pilot-input.mjs
+            experience/web/study-habitat.mjs
+            experience/web/study-cover.mjs
             experience/web/local-ground.mjs
             experience/web/tree-sites.mjs
             experience/web/wood-roof-mask.mjs
