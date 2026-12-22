@@ -939,3 +939,52 @@ test('R19: spatial-soundscape handles curlew_song & water_bird_splash, and index
   assert.ok(html.includes('const shoreBirds ='));
   assert.ok(html.includes('__shorelineSkim'));
 });
+
+test('R20: computeFollowGuidance locks onto live flock/raptor and createPhotoJournal tracks 10-subject field guide', () => {
+  const radar = {
+    birds: [[120, -240, 0], [140, -260, 0], [130, -250, 1]],
+    raptor: [260, -180, 1]
+  };
+  const gFlock = hud.computeFollowGuidance('flock', 100, -100, 110, 0, radar);
+  assert.equal(gFlock.active, true);
+  assert.equal(gFlock.targetLabel, '白颊黑雁阵');
+  assert.ok(gFlock.distM > 100);
+  assert.ok(gFlock.forward > 0);
+
+  const gRaptor = hud.computeFollowGuidance('raptor', 200, -160, 140, 0, radar);
+  assert.equal(gRaptor.active, true);
+  assert.equal(gRaptor.targetLabel, '俯冲毛脚鵟');
+
+  const gOff = hud.computeFollowGuidance('off', 0, 0, 100, 0, radar);
+  assert.equal(gOff.active, false);
+
+  const journal = hud.createPhotoJournal();
+  assert.equal(journal.total, 10);
+  const s1 = journal.capture({ raptorDiving: true, raptorDistM: 120 });
+  assert.equal(s1.id, 'raptor_dive');
+  assert.equal(s1.stars, 3);
+  assert.equal(s1.isNew, true);
+  assert.equal(s1.count, 1);
+
+  const s2 = journal.capture({ raptorDiving: true, raptorDistM: 120 });
+  assert.equal(s2.isNew, false);
+  assert.equal(s2.count, 1);
+
+  const s3 = journal.capture({ draftingFlock: true, flockDistM: 40 });
+  assert.equal(s3.id, 'flock_flight');
+  assert.equal(s3.count, 2);
+});
+
+test('R20: spatial-soundscape handles player_call & shutter_click, and index.html wires G/V/P viral gameplay pack', () => {
+  const sc = soundscapeMod.createSoundscape({ startMuted: true });
+  sc.emit('player_call', { role: 'goose' });
+  sc.emit('player_call', { role: 'hawk' });
+  sc.emit('shutter_click', {});
+
+  const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
+  assert.ok(html.includes('computeFollowGuidance'));
+  assert.ok(html.includes('cycleFollowMode'));
+  assert.ok(html.includes('triggerPlayerCall'));
+  assert.ok(html.includes('captureWildlifePhoto'));
+  assert.ok(html.includes('immPhotoToast'));
+});
