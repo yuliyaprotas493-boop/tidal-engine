@@ -20,3 +20,18 @@ assert h.count(' data-uri>')==3 and 'bad()</script>' not in h
 print('ok')`],{cwd:path.join(__dirname,'../experience/web'),encoding:'utf8'})
  assert.equal(run.status,0,run.stderr);assert.equal(run.stdout.trim(),'ok')
 })
+
+test('large local Three sources recover exact bytes, including parser boundaries',()=>{
+ const run=spawnSync('python3',['-c',`from base64 import b64decode,b64encode
+import gzip,re
+from offline_modules import portable_importmap
+sources={'three': b'export const gl="</script>";\\r\\n' * 500, 'tidal-three.core.min.js':'/* 🌊 潜水 */'.encode('utf-8')*200}
+urls={k:'data:text/javascript;base64,'+b64encode(v).decode() for k,v in sources.items()}
+html=portable_importmap(urls)
+blocks=re.findall(r'<script type="x/tidal" data-m="([^"]+)" data-gzip="(\\d+)">([^<]+)</script>',html)
+assert len(blocks)==2
+for key,size,record in blocks:
+ raw=gzip.decompress(b64decode(record,validate=True));assert raw==sources[key] and len(raw)==int(size)
+print('ok')`],{cwd:path.join(__dirname,'../experience/web'),encoding:'utf8'})
+ assert.equal(run.status,0,run.stderr);assert.equal(run.stdout.trim(),'ok')
+})
