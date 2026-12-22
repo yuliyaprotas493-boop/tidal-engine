@@ -114,11 +114,11 @@ vec3 throughDeck(vec3 direction,float distKm,vec3 terrain){
 
 `
 const sky=`
-varying vec3 skyRay;
+varying vec3 skyRay; flat varying vec3 fixedZenith,fixedHaze; flat varying vec2 solarBearing; flat varying vec4 deckFrame,sunFrame;
 void main(){
  vec3 d=normalize(skyRay);
  float h=max(.001,d.y);
- vec3 zenith=skyBase(vec3(0.,1.,0.));
+ vec3 zenith=fixedZenith;
  vec3 col=skyBase(d);
  vec2 bearing=world(vec2(d.x,-d.z));
  // 恒星取样球面方向，随时间绕天极旋转。云层投影到地理坐标。
@@ -126,7 +126,7 @@ void main(){
  if(daylight<1.){
  vec3 ray=vec3(bearing.x,d.y,bearing.y);
  vec3 pole=normalize(vec3(0.,.83,.56));
- vec3 q=ray*cos(sidereal)+cross(pole,ray)*sin(sidereal)+pole*dot(pole,ray)*(1.-cos(sidereal));
+ vec3 q=ray*sunFrame.y+cross(pole,ray)*sunFrame.x+pole*dot(pole,ray)*(1.-sunFrame.y);
  vec2 grid=vec2(atan(q.x,q.z),asin(clamp(q.y,-1.,1.)))*108.;
  float seed=rnd(floor(grid));
  float radius=length(fract(grid)-.2-.6*vec2(rnd(floor(grid)+4.),rnd(floor(grid)+9.)));
@@ -140,23 +140,23 @@ void main(){
  vec2 slope=bearing/(.074+h);
  vec2 p=base+slope*(cloudLevel()-eye*.001)+wind;
  float cloud=clouds(p);
- vec2 lightDir=world(vec2(sun.x,-sun.z));
+ vec2 lightDir=solarBearing;
  float edge=cloud-clouds(p+lightDir*2.35);
  float veil=clouds(base+slope*(7.-eye*.001)+wind*.53);
  float high=smoothstep(.32+.12*(.55-weatherAir.x)*weatherAir.w,.72+.12*(.55-weatherAir.x)*weatherAir.w,veil)*smoothstep(.006,.11,h);
  // The last bank recedes by optical path, not a horizontal clipping band.
  float distant=mix(smoothstep(.008,.075,h),1.-exp(-h*(10.+10.*cloud)),weatherAir.w);
- float below=mix(1.,1.-smoothstep(cloudLevel()-.08,cloudLevel()+.15,eye*.001),weatherAir.w);
+ float below=deckFrame.x;
  // Fractional broken-cloud field: a dry open sector should be clear blue
  // with isolated veils, not a second low grey deck painted across all bearings.
- float overcast=mix(1.,smoothstep(.06,.46,weatherAir.x),weatherAir.w);
- high*=mix(1.,.14+.86*smoothstep(.14,.80,weatherAir.x),weatherAir.w);
+ float overcast=deckFrame.y;
+ high*=deckFrame.z;
  float low=cloudDeck(cloud)*distant*below*overcast;
  vec3 silver=mix(vec3(.033,.046,.069),vec3(.74,.79,.82),daylight);
  float facing=max(0.,dot(d,sun));
  // High veils keep light slightly longer. A low opaque deck cannot self-light
  // at nautical night, nor can it glow equally in all azimuths.
- float solarBand=smoothstep(-.125,-.008,sun.y)*(1.-smoothstep(.045,.31,sun.y));
+ float solarBand=deckFrame.w;
  vec3 ember=solarBand*vec3(.61,.205,.061)*exp(-5.6*h)*(.05+1.23*facing*facing);
  col=mix(col,silver*.59+ember,high*.73);
  float sunward=facing;
@@ -164,12 +164,12 @@ void main(){
  vapour+=ember*(.32+sunward)*(.76+edge);
  vapour*=.76+.45*smoothstep(-.09,.12,edge);
  float angular=length(d-sun),disk=1.-smoothstep(.0035,.0065,angular);
- col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),smoothstep(.02,.37,sun.y))*
-   (disk*1.2+.38*exp(-21.*angular))*smoothstep(-.007,.009,sun.y);
+ col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),sunFrame.z)*
+   (disk*1.2+.38*exp(-21.*angular))*sunFrame.w;
  float rain=clamp(weatherAir.z/4.8,0.,1.)*weatherAir.w;
  vapour*=1.-.23*rain;
  col=mix(col,vapour,low*.98);
- col=mix(col,skyBase(vec3(0.,.10,-1.))*(.80+.15*daylight),
+ col=mix(col,fixedHaze*(.80+.15*daylight),
           rain*.32*(1.-smoothstep(.02,.34,h)));
  col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y)*overcast;
  col+=airglow(d)+stars*(1.-low)*(1.-high);
@@ -810,14 +810,22 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   mesh.frustumCulled=false;mesh.renderOrder=order;layer.scene.add(mesh)
  }
  surface(new T.PlaneGeometry(2,2),// 相机旋转是线性变换。四个顶点只做一次，片元内再将插值视线归一化。
-  `varying vec3 skyRay;
+  `varying vec3 skyRay; flat varying vec3 fixedZenith,fixedHaze; flat varying vec2 solarBearing; flat varying vec4 deckFrame,sunFrame;
    uniform vec2 optics;
    uniform float pitch,roll;
    void main(){
     vec3 d=vec3(position.xy*optics,-1.);
     d.xy=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*d.xy;
     d.yz=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch))*d.yz;
+    // Per-frame coefficients are identical at the four sky vertices.
+    // Flat interpolation avoids recomputing them at each native-resolution pixel.
+    deckFrame=vec4(mix(1.,1.-smoothstep(cloudLevel()-.08,cloudLevel()+.15,eye*.001),weatherAir.w),
+       mix(1.,smoothstep(.06,.46,weatherAir.x),weatherAir.w),mix(1.,.14+.86*smoothstep(.14,.80,weatherAir.x),weatherAir.w),
+       smoothstep(-.125,-.008,sun.y)*(1.-smoothstep(.045,.31,sun.y)));
+    sunFrame=vec4(sin(sidereal),cos(sidereal),smoothstep(.02,.37,sun.y),smoothstep(-.007,.009,sun.y));
     skyRay=d;
+    fixedZenith=skyBase(vec3(0.,1.,0.));fixedHaze=skyBase(vec3(0.,.10,-1.));
+    solarBearing=world(vec2(sun.x,-sun.z));
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
  surface(new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132),`
