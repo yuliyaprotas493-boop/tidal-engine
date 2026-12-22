@@ -1,0 +1,47 @@
+"""仅在本人设备生成离线 HTML。输出内含定位，禁止放进公开仓。"""
+from pathlib import Path
+from base64 import b64encode
+import json, sys, hashlib, re
+
+web=Path(__file__).resolve().parent
+studio=web.parent/'flight-studio'
+out=Path(sys.argv[2]).resolve()
+if web.parents[1] in out.parents or out.suffix.lower()!='.html':
+    raise SystemExit('请指定仓库之外的新 HTML 文件')
+rows=json.loads(Path(sys.argv[1]).read_text())
+raw=json.dumps(rows,separators=(',',':'))
+if hashlib.sha256(raw.replace('.0,',',').replace('.0]',']').encode()).hexdigest()!='c173eaa69ce7991a3228418802cf18547174cbba301bce58661f25f990cf53ef':
+    raise SystemExit('需要已核验的 3104 track-points.json')
+def uri(content,kind):
+    return 'data:'+kind+';base64,'+b64encode(content).decode()
+
+files=[web/n for n in ['passage-ui.js','passage-world.js','passage-log.js','passage.mjs']]
+files+=[studio/n for n in ['flock.js','ecology.mjs']]
+files+=list((studio/'lib').glob('*.js'))
+def name(path):
+    return 'three' if path.name=='three.module.min.js' else 'tidal-'+path.name
+imports={}
+for path in files:
+    code=path.read_text()
+    for other in files:
+        for prefix in ['./','./lib/','../flight-studio/']:
+            code=code.replace(prefix+other.name,name(other))
+    code=code.replace("new URL('land.png',import.meta.url).href","globalThis.maps.land")
+    code=code.replace("new URL(s+'.png',import.meta.url).href","globalThis.maps[s]")
+    code=code.replace("new URL('./models/'+id+'.glb',import.meta.url).href","globalThis.maps.bird")
+    imports[name(path)]=uri(code.encode(),'text/javascript')
+maps={k:uri((web/(k+'.png')).read_bytes(),'image/png') for k in ('land','relief')}
+maps['bird']=uri((studio/'models/white-fronted-goose.glb').read_bytes(),'model/gltf-binary')
+src=(web/'index.html').read_text()
+def excerpt(a,b):
+    return src[src.index(a):src.index(b,src.index(a))]
+ui=excerpt('<style>\n#journey','</dialog>')+'</dialog>'
+js=re.search('const FIRST=.*?;',src)[0]+excerpt('function parseTrack','function updatePlaybackUI')+excerpt('let routeArc=null','let routeLayout=null')
+doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>潮汐重影 · 3104 私人离线版</title>
+<style>body{margin:0;background:#081323}button,select{font:inherit}*{box-sizing:border-box}</style>'''
+doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
+doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+ui
+doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'+js
+doc+='startPassage({parseTrack,greatCircle,GAP,localFile:new Blob(['+json.dumps(raw)+'])})</script></html>'
+with out.open('x',encoding='utf-8') as f:
+    f.write(doc)

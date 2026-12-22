@@ -3,7 +3,7 @@ import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
 uniform vec2 origin,scaleUV,heading;
 uniform sampler2D cover,relief;
-uniform float daylight,twilight;
+uniform float daylight,twilight,eye;
 uniform vec3 sun;
 vec2 world(vec2 p){return vec2(dot(p,heading.yx),dot(p,vec2(-heading.x,heading.y)));}
 vec2 mapUV(vec2 p){return origin+world(p)*scaleUV;}
@@ -72,7 +72,7 @@ export async function makeWorld(canvas){
  const un={cover:{value:land},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics'])un[key]={value:new T.Vector2()}
  un.sun={value:new T.Vector3()}
- for(const key of ['daylight','twilight','pitch'])un[key]={value:0}
+ for(const key of ['daylight','twilight','pitch','eye'])un[key]={value:0}
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==-3,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
@@ -85,7 +85,7 @@ export async function makeWorld(canvas){
   float r=.02+uv.y*uv.y*53.;
   vec2 p=vec2((uv.x-.5)*r*3.5,r);
   float h=texture2D(relief,mapUV(p)).r*.51;
-  v=vec3(p.x,h-1.14,-p.y);
+  v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,ground,-2)
  // 林冠锚定地理网格，视角变化不会带走树木。每个三角形表示一小簇树冠。
@@ -105,7 +105,7 @@ export async function makeWorld(canvas){
   vec2 offset=(st-origin)/scaleUV;
   vec2 p=vec2(dot(offset,vec2(heading.y,-heading.x)),dot(offset,heading));
   if(p.y<0.||abs(texture2D(cover,st).r*255.-10.)>.1){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float y=texture2D(relief,st).r*510.-1140.;
+  float y=texture2D(relief,st).r*510.-eye;;
   gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*17.,y-3.+position.y*(18.+shade*12.),-p.y*1000.,1.);
  }`,`varying float shade;void main(){
   gl_FragColor=vec4(vec3(.027,.079,.059)*(.5+shade*.6)*(.36+daylight),1.);
@@ -133,6 +133,7 @@ export async function makeWorld(canvas){
   const day=T.MathUtils.smoothstep(up,-.16,.18)
   un.daylight.value=day;un.twilight.value=Math.exp(-((up+.035)**2)/.007)
   un.sun.value.set(Math.sin(az)*Math.sqrt(1-up*up),up,-Math.cos(az)*Math.sqrt(1-up*up))
+  un.eye.value=Math.max(560,p.cameraHeight??1140)
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)

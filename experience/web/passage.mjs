@@ -77,3 +77,22 @@ export function fieldNotes(route,start,end,coverAt){
  }
  return notes
 }
+
+// 独立的波罗的海内陆教学路线，不从任何个体定位重采样。
+export function teachingRoute(){
+ return [[59,26,500],[58.3,25.2,790],[57.6,24.8,1120],[57,24.3,850],
+  [56.4,24,680],[55.9,23.6,960],[55.2,23.1,1350],[54.7,22.4,800],
+  [54,22,560],[53.5,21.6,450],[52.9,21,530],[52.2,20.6,430]].map(([lat,lon,height],i)=>
+   ({lat,lon,height,time:new Date(Date.UTC(2014,8,30,17+i))}))
+}
+
+// 只在相邻的有效测量之间引导镜头，绝不把镜头高度当作离地测量。
+export function flightProfile(arr,ms){
+ const i=arr.findLastIndex(p=>+p.time<=ms)
+ if(i<0)return null
+ const a=arr[i],b=arr[i+1]
+ if(ms===+a.time)return a.height??null
+ if(!b||b.time-a.time>5400000||!Number.isFinite(a.height)||!Number.isFinite(b.height))return null
+ const t=(ms-a.time)/(b.time-a.time)
+ return a.height+(b.height-a.height)*t*t*(3-2*t)
+}

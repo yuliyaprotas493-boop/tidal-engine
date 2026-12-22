@@ -37,3 +37,25 @@ test('伪造数据不能进入历史航程',async()=>{
  const {readPassage}=await api
  await assert.rejects(readPassage(new Blob(['[]']),()=>({rows:[]})),/未通过/)
 })
+
+test('镜头参考高度逐段过渡，缺测不补，定位值不变',async()=>{
+ const {flightProfile}=await api
+ const a=[{time:0,height:500},{time:1000,height:900},{time:2000,height:null}]
+ assert.equal(flightProfile(a,0),500)
+ assert.equal(flightProfile(a,500),700)
+ assert.equal(flightProfile(a,1000),900)
+ assert.equal(flightProfile(a,1500),null)
+ assert.equal(flightProfile(a,2000),null)
+ assert.equal(flightProfile([a[0],{time:6000000,height:900}],3000000),null)
+})
+test('公开教学路线独立于历史定位，始终在底图范围内',async()=>{
+ const {teachingRoute,passage}=await api
+ const a=teachingRoute()
+ assert.equal(a.length,12)
+ assert.equal(a.at(-1).time-a[0].time,39600000)
+ const route=passage(a,linear,5400000)
+ for(let t=+a[0].time;t<=+a.at(-1).time;t+=60000){
+  const p=route.at(t)
+  assert.ok(p.lat>51&&p.lat<60&&p.lon>15&&p.lon<33)
+ }
+})
