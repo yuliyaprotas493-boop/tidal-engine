@@ -368,6 +368,7 @@ varying vec3 measuredSlope;
 uniform vec4 riverWaves;
 ${birdReceiver}
 ${studyHabitatGLSL}
+uniform vec4 rootBedRect;uniform vec2 rootBedPhase;uniform float rootBedPower;
 uniform sampler2D fieldOptics,landmarks,siteRoad;uniform float opticalReady;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
 void main(){
@@ -459,6 +460,27 @@ void main(){
  canopy=mix(canopy,vec3(.166,.104,.043)*(.45+leaf),deciduous*.56);
  canopy*=clamp(.91+1.7*(grove-neighbour),.42,1.38);
  c=mix(c,canopy,forest);
+ // Needles, stem contact and ground litter meet at the actual rendered simulated tree positions.
+ // This is a near-field teaching material: no extra sampler, no land class inferred.
+ if(rootBedPower>.0&&forest>.05&&dist<.044){
+  vec2 tuv=(uv0-rootBedRect.xy)*rootBedRect.zw+.5; float ede=.5-max(abs(tuv.x-.5),abs(tuv.y-.5));
+  if(ede>0.){
+   vec2 t=texture2D(fieldOptics,tuv).rg;
+   vec2 m=rootBedPhase+world(vec2(v.x,-v.z))*scaleUV*vec2(rootBedRect.z*64.,rootBedRect.w*64.);
+   // A calibrated 2m temperate duff scan modulates only simulated root-bound deposits.
+   // Preserve scene luminance. Neither the image nor individual tree roots are surveyed Riisa observations.
+   vec2 du=m*.50;
+   vec3 raw=textureGrad(siteRoad,du,dFdx(du),dFdy(du)).rgb;
+   float flecks=dot(raw,vec3(.29,.56,.15)),localL=max(.001,dot(c,vec3(.2126,.7152,.0722)));
+   float root=t.x,contact=smoothstep(.12,.88,t.y),edge=smoothstep(.08,.86,root+.22*(flecks-.54));
+   float organic=clamp((flecks-.52)*2.4,-.39,.48);
+   vec3 litterTint=mix(vec3(.94,.79,.64),vec3(.73,.88,.62),clamp((raw.g-raw.r)*3.3+.31+.19*organic,0.,1.));
+   float baseLight=localL*(.95+.74*organic)*(1.-.27*contact);
+   vec3 humus=litterTint*(baseLight/max(.18,dot(litterTint,vec3(.2126,.7152,.0722))));
+   float influence=(.49+.23*edge+.14*contact)*smoothstep(0.,.13,ede)*(1.-smoothstep(.023,.044,dist))*(1.-smoothstep(8.,16.,eyeAGL));
+   c=mix(c,humus,rootBedPower*forest*influence);
+  }
+ }
  // Different physical parcels, woodland margins, roads and drainage lines
  // share the same location as the terrain. Do not paint source photo lighting.
  // Off-survey the parcel, stream and road weights are exactly zero. Keep the
@@ -1026,6 +1048,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // The chart already ships this *fixed*, public orthophoto. Fetch it only after the survey exists;
  // reuse the HTTP cache and one filtered, low-resolution visual texture. No coordinates in its URL.
  const gooseShadow=poseShadow(T,un,layer,mask,canvas);
+ un.rootBedRect={value:new T.Vector4()};un.rootBedPhase={value:new T.Vector2()};un.rootBedPower={value:0};
  un.fieldOptics={value:mask};un.opticalReady={value:0};
  let fieldT=null,fieldAbort=null,retryField=0,loadedField=0;
  function clearField(){
@@ -1199,12 +1222,13 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const groveCover=(u,v)=>canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
  let canopyRevision=0
  let terrainRevision=''
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
     cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&groveCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
  // A previous cached woodland module can still draw every tree: only omit
  // the optional sunlight pass, rather than rejecting the entire module graph.
  un.woodSunRect={value:new T.Vector4()};un.woodSunGain={value:0};
+ let rootFloor=null;
  const canopyLight=typeof cloudDirectRatio==='function'?woodlandOptics.forestSun?.(T,un,woodland,trees.field,sampleFloor,canopy,layer.r,{region:STAND,direct:cloudDirectRatio}):null;
  const forest=forestSafety(trees.field,sampleFloor,alpine)
  trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
@@ -1304,6 +1328,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
+  rootFloor?.release();
   survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);sampleField(p.lon,p.lat,p.inspectFrame===true);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
@@ -1445,9 +1470,13 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:groveCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
-  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h)
+  const rootFloorReady=publicTeaching&&!alpine&&(p.displayMode==='detail'||p.displayMode==='large')&&clearance<27&&canopy?.active&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999;
+  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h,rootFloorReady)
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
+  }
+  if(rootFloorReady&&clearance<16){
+   rootFloor??=trees.rootBed?.(un);rootFloor?.update(un.origin.value.x,un.origin.value.y,clearance,terrainRevision+':'+canopyRevision);
   }
   canopyLight?.release();
   village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,p);
@@ -1513,7 +1542,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   treeSweep:trees.sweep,
   dispose(){
   disposed=true;gooseShadow.dispose();clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  canopyLight?.dispose();contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
+  rootFloor?.dispose();canopyLight?.dispose();contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
