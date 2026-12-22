@@ -1,0 +1,93 @@
+import * as T from 'three'
+import {GLTFLoader} from './lib/GLTFLoader.js'
+import {profiles,Flock,clamp} from './ecology.mjs'
+
+// 共用网格、贴图和动作数据，每只鸟拥有独立骨骼。
+export function copyRig(source){
+ const copy=source.clone(true),map=new Map()
+ function pair(a,b){map.set(a,b);a.children.forEach((c,i)=>pair(c,b.children[i]))}
+ pair(source,copy)
+ for(const [a,b] of map)if(a.isSkinnedMesh){
+  b.skeleton=a.skeleton.clone()
+  b.skeleton.bones=a.skeleton.bones.map(bone=>map.get(bone))
+  b.bind(b.skeleton,a.bindMatrix)
+  b.frustumCulled=false
+ }
+ return copy
+}
+function dispose(root){
+ root.traverse(obj=>{
+  obj.skeleton?.dispose()
+  obj.geometry?.dispose()
+  for(const mat of [].concat(obj.material||[])){
+   Object.values(mat).forEach(t=>t?.isTexture&&t.dispose())
+   mat.dispose()
+  }
+ })
+}
+export class FlightLayer{
+ constructor(canvas){
+  this.canvas=canvas;this.scene=new T.Scene();this.camera=new T.PerspectiveCamera(42,1,.08,200)
+  this.r=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
+  this.r.toneMapping=T.AgXToneMapping
+  this.sky=new T.HemisphereLight(0xe4edf9,0xc3b99a,1.4)
+  this.sun=new T.DirectionalLight(0xffe6be,2.1)
+  this.scene.add(this.sky,this.sun)
+  this.seq=0
+ }
+ clear(){
+  this.seq++
+  if(this.group){this.scene.remove(this.group);dispose(this.group);this.group=null}
+  this.flock=null;this.canvas.hidden=true;this.canvas.dataset.ready=''
+ }
+ async load(id,lite){
+  this.clear()
+  const seq=this.seq
+  const asset=await new GLTFLoader().loadAsync(new URL('./models/'+id+'.glb',import.meta.url).href)
+  if(this.seq!==seq){dispose(asset.scene);return}
+  const group=this.group=new T.Group()
+  this.scene.add(group)
+  const flock=this.flock=new Flock(id,Math.min(lite?3:5,profiles[id][5]))
+  for(const p of flock.members){
+   const body=copyRig(asset.scene)
+   const root=p.root=new T.Group()
+   group.add(root);root.add(body);body.rotation.y+=profiles[id][6]
+   const mixer=p.mixer=new T.AnimationMixer(body)
+   function action(name){
+    const c=asset.animations.find(a=>a.name===name)
+    if(!c)return null
+    const a=mixer.clipAction(c).play();a.time=p.phase*c.duration;return a
+   }
+   p.beat=action('FlightBeat');p.glideClip=action('FlightGlide');p.hover=action('Hover')
+   p.beat.timeScale=1+.034*Math.sin(p.i*4)
+   p.glideClip.weight=0;if(p.hover)p.hover.weight=0
+   mixer.update(0)
+  }
+  this.canvas.dataset.ready=id;this.canvas.hidden=false
+ }
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour}){
+  const flock=this.flock;if(!flock)return
+  if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
+  const cam=this.camera
+  cam.aspect=w/h;cam.fov=(.66+.10*clamp((950-alt)/650,0,1))*180/Math.PI
+  cam.updateProjectionMatrix();cam.rotation.set(pitch,-look,0,'YXZ')
+  const range=(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
+  const sunHour=(hour-12)*Math.PI/12
+  this.sun.position.set(-Math.sin(sunHour),.15+.46*Math.cos(sunHour),.86*Math.cos(sunHour)-.08).applyAxisAngle(new T.Vector3(0,1,0),yaw)
+  this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)
+  this.sky.intensity=.26+clamp((this.sun.position.y+.12)*3,0,1.38)
+  flock.step(dt,steer,lift,coast)
+  for(const p of flock.members){
+   const hold=p.hover&&hover?1:0
+   if(p.hover)p.hover.weight+=(hold-p.hover.weight)*(1-Math.exp(-dt*5))
+   const flight=1-(p.hover?.weight||0)
+   p.beat.weight=(1-p.glide)*flight;p.glideClip.weight=p.glide*flight
+   p.mixer.update(dt)
+   const bob=.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
+   p.root.position.set(p.x,p.y-range*.128+bob,p.z-range)
+   p.root.rotation.set(lift*.14-(coast?.08:0),-p.vx*.12,-flock.bank*.47-p.vx*.09,'YXZ')
+  }
+  this.r.render(this.scene,cam)
+  this.canvas.dataset.sample=[flock.members.length,flock.time.toFixed(3),flock.members[0].beat.time.toFixed(4),flock.bank.toFixed(3)].join(',')
+ }
+}

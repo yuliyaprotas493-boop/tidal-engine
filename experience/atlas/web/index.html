@@ -38,11 +38,22 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 #hudTrack{height:5px;border-radius:3px;background:#ede8d633;margin-top:6px;overflow:hidden}
 #hudFill{height:100%;width:0;background:#efcb94;border-radius:3px}
 @media(max-width:740px){#hud{padding:6px 10px}#hudText{font-size:11px}#subtitle{font-size:12px;padding:6px 10px}}
+#wildlife{pointer-events:none;background:#13262ce0;border-radius:7px;padding:7px 11px;margin-bottom:5px;max-width:fit-content;font-size:12px}
+#wildlife select,#wildlife button{pointer-events:auto;background:#253e44;color:white;border:0;border-radius:4px;padding:7px}
+#flockCanvas{pointer-events:none}#flockCanvas[hidden],#wildlife[hidden]{display:none}
+#ecoText{display:block;margin-top:4px;max-width:47em}
+@media(max-width:740px){#wildlife{font-size:10px;padding:4px}#wildlife button,#wildlife select{padding:4px}}
+.freeFlight nav button:not(:is(#wild,#fly,#escort,#reset)),.freeFlight footer p{display:none}
+.freeFlight #clock{display:none}
+#coast[aria-pressed=true]{background:#e7d5a9;color:#172b2c}
+@media(max-width:740px){.freeFlight #meta{display:none}.freeFlight footer{padding-bottom:12px}}
 </style>
-<canvas id="view"></canvas>
+<canvas id="view"></canvas><canvas id="flockCanvas" aria-hidden="true" hidden></canvas>
 <header><div><small>潮汐重影　 /　区域航览</small><h1>卡累利阿湖区</h1><small id="season">地表覆盖 · 2021　/　区域宽约 91 km</small></div><div id="coord"></div></header>
 <div id="status">正在载入湖区地形…</div>
-<footer><div><div id="clock"><label for="hour">示意太阳时 <output id="time"></output></label><input id="hour" type="range" min="0" max="24" step=".01"><button id="cycle">延时</button></div><div id="subtitle" hidden></div><div id="hud" hidden><div id="hudText"></div><div id="hudTrack"><div id="hudFill"></div></div></div><nav><button id="routes" aria-expanded="false" aria-controls="routesPanel">迁徙路线</button><button id="escort" aria-pressed="false">3104 伴飞</button><button id="sound" aria-pressed="false" title="合成示意音（非真实录音）+ 背景音乐，默认关">声音：关</button><button id="fly">开始巡航</button><button id="cross">跨区北飞</button><button id="low">掠湖</button><button id="wide">俯瞰</button><button id="sun">正午</button><button id="dusk">暮光</button><button id="cloud">云中</button><button id="bounce" aria-pressed="true" title="G 键切换">反弹光</button><button id="reset">复位</button></nav><p>拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航 · 声音为合成示意音，非真实录音 · 背景音乐：tsov 编曲渲染</p></div>
+<footer><div><div id="wildlife" hidden><select id="ecoBird" aria-label="卡累利阿迁徙季物种"><option value="white-fronted-goose">白额雁</option><option value="barnacle-goose">白颊黑雁</option><option value="rough-legged-hawk">毛脚鵟</option></select>
+<button id="left" aria-label="左转">↶</button> <button id="right" aria-label="右转">↷</button> <button id="up">爬升</button> <button id="down">下降</button> <button id="coast" aria-pressed="false">滑翔</button>
+<span id="ecoText"></span></div><div id="clock"><label for="hour">示意太阳时 <output id="time"></output></label><input id="hour" type="range" min="0" max="24" step=".01"><button id="cycle">延时</button></div><div id="subtitle" hidden></div><div id="hud" hidden><div id="hudText"></div><div id="hudTrack"><div id="hudFill"></div></div></div><nav><button id="routes" aria-expanded="false" aria-controls="routesPanel">迁徙路线</button><button id="wild" aria-pressed="false">自由群飞</button><button id="escort" aria-pressed="false">3104 伴飞</button><button id="sound" aria-pressed="false" title="合成示意音（非真实录音）+ 背景音乐，默认关">声音：关</button><button id="fly">开始巡航</button><button id="cross">跨区北飞</button><button id="low">掠湖</button><button id="wide">俯瞰</button><button id="sun">正午</button><button id="dusk">暮光</button><button id="cloud">云中</button><button id="bounce" aria-pressed="true" title="G 键切换">反弹光</button><button id="reset">复位</button></nav><p>拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航 · 声音为合成示意音，非真实录音 · 背景音乐：tsov 编曲渲染</p></div>
 <div id="meta">自由航览 · 光照与植被为示意 · 非历史航迹<br><a href="source.json" target="_blank">地形来源</a>　Tilezen / ESA WorldCover 2021<br><a id="quality"></a></div></footer>
 <div id="routesBackdrop" hidden><section id="routesPanel" role="dialog" aria-modal="true" aria-label="迁徙路线选择">
 <div class="routesHead"><div><small>地球 / 路线总览</small><h2>迁徙路线</h2></div><button id="routesClose">关闭</button></div>
@@ -66,4 +77,4 @@ h1{font:400 clamp(23px,3vw,43px) serif;letter-spacing:.09em;margin:.32em 0}small
 <div class="arrivalBtns"><button id="arrivalRefly">再飞一次</button><button id="arrivalNight">继续夜航 · S5→S6（示意）</button><button id="arrivalRoutes">返回地球 / 路线总览</button><button id="arrivalClose">关闭</button></div>
 <p>点「关闭」、面板外或按 Esc 留在终点画面自由看（空格可重飞）；面板打开时空格与 W A S D 暂不作用于画面。</p>
 </section></div>
-<script type="module" src="atlas.js"></script></html>
+<script type="importmap">{"imports":{"three":"../../flight-studio/lib/three.module.min.js"}}</script><script type="module" src="atlas.js"></script></html>

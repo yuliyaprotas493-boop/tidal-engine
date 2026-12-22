@@ -1,3 +1,6 @@
+import {profiles} from './ecology.mjs'
+import {stopover} from './stopover.js'
+let rest=null
 import * as T from 'three'
 import {GLTFLoader} from './lib/GLTFLoader.js'
 const el=id=>document.getElementById(id), list=[
@@ -33,7 +36,11 @@ function motion(){
 function release(obj){
  obj.traverse(n=>{n.geometry?.dispose();n.skeleton?.dispose();for(const m of [].concat(n.material||[])){Object.values(m).forEach(t=>t?.isTexture&&t.dispose());m.dispose()}})
 }
-async function load(i){
+async function load(i,ground=false){
+ if(rest){rest.dispose();rest=null}
+ el('rest').textContent=ground?'返回单鸟':'雁群停歇'
+ for(const id of ['action','phase','view'])el(id).hidden=ground
+
  const epoch=++seq,[id,n,yaw=0]=list[i]
  document.body.dataset.ready='';el('title').textContent=n;el('tag').textContent='载入中…'
  const d=await loader.loadAsync('models/'+id+'.glb')
@@ -50,6 +57,13 @@ async function load(i){
  model.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-model.scale.x)
  acts.value='FlightBeat';motion();reset()
  el('tag').textContent=(i<6?'原骨架修订':'新建原型')+' · '+d.animations.length+' 个动作'
+ el('habitat').textContent=profiles[id].slice(1,4).join(' · ')+'（代表性环境）'
+ if(ground){
+  mix.stopAllAction();model.visible=false
+  d.scene.rotation.y-=yaw
+  rest=stopover(scene,d);el('rate').value='1';play(true)
+  el('tag').textContent=rest.update(0)
+ }
  document.body.dataset.ready=id
 }
 sel.onchange=()=>load(+sel.value).catch(e=>el('tag').textContent=String(e))
@@ -64,9 +78,14 @@ const clock=new T.Clock()
 function draw(){
  const dt=Math.min(.08,clock.getDelta())
  if(!playing&&!dirty)return
- if(playing&&anim){mix.update(dt*+el('rate').value);el('phase').value=anim.time/anim.getClip().duration*1000}
- cam.position.setFromSphericalCoords(3.25*zoom/Math.min(1,cam.aspect*.74),Math.PI/2-pitch,angle);cam.lookAt(0,0,0)
+ if(rest){el('tag').textContent=rest.update(playing?dt*+el('rate').value:0)}
+ else if(playing&&anim){mix.update(dt*+el('rate').value);el('phase').value=anim.time/anim.getClip().duration*1000}
+ cam.position.setFromSphericalCoords((rest?4.6:3.25)*zoom/Math.min(1,cam.aspect*.74),Math.PI/2-pitch,rest?angle-.46:angle);cam.lookAt(0,rest?.23:0,0)
  r.render(scene,cam);dirty=false
 }
 window.addEventListener('resize',()=>dirty=true)
-r.setAnimationLoop(draw);sel.onchange()
+function meadow(){sel.value='1';load(1,true).catch(e=>el('tag').textContent=String(e))}
+el('rest').onclick=()=>rest?sel.onchange():meadow()
+r.setAnimationLoop(draw)
+if(location.search.includes('rest=1'))meadow()
+else sel.onchange()

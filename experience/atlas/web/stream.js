@@ -12,6 +12,7 @@ export class WindowGrid {
   this.meta=meta;
   this.step=160*meta.step_m;
   this.slots=new Map();
+  this.land=new Map();
   this.center=null;
   this.pending=null;
   this.uploads=0;
@@ -78,6 +79,8 @@ export class WindowGrid {
   if(p.error){this.pending=null;throw p.error}
   for(const tile of p.tiles){
    this.atlas.install(tile.x,tile.z,tile.bytes);
+   this.land.delete(this.slots.get(tile.slot));
+   if(this.sampleLand)this.land.set(tile.key,this.sampleLand(tile.bytes));
    this.slots.set(tile.slot,tile.key);
   }
   this.uploads+=p.tiles.length;

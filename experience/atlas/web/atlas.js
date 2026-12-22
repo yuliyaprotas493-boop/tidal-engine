@@ -21,11 +21,52 @@ let targetHeight=1340;
 const initial=[3020,3810,320,-.45,-.23];
 let x,z,h,yaw,pitch,day=16.5,cycle=false,auto=false,elapsed=0,dirty=true;
 const keys=new Set(),touch=new Map(),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+let wild=null,layer=null,serial=0,coast=false,eco=null,previousHeading=null
+const controls={left:'KeyA',right:'KeyD',up:'KeyW',down:'KeyS'}
+for(const [id,key] of Object.entries(controls)){
+ const b=el(id);b.style.touchAction='none'
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys.add(key)}
+ b.onpointerup=b.onlostpointercapture=b.onpointercancel=()=>keys.delete(key)
+}
+function glide(){coast=!coast;el('coast').setAttribute('aria-pressed',String(coast))}
+el('coast').onclick=glide
+function stopFlock(){
+ document.body.classList.remove('freeFlight');serial++;layer?.clear();wild=null;previousHeading=null;keys.clear()
+ el('wildlife').hidden=true;el('wild').textContent='自由群飞';el('wild').ariaPressed='false'
+ if(coast)glide()
+}
+async function showBirds(id){
+ const ticket=++serial
+ layer?.clear()
+ const text=el('ecoText')
+ text.textContent='载入鸟群…'
+ try{
+  const [lib,sim]=await Promise.all([import('../../flight-studio/flock.js'),import('../../flight-studio/ecology.mjs')])
+  if(ticket!==serial)return
+  eco=sim
+  layer??=new lib.FlightLayer(el('flockCanvas'))
+  await layer.load(id,lite)
+  if(ticket===serial)dirty=true
+ }catch(e){
+  if(ticket!==serial)return
+  console.error(e);text.textContent='鸟模加载失败，请从 experience 目录启动'
+  el('wildlife').hidden=false
+ }
+}
+function startWild(){
+ exitEscort();stopFlock();document.body.classList.add("freeFlight")
+ wild={id:el('ecoBird').value,x,z,h:clamp(h,300,1500),yaw,clock:0,steer:0}
+ h=targetHeight=wild.h;pitch=-.21
+ el('wildlife').hidden=false;el('wild').ariaPressed='true';el('wild').textContent='退出群飞'
+ play(true);showBirds(wild.id)
+}
+el('wild').onclick=()=>{if(wild){stopFlock();play(false)}else startWild()}
+el('ecoBird').onchange=startWild
 function play(on){
  if(escort){escortPaused=!on;escortLabel();dirty=true;return}
- auto=on;el('fly').textContent=on?'暂停巡航':'开始巡航';el('fly').ariaPressed=String(on);dirty=true;
+ auto=on;el('fly').textContent=wild?(on?'暂停群飞':'继续群飞'):(on?'暂停巡航':'开始巡航');el('fly').ariaPressed=String(on);dirty=true;
 }
-function pose(values){exitEscort();play(false);[x,z,h,yaw,pitch]=values;targetHeight=h;}
+function pose(values){stopFlock();exitEscort();play(false);[x,z,h,yaw,pitch]=values;targetHeight=h;}
 // 3104 伴飞（集成第一片）：航点示意段，非真实轨迹回放，私有轨迹不入公开仓。
 const ESCORT_W=[[3020,3810,320],[2850,2700,400],[2600,1500,500],[2450,200,600],[2550,-1100,700],[2900,-2500,800],[3400,-3900,900],[3900,-5200,900]];
 const ESCORT_SEG=[],ESCORT_CUM=[0];
@@ -78,12 +119,13 @@ function hudSync(){
  const fill=Math.round(p*1000)/10;
  if(fill!==hudFillCache){hudFillCache=fill;el('hudFill').style.width=fill+'%'}
 }
-function exitEscort(){if(!escort)return;escort=false;escortPaused=false;night=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
+function exitEscort(){if(!escort)return;stopFlock();escort=false;escortPaused=false;night=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
 function toggleEscortPause(){
  if(escortS>=ESCORT_LEN&&escortPaused){escortS=0;night=false;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null} // 终点重飞一律回 S3 黄昏段(夜航终点同),行为不含糊
  escortPaused=!escortPaused;escortLabel();dirty=true;
 }
 function enterEscort(){
+ stopFlock();showBirds("white-fronted-goose");
  auto=false;cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false');
  escort=true;escortPaused=false;escortS=0;night=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;
  escortLabel();dirty=true;
@@ -365,11 +407,13 @@ onkeydown=e=>{
  }
  if(routesOpen)return;
  if(e.code==='Space' && !(e.target instanceof HTMLButtonElement)){e.preventDefault();if(!e.repeat)(escort?toggleEscortPause():play(!auto))}
+ if(wild&&e.code==='KeyG'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(!e.repeat)glide();return}
+ if(wild&&['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){keys.add(e.code);return}
  if(['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){exitEscort();play(false);keys.add(e.code)}
 };
 onkeyup=e=>keys.delete(e.code);
 onblur=()=>{keys.clear();touch.clear()};
-function altitude(f){if(escort){escortHScale=clamp(escortHScale*f,.45,2.2);hudSync()}else{targetHeight=clamp(targetHeight*f,300,9000)}dirty=true}
+function altitude(f){if(wild){wild.h=clamp(wild.h*f,300,1500);targetHeight=wild.h;dirty=true;return}if(escort){escortHScale=clamp(escortHScale*f,.45,2.2);hudSync()}else{targetHeight=clamp(targetHeight*f,300,9000)}dirty=true}
 canvas.onwheel=e=>{e.preventDefault();if(routesOpen||arrivalOpen)return;altitude(Math.exp(e.deltaY*.0013))};
 canvas.onpointerdown=e=>{if(routesOpen||arrivalOpen)return;canvas.setPointerCapture(e.pointerId);touch.set(e.pointerId,e)};
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
@@ -380,6 +424,9 @@ canvas.onpointermove=e=>{
   const other=[...touch.values()].find(p=>p.pointerId!==e.pointerId);
   const span=p=>Math.max(1,Math.hypot(p.clientX-other.clientX,p.clientY-other.clientY));
   altitude(span(prev)/span(e));
+ }else if(wild){
+  wild.yaw+=(e.clientX-prev.clientX)*.004
+  wild.h=clamp(wild.h-(e.clientY-prev.clientY)*1.2,300,1500)
  }else if(escort){
   escortYawOff+=(e.clientX-prev.clientX)*.004;
   escortPitchOff=clamp(escortPitchOff-(e.clientY-prev.clientY)*.003,-1.2,.45);
@@ -430,6 +477,10 @@ async function run(){
  }
  const atlas=await open_atlas(canvas,lite,horizonMap,lightMap,bounceMap,impAlb,impNrm,gndAlb,gndNrm,cloudVol);
  const grid=new WindowGrid(atlas,meta);
+ const api=await import('../../flight-studio/ecology.mjs').catch(()=>null)
+ if(api){eco=api;grid.sampleLand=eco.sampleTile}
+ if(new URLSearchParams(location.search).has('flock'))startWild()
+
  const bounce=el('bounce');
  bounce.onclick=()=>{
   const on=bounce.getAttribute('aria-pressed')!=='true';
@@ -438,7 +489,7 @@ async function run(){
   dirty=true;
  };
  addEventListener('keydown',e=>{
-  if(e.code==='KeyG'&&!routesOpen&&!arrivalOpen&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
+  if(!wild&&e.code==='KeyG'&&!routesOpen&&!arrivalOpen&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
  });
  el('quality').onclick=e=>{
   if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
@@ -446,6 +497,7 @@ async function run(){
   const url=el('quality').href;
   lite=!lite;
   atlas.quality(lite);
+  if(wild||escort)showBirds(wild?.id||"white-fronted-goose");
   clearTimeout(resize);
   size();atlas.resize(canvas.width,canvas.height);
   history.replaceState(null,'',url);
@@ -467,7 +519,12 @@ async function run(){
   h=zooming?h+(targetHeight-h)*(1-Math.exp(-dt*6)):targetHeight;
   const speed=waiting?0:clamp(h*.28,140,840)*dt;
   if(escort&&!waiting)escortStep(dt);
-  const forward=escort?0:(auto?1:Number(keys.has('KeyW'))-Number(keys.has('KeyS'))),right=escort?0:(Number(keys.has('KeyD'))-Number(keys.has('KeyA')));
+  const lift=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))
+  if(wild&&eco){
+   if(auto&&!waiting)eco.fly(wild,dt,{turn:Number(keys.has('KeyD'))-Number(keys.has('KeyA')),lift,coast},eco.groundAt(grid,x,z))
+   x=wild.x;z=wild.z;h=targetHeight=wild.h;yaw=wild.yaw
+  }
+  const forward=escort||wild?0:(auto?1:Number(keys.has('KeyW'))-Number(keys.has('KeyS'))),right=escort||wild?0:(Number(keys.has('KeyD'))-Number(keys.has('KeyA')));
   if((auto||cycle||(escort&&!escortPaused))&&!waiting)elapsed+=dt;
   if(cycle&&!waiting)day=(day+dt*.5)%24;
   el('hour').value=day;
@@ -492,6 +549,17 @@ async function run(){
   el('coord').innerHTML=north.toFixed(4)+'° N　'+(lon+x/(111319.49*cos)).toFixed(4)+'° E<br>海拔 '+Math.round(h)+' m　航向 '+String((Math.round(yaw*180/Math.PI)%360+360)%360).padStart(3,'0')+'°';
   try{dirty=!atlas.draw(x-origin.x*grid.step,z-origin.z*grid.step,h,yaw,pitch,elapsed,day,origin.x,origin.z)}
   catch(e){status.hidden=false;status.textContent=String(e);console.error(e);return}
+  if(!dirty&&layer?.flock&&(escort||wild)){
+   const heading=escort?escortPoint(escortS).yaw:yaw
+   const active=escort?!escortPaused:auto
+   const step=active?dt:0
+   const steer=wild?wild.steer:previousHeading===null?0:eco.turn(previousHeading,heading)/Math.max(.001,dt*.44)
+   previousHeading=heading
+   layer.draw({w:canvas.width,h:canvas.height,alt:h,dt:step,steer,lift,coast,hover:wild?.hover,yaw:heading,look:yaw-heading,pitch,hour:day})
+   if(wild){
+    el('ecoText').textContent='迁徙季示意 · '+eco.habitat(eco.groundAt(grid,x,z))+' · '+(auto?wild.behavior||'巡航':'已暂停')+' · '+layer.flock.members.length+' 只 · A/D 转向 W/S 升降 G 滑翔'
+   }
+  }
   if(!dirty){status.hidden=true;canvas.dataset.ready='1';canvas.dataset.frames=String(Number(canvas.dataset.frames||0)+1)}
   if(dirty||zooming||cycle||auto||(escort&&!escortPaused)||keys.size){settle=lite?0:8}else if(settle>0){settle--}
   dirty=dirty||zooming;
