@@ -29,10 +29,14 @@ export function passage(points,arc,gap){
   const pos=t===0?a:t===1?b:arc(a,b,t)
   const next=legs[i+(t>.5?1:-1)]
   const delta=next&&next.dt<=gap&&dt<=gap?next.yaw-yaw:0
-  const f=clamp(1-Math.min(t,1-t)*dt/240000)
+  // 相邻两段共用同一过弯时长，短航段前后两个弯互不覆盖。
+  const span=Math.min(300000,dt*.5,(next?.dt??dt)*.5)
+  const f=clamp(1-Math.min(t,1-t)*dt/span)
+  const turn=.5-.5*Math.cos(f*Math.PI*.5)
+  const lean=Math.sin(f*Math.PI*.5)**2
   const bend=Math.atan2(Math.sin(delta),Math.cos(delta))
   return {...pos,km:km+length*t,observed:t===0||t===1,speed:dt<=gap?length*3600000/dt:null,
-   yaw:yaw+bend*f*f*.5,bank:bend*(t>.5?1:-1)*f*2,sun:solar(ms,pos.lat,pos.lon)}
+   yaw:yaw+bend*turn,bank:bend*(t>.5?1:-1)*lean*2,sun:solar(ms,pos.lat,pos.lon)}
  }}
 }
 

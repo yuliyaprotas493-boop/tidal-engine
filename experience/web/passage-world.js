@@ -5,7 +5,7 @@ const common=`
 uniform vec2 origin,scaleUV,heading;
 uniform sampler2D cover,relief,biomes,grainMap,materials,woodland;
 uniform vec2 wind;
-uniform float sidereal,detail;
+uniform float sidereal;
 uniform float daylight,twilight,eye,dawn;
 uniform vec3 sun;
 vec2 world(vec2 p){return vec2(dot(p,heading.yx),dot(p,vec2(-heading.x,heading.y)));}
@@ -29,7 +29,7 @@ float groundHeight(vec2 st,vec2 offset){
 }
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
 vec3 airglow(vec3 d){
- return (vec3(.016,.022,.031)+twilight*vec3(.46,.113,.022))*exp(-39.*abs(d.y+.014));
+ return (vec3(.016,.022,.031)+twilight*vec3(.47,.145,.041)*(.35+.65*max(0.,dot(d,sun))))*exp(-24.*abs(d.y+.014));
 }
 vec3 skyBase(vec3 d){
  vec3 zenith=mix(vec3(.002,.006,.019),vec3(.056,.174,.39),daylight);
@@ -58,27 +58,30 @@ void main(){
  float radius=length(fract(grid)-.2-.6*vec2(rnd(floor(grid)+4.),rnd(floor(grid)+9.)));
  float aa=clamp(fwidth(grid.y),.035,.27);
  float stars=step(.973,seed)*(1.-smoothstep(.015,.065+aa,radius))*.09/aa;
- col+=stars*smoothstep(.022,.136,h)*(1.-daylight)*(.22+.22*seed);
+ stars*=smoothstep(.022,.136,h)*(1.-daylight)*(1.-twilight*.93)*(.22+.22*seed);
  // 两个独立高度的云层。薄云透光，低云底部保留冷色。
  vec2 base=groundKm(origin);
  vec2 slope=bearing/(.074+h);
  vec2 p=base+slope*(3.4-eye*.001)+wind;
  float cloud=clouds(p);
  vec2 lightDir=world(vec2(sun.x,-sun.z));
- float edge=cloud-clouds(p+lightDir*1.25);
+ float edge=cloud-clouds(p+lightDir*2.35);
  float veil=clouds(base+slope*(7.-eye*.001)+wind*.53);
  float high=smoothstep(.32,.72,veil)*smoothstep(.006,.085,h);
  float low=smoothstep(.39,.65,cloud)*smoothstep(.008,.075,h);
  vec3 silver=mix(vec3(.085,.132,.21),vec3(.72,.79,.84),daylight);
- vec3 ember=twilight*vec3(.78,.24,.075)*exp(-10.*h);
+ float facing=max(0.,dot(d,sun));
+ vec3 ember=twilight*vec3(.87,.26,.065)*exp(-8.*h)*(.45+1.36*facing);
  col=mix(col,silver*.59+ember,high*.73);
- float sunward=max(0.,dot(d,sun));
+ float sunward=facing;
  vec3 vapour=mix(zenith,silver,clamp(.28+edge*.81-.34*(cloud-.43),.05,.82));
- vapour+=ember*(.24+sunward)*(.7+edge);
+ vapour+=ember*(.32+sunward)*(.76+edge);
+ vapour*=.84+.27*smoothstep(-.09,.12,edge);
  col+=vec3(1.,.62,.34)*(pow(sunward,95.)*.27+pow(sunward,3200.));
  col=mix(col,vapour,low*.98);
  col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y);
- col+=airglow(d);
+ col+=airglow(d)+stars*(1.-low)*(1.-high);
+ col+=twilight*vec3(.32,.107,.024)*pow(sunward,7.)*exp(-8.*h)*(1.-low*.82);
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
@@ -95,7 +98,8 @@ void main(){
  vec2 shore=vec2(noise(p*1.42+12.),noise(p*1.76-18.))-.5;
  vec2 warped=uv0+(bend*.128+shore*.21+.045*(fine-.5))*scaleUV;
  vec4 layers=texture2D(biomes,warped);
- float code=floor(texture2D(cover,uv0).r*255.+.5);
+ float mask=texture2D(cover,warped).r;
+ float wet=smoothstep(.27,.86,mask);
  float forest=smoothstep(.13,.91,layers.r);
  float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
  float water=smoothstep(.32,.66,coast);
@@ -103,36 +107,41 @@ void main(){
  // 田界和林冠采用不同的物理尺度。连续扭曲坐标，保留跨地块的道路和树篱。
  vec2 drift=vec2(noise(p*.22),noise(p*.29+37.))-.5;
  vec2 field=mat2(.065,.018,-.018,.065)*(p+.48*drift);
- float soil=texture2D(materials,field).r;
+ // 缩小层柔化栅格田界，近处保留细小的不规则边沿。
+ float soil=texture2D(materials,field+.00084*bend,.52).r;
  float textureFine=texture2D(materials,p*.31+drift*.05).g;
  float grove=texture2D(materials,p*.116).g;
  vec3 fieldColor=mix(vec3(.038,.069,.055),vec3(.37,.265,.159),soil*soil);
- fieldColor*=.8+.31*textureFine+.13*coarse;
+ float rows=.5+.5*cos(160.*p.x+48.*p.y+11.*drift.x);
+ fieldColor*=.73+.38*textureFine+.14*coarse+.082*rows*(1.-smoothstep(.008,.029,length(fwidth(p))))*smoothstep(.32,.61,soil);
  vec3 c=mix(vec3(.133,.152,.094),fieldColor,smoothstep(.1,.87,layers.a));
  float leaf=clamp(.7*textureFine+.43*grove+.18*coarse-.16,0.,1.);
  vec3 canopy=mix(vec3(.012,.022,.029),vec3(.127,.174,.135),leaf*leaf);
  // 相邻林冠的明暗差形成林缘投影，远景逐渐合并。
- float neighbour=texture2D(materials,(p+vec2(.028,-.017))*.116).g;
+ vec2 litSide=world(vec2(sun.x,-sun.z));
+ float neighbour=texture2D(materials,(p+.036*litSide)*.116).g;
+ float deciduous=smoothstep(.4,.77,.57*coarse+.43*grove);
+ canopy=mix(canopy,vec3(.166,.104,.043)*(.45+leaf),deciduous*.56);
  canopy*=clamp(.91+1.7*(grove-neighbour),.42,1.38);
  c=mix(c,canopy,forest);
  c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
- vec2 along=scaleUV*.85;
+ // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
  float base=texture2D(relief,uv0).r;
- float nearH=base;
- if(detail>.55||dawn>.1)nearH=.25*(texture2D(relief,uv0+vec2(along.x,0.)).r+
-   texture2D(relief,uv0-vec2(along.x,0.)).r+
-   texture2D(relief,uv0+vec2(0.,along.y)).r+
-   texture2D(relief,uv0-vec2(0.,along.y)).r);
+ float nearH=textureLod(relief,uv0,2.6).r;
  float hollow=smoothstep(.005,.052,nearH-base);
  float ridge=smoothstep(.004,.059,base-nearH);
- vec3 normal=normalize(cross(dFdx(v),dFdy(v)));
+ // 从连续高程场恢复坡向，近处避免三角网格硬折面。
+ vec3 reliefPoint=vec3(v.x,base*.51,v.z);
+ vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
- float shade=1.-.38*smoothstep(.44,.75,clouds(p+wind));
- float diffuse=clamp(dot(normal,sun)-sun.y,-.19,.19);
+ float shade=1.-.36*smoothstep(.42,.75,texture2D(materials,mat2(.013,-.002,.003,.011)*(p+wind)).b);
+ float diffuse=clamp(dot(normal,sun)-sun.y,-.16,.16);
+ diffuse*=mix(.22,1.,max(daylight,twilight))*(1.-smoothstep(6.,23.,dist));
  vec3 light=mix(vec3(.146,.218,.32),vec3(1.03,.99,.93),daylight);
  light+=twilight*vec3(.25,.092,.054);
- c*=1.+.13*ridge-.21*hollow;
+ c*=1.+.25*ridge-.32*hollow;
+ c+=vec3(.075,.034,.011)*ridge*twilight*shade;
  c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
  // 城市灯群只出现在建成区，远处按像素足迹衰减。
  vec2 streets=mat2(10.,6.,-6.,10.)*p;
@@ -144,14 +153,14 @@ void main(){
  vec2 lampCell=floor(streets);
  vec2 centre=.5+.41*(vec2(rnd(lampCell),rnd(lampCell+7.))-.5);
  vec2 delta=fract(streets)-centre;
- float area=max(.002,dot(footprint,footprint)*.09);
+ float area=clamp(dot(footprint,footprint)*.09,.003,.18);
  float core=exp(-dot(delta,delta)/area)*min(1.,.024/area);
  float windows=core*step(.51,rnd(lampCell+19.));
- c+=vec3(1.,.45,.13)*(lamps*.72+windows*2.6)*town*(1.-daylight);
+ c+=vec3(1.,.45,.13)*(lamps*.44+windows*1.22)*town*(1.-daylight);
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
  float waveLod=clamp(log2(max(1.,length(fwidth(p))*90.)),0.,5.);
- if(layers.g>.17||code==90.){
+ if(layers.g>.17||wet>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
   vec3 refl=reflect(d,normalize(vec3(.015*bend.x+.032*ripple.x,1.,.016*bend.y+.035*ripple.y)));
   float grazing=pow(clamp(1.+d.y,0.,1.),4.);
@@ -168,11 +177,13 @@ void main(){
   c=mix(c,reeds,bank*(.38+.48*fine));
   lake+=vec3(.028,.035,.029)*bank*(.24+fine)*shade;
   c=mix(c,lake,water);
-  if(code==90.)c=mix(c,lake,.36);
+  // 积水与草甸交错，避免把一整格湿地画成水塘。
+  float pools=smoothstep(.35,.75,.48*textureFine+.36*grove+.16*coarse);
+  c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83);
  }
- if(code==0.)c=vec3(.027,.045,.064)*(.45+daylight);
- float moisture=clamp(.22+.74*hollow+.51*water+(code==90.?.41:0.),0.,1.);
- float mist=moisture*dawn*smoothstep(.8,6.,dist)*(.18+.44*coarse);
+ c=mix(vec3(.027,.045,.064)*(.45+daylight),c,smoothstep(.01,.19,mask));
+ float moisture=clamp(.22+.74*hollow+.51*water+.41*wet,0.,1.);
+ float mist=moisture*(.15+.85*dawn)*smoothstep(.65,5.,dist)*(.23+.49*coarse);
  c=mix(c,horizon(d)*.82,mist);
  float ribbon=texture2D(materials,p*vec2(.021,.093)+wind*.002).b;
  float strata=smoothstep(.35,.76,ribbon)*smoothstep(.5,4.,dist);
@@ -180,14 +191,14 @@ void main(){
  float fog=1.-exp(-(.04+.017*coarse)*dist);
  float pool=smoothstep(.19,.71,ribbon)*smoothstep(.8,3.,dist);
  c+=vec3(.012,.021,.033)*pool*(.3+moisture)*(.35+dawn);
- c+=twilight*vec3(.26,.068,.014)*smoothstep(9.,47.,dist);
+ c+=twilight*vec3(.19,.063,.023)*smoothstep(9.,47.,dist)*(.35+.65*max(0.,dot(sun,d)));
  float layersOfAir=smoothstep(.08,.9,fog);
  vec3 lowAir=horizon(d)+airglow(d);
  vec3 panorama=mix(c,lowAir,layersOfAir);
  // 细薄雾带随地形起伏，在近处与远裁剪面前完全消隐。
  float haze=texture2D(materials,(p+wind*.38)*vec2(.012,.048)).b;
  float bankFog=smoothstep(.25,.7,haze)*smoothstep(2.,11.,dist)*(1.-smoothstep(13.,34.,dist));
- panorama=mix(panorama,lowAir+vec3(.022,.034,.052),bankFog*.39*(1.-ridge));
+ panorama=mix(panorama,lowAir+vec3(.022,.034,.052),bankFog*(.21+.42*moisture)*(1.-ridge));
  panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(30.,49.,dist));
  gl_FragColor=vec4(panorama,1.);
  #include <colorspace_fragment>
@@ -239,7 +250,11 @@ function escortMesh(scene,un){
     vec3 v=position;
     float span=abs(v.x);
     v.y+=.28*v.z*smoothstep(.1,.28,span)+max(0.,span-.13)*s.w-.14*smoothstep(.4,.86,span)*(1.-s.w)-v.x*bank*.38;
-    v.x*=1.-.22*s.w*s.w;
+    // 下拍外展、上拍收腕，抬翼时翼尖向后掠。
+    float wrist=smoothstep(.34,.87,span);
+    v.x*=1.-(.17+.16*wrist)*s.w*s.w;
+    v.z+=wrist*(.047+.13*s.w);
+    v.y-=.053*s.w;
     v+=s.xyz;
     v.xz=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*v.xz;
     v.z-=4.65;
@@ -272,8 +287,7 @@ export async function makeWorld(canvas){
  const [land,dem,materials,woodland]=await Promise.all(['land','relief','surface','woodland'].map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href)))
  materials.wrapS=materials.wrapT=T.RepeatWrapping
  materials.anisotropy=2
- land.magFilter=land.minFilter=T.NearestFilter
- land.generateMipmaps=false
+
  const raster=document.createElement('canvas')
  raster.width=land.image.width;raster.height=land.image.height
  const ctx=raster.getContext('2d',{willReadFrequently:true});ctx.drawImage(land.image,0,0)
@@ -283,13 +297,19 @@ export async function makeWorld(canvas){
  // 保留分类原值供手记查表。独立通道做缩小过滤，避免把不同类别的编号取平均。
  const pixels=ctx.getImageData(0,0,raster.width,raster.height).data
  const codes=new Uint8Array(raster.width*raster.height)
+ const wet=new Uint8Array(codes.length)
  for(let i=0;i<codes.length;i++){
   const j=i*4,k=codes[i]=pixels[j]
+  wet[i]=k===90?255:k===0?0:64
   pixels[j]=k===10?255:0
   pixels[j+1]=k===80?255:0
   pixels[j+2]=k===50?255:0
   pixels[j+3]=k===40?255:0
  }
+ // 湿地与无覆盖区域使用单通道过滤，原分类仍供航迹查表。
+ const mask=new T.DataTexture(wet,raster.width,raster.height,T.RedFormat)
+ mask.flipY=true;mask.generateMipmaps=true;mask.needsUpdate=true
+ mask.magFilter=T.LinearFilter;mask.minFilter=T.LinearMipmapLinearFilter
  const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),raster.width,raster.height)
  biomes.flipY=true;biomes.generateMipmaps=true;biomes.needsUpdate=true
  biomes.magFilter=T.LinearFilter;biomes.minFilter=T.LinearMipmapLinearFilter
@@ -304,10 +324,10 @@ export async function makeWorld(canvas){
  grainMap.wrapS=grainMap.wrapT=T.RepeatWrapping
  grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
- const un={woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:land},relief:{value:dem}}
+ const un={woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.sun={value:new T.Vector3()}
- for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density','detail'])un[key]={value:0}
+ for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const escort=escortMesh(layer.scene,un)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
@@ -351,11 +371,12 @@ export async function makeWorld(canvas){
   float stand=texture2D(grainMap,st*3.2).r;
   vec4 edge=textureLod(biomes,st,0.);
   extent*=smoothstep(.24,.87,edge.r)*(1.-smoothstep(.08,.38,edge.g));
-  float width=extent*(14.+stand*6.+shade*13.);
+  float width=extent*(10.+stand*7.+shade*11.);
   float crownH=position.y*extent*(12.+stand*12.+rnd(key+4.)*18.);
   vec2 index=floor(4.*vec2(shade,rnd(key+5.)));
   atlasUV=(index+vec2(.5+.493*position.x,.012+.976*position.y))*.25;
-  shade=.82+.26*rnd(key+7.)+.13*position.x*sun.x;
+  shade=.65+.24*stand+.32*rnd(key+7.)+.21*position.x*sun.x;
+  shade*=.66+.4*position.y;
   haze=smoothstep(.55,2.58,length(offset));
   gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*width,y-2.+crownH,-p.y*1000.,1.);
  }`,`varying float shade;
@@ -365,9 +386,9 @@ export async function makeWorld(canvas){
   vec3 leaves=texture2D(woodland,atlasUV).rgb;
   if(leaves.r<.34)discard;
   float top=leaves.g/max(.42,leaves.r);
-  vec3 ink=mix(vec3(.044,.089,.085),vec3(.141,.15,.106),leaves.b);
+  vec3 ink=mix(vec3(.044,.089,.085),vec3(.165,.133,.071),leaves.b);
   vec3 c=ink*(.22+1.32*top)*shade*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96),daylight);
-  c+=twilight*vec3(.029,.011,.007)*top*top;
+  c+=twilight*vec3(.066,.027,.009)*top*top*shade;
   gl_FragColor=vec4(mix(c,vec3(.023,.044,.066),haze*.39),1.);
   #include <colorspace_fragment>
  }`,-1)
@@ -388,7 +409,6 @@ export async function makeWorld(canvas){
   if(fast>=150){quality=Math.min(1,quality+.08);fast=0}
   density=T.MathUtils.damp(density,quality<.65?0:1,4,dt)
   un.density.value=density
-  un.detail.value=quality
   // 航向只改变镜头和模型的相对位置，不写入历史定位。
   const bank=T.MathUtils.clamp(p.bank,-1,1)
   if(dt)lag=T.MathUtils.damp(lag,bank,3.6,dt)

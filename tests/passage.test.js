@@ -183,3 +183,17 @@ test('90 秒伴飞镜头连续，起止回到第三人称，不超出手动镜�
   prev=shot
  }
 })
+
+test('短航段接长航段时过弯连续，左右倾斜回正，定位与里程不变',async()=>{
+ const {passage}=await api
+ const pts=[point(0,0),point(60000,.01),point(1860000,.01,.3)]
+ const r=passage(pts,linear,5400000)
+ const a=r.at(59999),b=r.at(60000),c=r.at(60001)
+ assert.ok(Math.abs(a.yaw-c.yaw)<.001)
+ assert.ok(Math.abs(a.bank-c.bank)<1e-7)
+ assert.ok(Math.abs(r.at(30000).bank)<1e-9)
+ assert.ok(Math.abs(r.at(90000).bank)<1e-9)
+ assert.equal(b.lon,.01)
+ assert.equal(b.lat,0)
+ assert.ok(a.km<b.km&&b.km<c.km)
+})

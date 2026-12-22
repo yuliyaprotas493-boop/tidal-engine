@@ -81,8 +81,9 @@ export class FlightLayer{
     this.rim=new T.DirectionalLight(0xb1d9ff,1)
     this.scene.add(this.rim)
    }
-   this.rim.position.set(-.7,.48,-1.)
-   this.rim.intensity=1.42*(1-clamp((solar.y+.16)/.34,0,1))
+   // 用地平线余光引导轮廓方向，环视时不让高光跟着镜头走。
+    this.rim.position.set(solar.x,.38+.22*Math.abs(solar.y),solar.z)
+   this.rim.intensity=1.17*(1-clamp((solar.y+.16)/.34,0,1))
   }
   this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)
   this.sky.intensity=.26+clamp((this.sun.position.y+.12)*3,0,1.38)
@@ -91,7 +92,8 @@ export class FlightLayer{
    const dusk=Math.exp(-((solar.y+.035)**2)/.007)
    this.sky.color.setRGB(.49+.28*light+.19*dusk,.63+.22*light,.90+.05*light)
    this.sky.groundColor.setRGB(.16+.36*light,.17+.28*light,.22+.13*light)
-   this.sky.intensity=1.19+light*.32
+   this.rim.color.setRGB(.43+.64*dusk,.64+.12*dusk,1.-.49*dusk)
+   this.sky.intensity=1.18+light*.32
    this.sun.color.setRGB(1,.86-.4*dusk,.7-.51*dusk)
   }
   flock.step(dt,steer,lift,coast)
@@ -102,20 +104,24 @@ export class FlightLayer{
    // 下行时穿插短滑翔，急转时缩短。节律只随真实播放秒数推进。
    const cruise=solar?Math.max(0,-lift)*(1-Math.abs(flock.bank))*
     T.MathUtils.smoothstep(Math.sin(flock.time*1.31),-.3,.55):0
-   const glide=Math.max(p.glide,cruise)
+   const glide=solar?Math.max(p.glide,cruise)*(1-.74*Math.abs(flock.bank)):p.glide
    p.beat.weight=(1-glide)*flight;p.glideClip.weight=glide*flight
    p.mixer.update(dt)
    const bob=.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
    p.root.position.set(p.x+range*follow,p.y-range*.128+bob,p.z-range)
    // 伴飞时把主鸟锁在镜头下方三分区，俯仰和侧视都保留身体。
    if(solar&&p.i===0){
+    // 展翼时减小上下起伏。低振幅修正以动画秒计，暂停不会漂移。
     const a=side-follow
+    const settle=.045*Math.sin(flock.time*1.73)*glide
+    const correction=.014*Math.sin(flock.time*2.34+.6)*Math.abs(drift)*8
+    p.trim=correction+.022*Math.sin(flock.time*1.14)*glide
     p.root.position.set(p.x*Math.cos(a)+p.z*Math.sin(a)+range*follow,
-     p.y+bob-range*.058,p.z*Math.cos(a)-p.x*Math.sin(a)-range)
+     p.y+bob+settle-range*.058,p.z*Math.cos(a)-p.x*Math.sin(a)-range)
     p.root.position.applyQuaternion(cam.quaternion)
     p.beat.timeScale=1+.16*Math.max(0,lift)+.06*Math.abs(flock.bank)
    }
-   p.root.rotation.set(lift*.14-(coast?.08:0),side-follow+drift-p.vx*.12,-flock.bank*.47-p.vx*.09,'YXZ')
+   p.root.rotation.set(lift*.14-(coast?.08:0)-(solar ? .038*glide:0),side-follow+drift-p.vx*.12,-flock.bank*.47-p.vx*.09+(p.trim||0),'YXZ')
   }
   this.r.render(this.scene,cam)
   this.canvas.dataset.sample=[flock.members.length,flock.time.toFixed(3),flock.members[0].beat.time.toFixed(4),flock.bank.toFixed(3)].join(',')
