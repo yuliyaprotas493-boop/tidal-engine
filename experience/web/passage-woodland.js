@@ -43,7 +43,11 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
  vec4 woodlandAir(vec3 eyeRay){
   if(weatherAir.w<=.5||dot(eyeRay,eyeRay)<=3600.)return vec4(0.,0.,0.,1.);
   float km=max(0.,length(eyeRay)*.001-.060),tr=exp(-airDepth(km,.026));
-  vec3 dir=normalize(eyeRay);return vec4((horizon(dir)+airglow(dir))*(1.-tr),tr);
+  vec3 dir=normalize(eyeRay),c=(horizon(dir)+airglow(dir))*(1.-tr);
+  #ifdef SKY_CLOUD_MEDIA
+  float optics;c=opticalCloud(dir,length(eyeRay)*.001,c,optics);tr*=optics;
+  #endif
+  return vec4(c,tr);
  }
 `:'vec4 woodlandAir(vec3 eyeRay){return vec4(0.,0.,0.,1.);}'
  const vertex=`${inputs.habitatShader||''}
@@ -499,6 +503,7 @@ function woodlandDebris(T,surface,input){
   tube([a,b,c],[.052*(1-t)+.014,.025*(1-t)+.01,.004],0,202+j,5);
   if(j%2===0){tube([b,[b[0]+.29*L,b[1]+.10,b[2]+sign*.06],[c[0]+.06,.08,c[2]-sign*.23]],[.016,.009,.002],0,252+j,4)}
  }
+ const limbIndexCount=I.length;
  // Distinct folds cast their own small face shading, no painted leaf-shaped quads.
  for(let i=0;i<48;i++){const island=i%4,t=rnd(113+i),m=spine([.20,.48,.67,.97][island]);
   const ang=6.283*rnd(329+i),rad=Math.sqrt(t)*[1,.76,1.2,.65][island],x=m[0]+Math.cos(ang)*rad,z=m[2]+Math.sin(ang)*rad*.44;
@@ -532,15 +537,16 @@ function woodlandDebris(T,surface,input){
  attribute vec4 fallenSite,fallenPose,fallenGround;attribute vec3 debrisNormal,debrisKind; varying vec3 soilPigment;varying float sunCos,hemi;
  void main(){
   float cs=fallenPose.x,sn=fallenPose.y,sz=fallenPose.z;
+  float woodTone=floor(fallenPose.w+.25),microSink=2.4*(fallenPose.w-woodTone)*float(debrisKind.x==1.||debrisKind.x>=3.);
   if(fallenSite.z>.74&&debrisKind.x!=3.&&debrisKind.x!=4.){gl_Position=vec4(2.,2.,2.,1.);return;}
   vec2 rel=vec2(cs*position.x-sn*position.z,sn*position.x+cs*position.z)*sz;
   float t=clamp(position.x/4.62,0.,1.), yy=mix(mix(fallenGround.x,fallenGround.y,min(1.,2.*t)),fallenGround.z,max(0.,2.*t-1.));
-  vec2 en=fallenSite.xy+rel;vec3 pos=vec3(dot(en,vec2(heading.y,-heading.x)),yy-eye+(position.y+fallenSite.w*position.z)*sz,-dot(en,heading));
+  vec2 en=fallenSite.xy+rel;vec3 pos=vec3(dot(en,vec2(heading.y,-heading.x)),yy-eye+(position.y+fallenSite.w*position.z-microSink)*sz,-dot(en,heading));
   gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
   vec3 n=debrisNormal;vec2 rn=vec2(cs*n.x-sn*n.z,sn*n.x+cs*n.z);
   vec3 vnorm=vec3(dot(rn,vec2(heading.y,-heading.x)),n.y,-dot(rn,heading));
   hemi=max(.0,n.y);sunCos=max(0.,dot(vnorm,sun));
-  if(debrisKind.x<.5){vec3 bark=mix(vec3(.089,.055,.033),vec3(.115,.102,.078),fallenPose.w);
+  if(debrisKind.x<.5){vec3 bark=mix(vec3(.089,.055,.033),vec3(.115,.102,.078),woodTone);
    vec3 rotten=vec3(.18,.122,.064);soilPigment=mix(bark,rotten,.42*smoothstep(.74,.99,debrisKind.y));
    soilPigment=mix(soilPigment,vec3(.075,.096,.039),.56*hemi*step(.52,debrisKind.y)*(.46+.44*debrisKind.z));}
   else if(debrisKind.x<1.5){soilPigment=mix(vec3(.10,.061,.028),vec3(.244,.176,.073),debrisKind.z)*debrisKind.y;}
@@ -557,10 +563,10 @@ function woodlandDebris(T,surface,input){
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
  }`,-1);
- let n=0,active=false,su,sv,view,hab,ceiling;
+ let n=0,active=false,su,sv,view,hab,ceiling,limbsOnly=false,microFade=0;
  const cache=new WeakMap();
- return {begin(sx,sy,clearance,frustum){n=0;view=frustum;ceiling=clearance;hab=input.habitat?.();su=sx*.001;sv=sy*.001;active=clearance<27&&input.canopy?.active&&!!hab},
-  put(s,x,z){if(!active||n>=max||s.H<5||s.R<.7||Math.abs(x)>32||Math.abs(z)>32)return;
+ return {begin(sx,sy,clearance,frustum){n=0;view=frustum;ceiling=clearance;limbsOnly=clearance>=16;microFade=Math.min(1,Math.max(0,(clearance-12)/4));g.setDrawRange(0,limbsOnly?limbIndexCount:I.length);hab=input.habitat?.();su=sx*.001;sv=sy*.001;active=clearance<27&&input.canopy?.active&&!!hab},
+  put(s,x,z){if(!active||n>=max||(limbsOnly&&s.colour>.74)||s.H<5||s.R<.7||Math.abs(x)>32||Math.abs(z)>32)return;
    let k=cache.get(s);if(k===undefined){const rand=rnd(7.396*s.phase+15.74*s.colour);
     k=null;if(rand>.45&&input.canopy.code(s.u,s.v)>1&&hab(s.u,s.v)===10&&input.cover(s.u,s.v)===10){
      const a=6.283*rnd(s.phase*5.1+s.k*.5),cs=Math.cos(a),sn=Math.sin(a),sc=.58+.70*rnd(s.phase*7.2+s.R),runs=[0,2.31*sc,4.62*sc],floor=[];
@@ -573,7 +579,7 @@ function woodlandDebris(T,surface,input){
    if(!treeInView(view,x+2.31*k.sc*k.cs,(upper+lower)/2+.14*k.sc-input.eye(),z-2.31*k.sc*k.sn,3.8*k.sc,(upper-lower)/2+.63*k.sc))return;
    // Sink into the litter instead of popping at the end of the close range.
    const fade=Math.min(1,Math.max(0,(dist-25)/6,(ceiling-18)/9));const sink=.62*fade*fade*k.sc;
-   site.setXYZW(n,x,-z,s.colour,k.crossSlope);pose.setXYZW(n,k.cs,k.sn,k.sc,k.albedo);bed.setXYZW(n,k.floor[0]-sink,k.floor[1]-sink,k.floor[2]-sink,k.shade);n++},
+   site.setXYZW(n,x,-z,s.colour,k.crossSlope);pose.setXYZW(n,k.cs,k.sn,k.sc,k.albedo+.25*microFade);bed.setXYZW(n,k.floor[0]-sink,k.floor[1]-sink,k.floor[2]-sink,k.shade);n++},
   end(){g.instanceCount=n;for(const a of [site,pose,bed])if(n){a.clearUpdateRanges();a.addUpdateRange(0,n*4);a.needsUpdate=true}}
  };
 }
