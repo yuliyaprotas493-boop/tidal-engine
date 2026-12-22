@@ -174,11 +174,29 @@ export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,as
  if(below*cp+sp*radius>zMax*f+.04+radius*Math.abs(sr))return 0
  const extentX=Math.min(80,Math.ceil(radius*sx*31000)+1)
  const extentY=Math.min(80,Math.ceil(radius*sy*28000)+1)
- const limit=(radius+.08)**2
+ const limit=(radius+.08)**2,cellX=1/(31000*sx),cellY=1/(28000*sy)
+ // Clip whole column ranges to the same horizontal frustum used below. Expand
+ // each plane by a jitter cell; the original per-tree checks remain authoritative.
+ const flank=cp*fx+Math.abs(sr)*Math.abs(sp)
+ const fringe=Math.max(0,-sp)*(eye*.001+.02)*fx+.04+Math.abs(sr)*eye*.001
+ const ax=north*cr-east*flank,ay=-east*cr-north*flank
+ const bx=-north*cr-east*flank,by=east*cr-north*flank
+ const ca=fringe+Math.max(0,-ax)*cellX+Math.max(0,-ay)*cellY
+ const cb=fringe+Math.max(0,-bx)*cellX+Math.max(0,-by)*cellY
  for(let i=cx-extentX;i<=cx+extentX;i++){
   const dx0=(i/31000-u)/sx
   if(Math.abs(dx0)>radius+.05)continue
-  for(let j=cy-extentY;j<=cy+extentY;j++){
+  let lo=cy-extentY,hi=cy+extentY
+  // A guard row protects rounding at tangent and nearly parallel boundaries.
+  if(Math.abs(ay)>1e-8){
+   const j=(v+sy*(ca-ax*dx0)/ay)*28000
+   if(ay>0)hi=Math.min(hi,Math.ceil(j)+1);else lo=Math.max(lo,Math.floor(j)-1)
+  }
+  if(Math.abs(by)>1e-8){
+   const j=(v+sy*(cb-bx*dx0)/by)*28000
+   if(by>0)hi=Math.min(hi,Math.ceil(j)+1);else lo=Math.max(lo,Math.floor(j)-1)
+  }
+  for(let j=lo;j<=hi;j++){
    const dy0=(j/28000-v)/sy
    if(dx0*dx0+dy0*dy0>limit||dx0*east+dy0*north<-.07)continue
    const a=(i+jitter(i,j))/31000,b=(j+jitter(i+8,j+8))/28000
