@@ -10,11 +10,27 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
+ // Quality lives in the active flight menu, not the archived Rust station. No per-frame DOM writes.
+ const sharpLabel=document.createElement('label'),quality=document.createElement('select'),sizeNote=document.createElement('small')
+ let shownRelief=false
+ const options={auto:'自动 · 平衡',detail:'清晰优先',speed:'流畅优先'}
+ sharpLabel.textContent='三维画质　';quality.setAttribute('aria-label','三维画质')
+ for(const [k,v] of Object.entries(options))quality.add(new Option(v,k))
+ try{const m=localStorage.getItem('tidal-flight-quality');if(Object.hasOwn(options,m))quality.value=m}catch{}
+ sharpLabel.append(quality);sharpLabel.style.display='inline-block';sharpLabel.style.marginTop='10px'
+ const flightMenu=$('passageIntro')
+ flightMenu.querySelector('small').after(sharpLabel,sizeNote)
+ function qualityNote(){
+  sizeNote.textContent=(view===screen&&render?'上帧 '+screen.width+' × '+screen.height+' 像素。':'')+
+   (quality.value==='detail'?'清晰优先保留实际细节；弱显卡可能变慢。':quality.value==='speed'?'流畅优先可降低飞行中的分辨率。':'自动兼顾轮廓和流畅度；觉得模糊可选清晰优先。')+' 暂停和留影会重新精绘。'
+ }
+ quality.onchange=()=>{try{localStorage.setItem('tidal-flight-quality',quality.value)}catch{}qualityNote();if(render&&flightMenu.hidden)redraw()}
+ qualityNote()
  const status=$('passageStatus'),slider=$('passageRange'),toggle=$('passageToggle')
  const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
  const manual=$('manualFlight'),readout=$('manualStats'),held=new Set()
- let pilot=null,mapCenter=null,wild=null,flockView=null,lastBearing=0,lastPointer=null
+ let pilot=null,wild=null,flockView=null,lastBearing=0,lastPointer=null
  const look=sight(),reticle=$('flightReticle')
  for(const key of $('manualPad').querySelectorAll('button')){
   key.onpointerdown=e=>{
@@ -36,7 +52,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    scaleMap(true)
   }else{pilot=wild=flockView=null;look.clear();lastPointer=null}
   reticle.hidden=!pilot;box.classList.toggle('wild-flight',!!pilot)
-  paintMap=mapCenter=null
+  releaseMap()
   box.classList.toggle('manual',!!pilot)
   manual.textContent=pilot?'返回教学回放 G':'自由飞 G'
   manual.setAttribute('aria-pressed',String(!!pilot))
@@ -83,17 +99,28 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
  screen.ondblclick=()=>clean.click()
  const tools=$('flightTools'),map=$('flightInset'),help=$('flightHelp')
- let paintMap,lastMap=-Infinity,resume=false,zoom=false
+ let paintMap,mapPending=null,lastMap=-Infinity,resume=false,zoom=false
  function scaleMap(on){
   zoom=on
   $('mapScale').setAttribute('aria-pressed',String(on))
-  $('mapScale').setAttribute('aria-label',on?'查看全程':'放大附近航线')
+  $('mapScale').textContent=on?'全程':'跟随';$('mapScale').setAttribute('aria-label',on?'查看全程':'跟随当前位置')
  }
  $('mapScale').onclick=()=>{
-  scaleMap(!zoom);updateMap(pilot||route.at(ms),ms,Infinity);view.focus()
+  paintMap?.focus(!zoom);updateMap(pilot||route.at(ms),ms,Infinity)
  }
+ for(const [id,credit] of [['insetPlot','insetAttribution'],['mapCanvas','mapAttribution']]){
+  const el=$(id);el.addEventListener('mapsource',()=>{$(credit).hidden=!el.dataset.mapSource.includes('ETAK')
+   if(id==='insetPlot'&&paintMap&&!map.hidden&&route){const p=pilot||route.at(ms);updateCaption(p)}
+  })
+ }
+ function updateCaption(p){
+  const text=(pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失')+' ｜ '+$('insetPlot').dataset.mapSource
+  if($('insetText').textContent!==text)$('insetText').textContent=text
+ }
+ function releaseMap(){paintMap?.dispose();mapPending=paintMap=null;$('insetAttribution').hidden=true}
+ $('chartIn').onclick=()=>paintMap?.zoom(.55);$('chartOut').onclick=()=>paintMap?.zoom(1/.55)
  function setMap(on){
-  if(on)unlock();map.hidden=!on
+  if(on)unlock();else if(!paintMap)mapPending=null;map.hidden=!on
   $('mapKey').setAttribute('aria-expanded',String(on))
   if(on){
 
@@ -103,13 +130,18 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  function updateMap(p,stamp,now){
   if(map.hidden||running&&now-lastMap<100)return
   lastMap=Number.isFinite(now)?now:-Infinity
-  if(pilot&&(!mapCenter||Math.max(Math.abs(p.lat-mapCenter.lat),Math.abs(p.lon-mapCenter.lon))>(alpine ? .04:.09))){
-   mapCenter={lat:p.lat,lon:p.lon}
-   paintMap=null
+  const el=$('insetPlot')
+  if(!paintMap){
+   if(!mapPending){const token=mapPending={};$('insetText').textContent='正在绘制航图…'
+    makeInset(el,points,route,world,alpine,demo&&!localFile,scaleMap).then(chart=>{
+     if(mapPending!==token){chart.dispose();return}
+     paintMap=chart;mapPending=null;const pos=pilot||route.at(ms);if(map.hidden)return
+     chart.draw(pos,ms);if(zoom)chart.focus(true);updateCaption(pos)
+    },()=>{if(mapPending===token){$('insetText').textContent='航图模块未载入，重新打开可重试。'}})
+   }return
   }
-  paintMap??=makeInset($('insetPlot'),points,route,world,alpine,mapCenter)
-  paintMap(p,stamp,zoom)
-  $('insetText').textContent=pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失'
+  paintMap.draw(p,stamp)
+  updateCaption(p)
  }
  function setHelp(on){
   if(on===!help.hidden)return
@@ -130,7 +162,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  }
  function dismissTools(){
   resume=false;setHelp(false);setMap(false)
-  tools.hidden=true;paintMap=null;scaleMap(false)
+  tools.hidden=true;releaseMap();scaleMap(false)
  }
  $('mapKey').onclick=()=>{setHelp(false);setMap(map.hidden);view.focus()}
  $('helpKey').onclick=()=>setHelp(help.hidden)
@@ -159,7 +191,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   }
   unlock();wasRunning=running||resume
   dismissTools();cancelAnimationFrame(frame);play(false)
-  intro.hidden=false;box.classList.add('menu-open')
+  intro.hidden=false;box.classList.add('menu-open');qualityNote()
   $('continueFlight').hidden=false;$('continueFlight').focus()
  }
  $('continueFlight').onclick=leave
@@ -213,7 +245,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
+   p.displayMode=quality.value;p.inspectFrame=album.requested||(!running&&!moving&&!drag)
    const cover=render(p,step.seconds,0,pitch,step.seconds)
+   const relief=view===screen&&quality.value==='auto'&&screen.dataset.pixelRelief==='1'
+   if(relief!==shownRelief){shownRelief=relief;$('passageExit').textContent=relief?'飞行菜单 · 低帧保护':'飞行菜单'}
    if(pilot&&flockView){
     const cw=screen.clientWidth,ch=screen.clientHeight
     look.see(flockView.slots,step.seconds,cw,ch)
@@ -367,10 +402,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   const nextAlpine=mode==='mountain'
   const nextGame=mode==='game'
   const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
-  if(nextAlpine!==alpine||mapOnly!==(view!==screen)){
+  if(nextAlpine!==alpine||view!==screen||mapOnly){
    world?.dispose?.();world=null;view=screen
   }
-  album.newTrip();render=null;takeControl(false);record=null
+  $('mapAttribution').hidden=true;album.newTrip();render=null;takeControl(false);record=null
   game.hide();box.classList.remove('piloting','menu-open','view-only')
   intro.hidden=true;screen.hidden=$('mapCanvas').hidden=true
   $('journeyReport').hidden=true;$('passageControls').hidden=true
@@ -435,7 +470,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    }
    if(!world){
     view=$('mapCanvas')
-    world=await mapView(view,points)
+    world=await mapView(view,points,route,demo&&!localFile)
    }
    if(view!==screen){
     $('passageID').textContent+=' · 航图'
