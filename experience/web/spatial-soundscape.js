@@ -486,6 +486,23 @@
         } catch (_) {}
         return;
       }
+      if (kind === 'dive_pullout') {
+        try {
+          var td = ctx.currentTime || 0;
+          var gLoad = Math.max(0.25, Math.min(1, (payload && typeof payload.intensity === 'number') ? payload.intensity : 0.7));
+          var sub = ctx.createOscillator();
+          var sg = ctx.createGain();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(138, td);
+          sub.frequency.exponentialRampToValueAtTime(54, td + 0.42);
+          sg.gain.setValueAtTime(0.0008, td);
+          sg.gain.linearRampToValueAtTime(0.095 * gLoad, td + 0.08);
+          sg.gain.exponentialRampToValueAtTime(0.0008, td + 0.46);
+          sub.connect(sg); sg.connect(masterFilter);
+          sub.start(td); sub.stop(td + 0.48);
+        } catch (_) {}
+        return;
+      }
       if (kind === 'cascade_rush') {
         try {
           var tc = ctx.currentTime || 0;

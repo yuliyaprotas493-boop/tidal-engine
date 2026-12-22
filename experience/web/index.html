@@ -1355,6 +1355,22 @@ function tick(now){
           soundscape?.emit?.('discovery_chime', { freqHz: disc.freqHz });
         }
       }
+      // Visceral dive-pullout G-load compression whoosh when flaring out of a fast dive
+      if (lastKinematics && lastKinematics.airborne && !document.hidden && !flightMode) {
+        const curSpd = lastKinematics.speedMps || 0;
+        const curPitch = lastKinematics.pitchDeg || 0;
+        if (curSpd >= 25 && curPitch < -6) {
+          window.__diveArmedAt = now;
+          window.__divePeakSpd = Math.max(window.__divePeakSpd || 0, curSpd);
+        } else if (window.__diveArmedAt && (now - window.__diveArmedAt) < 2800 && curPitch > 4) {
+          if (!window.__lastPulloutMs || (now - window.__lastPulloutMs) > 3500) {
+            window.__lastPulloutMs = now;
+            soundscape?.emit?.('dive_pullout', { intensity: Math.min(1, ((window.__divePeakSpd || 26) - 20) / 16) });
+          }
+          window.__diveArmedAt = 0;
+          window.__divePeakSpd = 0;
+        }
+      }
       // Living multi-species wildlife chorus, flock slipstream drafting & predator proximity
       const wlProx = (window.TidalImmersionHud?.computeWildlifeProximity)
         ? window.TidalImmersionHud.computeWildlifeProximity(
@@ -1742,14 +1758,15 @@ function drawEcoMinimap(r){
       murmPhase += 0.014 * panicBoost;
       const mCx = (0.68 + Math.sin(murmPhase * 0.55) * 0.18) * cw;
       const mCy = (0.28 + Math.cos(murmPhase * 0.85) * 0.06) * ch;
-      ctx.strokeStyle = birdTint;
       ctx.lineWidth = 0.95;
       for (let i = 0; i < murmuration.length; i++) {
         const mb = murmuration[i];
         const ph = murmPhase - mb.lag;
         const mx = mCx + (Math.cos(ph * 1.6) * 0.055 + mb.offX) * cw;
         const my = mCy + (Math.sin(ph * 2.4) * 0.026 + mb.offY) * ch;
-        const bank = Math.sin(ph * 3.1) * mb.sz * 0.55;
+        const bankWave = Math.sin(ph * 3.1);
+        const bank = bankWave * mb.sz * 0.55;
+        ctx.strokeStyle = bankWave > 0.86 ? 'rgba(255,248,228,0.72)' : birdTint;
         ctx.beginPath();
         ctx.moveTo(mx - mb.sz, my - bank);
         ctx.quadraticCurveTo(mx, my - mb.sz * 0.35, mx + mb.sz, my + bank * 0.4);
@@ -1821,6 +1838,63 @@ function drawEcoMinimap(r){
     const cy = ch * (0.48 - Math.max(-0.12, Math.min(0.12, (lastKinematics.pitchDeg || 0) * 0.0022)));
     const maxR = Math.hypot(cw, ch) * 0.58;
 
+    // 1a. Dynamic wingtip condensation ribbons (curved by rollDeg, intensifies in fast banks & cloud passes)
+    if (fx.wingtipVapor > 0.08) {
+      const vA = Math.min(0.42, fx.wingtipVapor * 0.38);
+      const rollOff = (lastKinematics.rollDeg || 0) * 1.4;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.6 + fx.wingtipVapor * 1.8;
+      for (let side = -1; side <= 1; side += 2) {
+        const sx = cw * (0.5 + side * 0.34);
+        const sy = ch * 0.88 + side * rollOff * 0.35;
+        const ex = cw * (0.5 + side * 0.48);
+        const ey = ch * 0.62 + side * rollOff * 0.7;
+        const g = ctx.createLinearGradient(sx, sy, ex, ey);
+        g.addColorStop(0, `rgba(240,248,255,${vA.toFixed(3)})`);
+        g.addColorStop(1, 'rgba(240,248,255,0)');
+        ctx.strokeStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(cw * (0.5 + side * 0.43), ch * 0.76 - rollOff * 0.25, ex, ey);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // 1b. Low-altitude water-skim / meadow-wash peripheral kickup (< 18m AGL at high speed)
+    if (fx.skimWash > 0.06) {
+      const wA = Math.min(0.55, fx.skimWash * 0.52);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 18; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const prog = ((now * 0.0022 + i * 0.17) % 1);
+        const wx = cw * (0.5 + side * (0.24 + prog * 0.28));
+        const wy = ch * (0.94 - prog * 0.16 + Math.sin(prog * 6 + i) * 0.015);
+        ctx.strokeStyle = `rgba(232,246,252,${((1 - prog) * wA).toFixed(3)})`;
+        ctx.lineWidth = 1.1 + (1 - prog) * 1.2;
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + side * 14, wy - 7);
+        ctx.stroke();
+      }
+    }
+    // 1c. Rising golden thermal updraft helical wisps (peripheral visual intuition of lift)
+    if (fx.thermalHelix > 0.12) {
+      const tA = Math.min(0.36, fx.thermalHelix * 0.34);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.25;
+      for (let i = 0; i < 10; i++) {
+        const side = i % 2 === 0 ? 0.08 + (i % 3) * 0.04 : 0.84 + (i % 3) * 0.04;
+        const prog = ((now * 0.00055 + i * 0.19) % 1);
+        const tx = (side + Math.sin(prog * Math.PI * 3 + i) * 0.024) * cw;
+        const ty = (0.90 - prog * 0.68) * ch;
+        ctx.strokeStyle = `rgba(246,222,158,${(Math.sin(prog * Math.PI) * tA).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.quadraticCurveTo(tx + Math.cos(prog * 9 + i) * 8, ty - 14, tx, ty - 28);
+        ctx.stroke();
+      }
+    }
     // 1. Peripheral radial slipstream streaks (clear center 55%)
     if (fx.streakIntensity > 0.03) {
       const surge = lastKinematics.tone === 'surge';

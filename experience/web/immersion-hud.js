@@ -846,6 +846,16 @@
     var updraftGlow = airborne
       ? Number(clamp01((inThermal ? 0.65 : 0) + orographicLift * 0.35).toFixed(3))
       : 0;
+    var bankNorm = Math.abs(rollDeg) / 45;
+    var wingtipVapor = (airborne && speedMps !== null)
+      ? Number(clamp01(smoothstep(18, 34, speedMps) * (0.35 + bankNorm * 0.65 + cloudDensity * 0.45)).toFixed(3))
+      : 0;
+    var skimWash = (airborne && aglM !== null && aglM > 1.2 && aglM < 18 && speedMps !== null && speedMps >= 14)
+      ? Number(clamp01(smoothstep(18, 3.5, aglM) * smoothstep(14, 28, speedMps)).toFixed(3))
+      : 0;
+    var thermalHelix = airborne
+      ? Number(clamp01((inThermal ? 0.6 : 0) + orographicLift * 0.55 + (climbingMps !== null && climbingMps > 2 ? smoothstep(2, 6, climbingMps) * 0.35 : 0)).toFixed(3))
+      : 0;
 
     return {
       airborne: airborne,
@@ -865,6 +875,9 @@
         streakIntensity: streakIntensity,
         cloudBurst: airborne ? Number(cloudDensity.toFixed(3)) : 0,
         updraftGlow: updraftGlow,
+        wingtipVapor: wingtipVapor,
+        skimWash: skimWash,
+        thermalHelix: thermalHelix,
         aboveClouds: !!(airborne && worldY !== null && worldY > 720)
       }
     };
