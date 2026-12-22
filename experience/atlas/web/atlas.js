@@ -20,12 +20,15 @@ let resize;
 let targetHeight=1340;
 const initial=[3020,3810,320,-.45,-.23];
 let x,z,h,yaw,pitch,day=16.5,cycle=false,auto=false,elapsed=0,dirty=true;
+let wakeFrame=()=>{}, firstManualAt=null;
+function holdKey(key){if(!keys.size)firstManualAt=performance.now();keys.add(key);invalidate()}
+function invalidate(){dirty=true;wakeFrame()}
 const keys=new Set(),touch=new Map(),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 let wild=null,layer=null,serial=0,coast=false,eco=null,previousHeading=null,chapWild=0 // chapWild=章节群飞标志(第十二/十三片):0=自由群飞按钮原入口不冒充章节,1=S1芬兰草甸样板,4=S4鸟群模拟
 const controls={left:'KeyA',right:'KeyD',up:'KeyW',down:'KeyS'}
 for(const [id,key] of Object.entries(controls)){
  const b=el(id);b.style.touchAction='none'
- b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys.add(key)}
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);holdKey(key)}
  b.onpointerup=b.onlostpointercapture=b.onpointercancel=()=>keys.delete(key)
 }
 function glide(){coast=!coast;el('coast').setAttribute('aria-pressed',String(coast))}
@@ -48,7 +51,7 @@ async function showBirds(id){
   eco=sim
   layer??=new lib.FlightLayer(el('flockCanvas'))
   await layer.load(id,lite)
-  if(ticket===serial)dirty=true
+  if(ticket===serial)invalidate()
  }catch(e){
   if(ticket!==serial)return
   console.error(e);text.textContent='鸟模加载失败，请从 experience 目录启动'
@@ -65,8 +68,8 @@ function startWild(chap=0){
 el('wild').onclick=()=>{if(wild){stopFlock();play(false)}else startWild()}
 el('ecoBird').onchange=()=>startWild(chapWild===1&&el('ecoBird').value!=='barnacle-goose'?0:chapWild) // S4换物种保留标注;S1口径绑定白颊黑雁,换走即降级自由群飞(标注/高亮清除),换回不自动恢复S1,须再点S1入口
 function play(on){
- if(escort){escortPaused=!on;escortLabel();dirty=true;return}
- auto=on;el('fly').textContent=wild?(on?'暂停群飞':'继续群飞'):(on?'暂停巡航':'开始巡航');el('fly').ariaPressed=String(on);dirty=true;
+ if(escort){escortPaused=!on;escortLabel();invalidate();return}
+ auto=on;el('fly').textContent=wild?(on?'暂停群飞':'继续群飞'):(on?'暂停巡航':'开始巡航');el('fly').ariaPressed=String(on);invalidate();
 }
 function pose(values){stopFlock();exitEscort();play(false);[x,z,h,yaw,pitch]=values;targetHeight=h;}
 // 3104 伴飞（集成第一片）：航点示意段，非真实轨迹回放，私有轨迹不入公开仓。
@@ -149,17 +152,17 @@ function chapSync(){
  document.querySelectorAll('#chapMini span').forEach(s=>{const on=+s.dataset.chap===cur;s.classList.toggle('on',on);if(on)s.setAttribute('aria-current','step');else s.removeAttribute('aria-current')});
  for(let i=1;i<=6;i++){const b=el('chap'+i);if(!b)continue;if(i===cur)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')}
 }
-function exitEscort(){if(!escort)return;stopFlock();escort=false;escortPaused=false;night=false;climb=false;nightEntryP=0;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
+function exitEscort(){if(!escort)return;stopFlock();escort=false;escortPaused=false;night=false;climb=false;nightEntryP=0;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();invalidate()}
 function toggleEscortPause(){
  if(escortS>=ESCORT_LEN&&escortPaused){escortS=0;night=false;climb=false;nightEntryP=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null} // 终点重飞一律回 S3 黄昏段(夜航终点同),行为不含糊
- escortPaused=!escortPaused;escortLabel();dirty=true;
+ escortPaused=!escortPaused;escortLabel();invalidate();
 }
 function enterEscort(climbStart=false){ // S3入口climbStart=false原行为不冒充S2;S2入口true低空爬升衔接S3
  stopFlock();showBirds("white-fronted-goose");
  auto=false;cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false');
  escort=true;escortPaused=false;escortS=0;night=false;climb=!!climbStart;nightEntryP=0;if(climb)h=targetHeight=CLIMB_ALT0; // 章节跳入直接落低空,不从高空 swoop 穿过爬升段
  arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;hudSeg=-1; // 同enterNight:重进字幕缓存失效即刷
- escortLabel();dirty=true;
+ escortLabel();invalidate();
 }
 function startNight(p){ // 夜航共享初始化(第十五片):抵达面板继续夜航/S5直达 p=0(18:45起),S6直达 p=NIGHT_S6_P;同一示意段几何复用,非真实轨迹/非3104个体/非跨洲航线,不冒充完整11小时夜航
  if(!escort||wild){stopFlock();showBirds("white-fronted-goose")} // 群飞/自由航览直达:清群飞章节标注并换白额雁伴飞群;已在伴飞(S2/S3/抵达)则保留现有鸟群不闪断
@@ -167,7 +170,7 @@ function startNight(p){ // 夜航共享初始化(第十五片):抵达面板继�
  escort=true;night=true;climb=false;escortPaused=false;escortS=ESCORT_LEN*p;nightEntryP=p;
  arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;hudSeg=-1;chapCache=-1; // 字幕/章节高亮缓存失效即刷,旧章不残留
  const q=escortPoint(escortS);x=q.pos[0];z=q.pos[1];h=targetHeight=escortAlt();yaw=q.yaw;pitch=-.23;day=escortDay(p); // 相机直落落点高度/朝向/示意太阳时,不从旧状态 swoop 穿模;HUD高度与相机同源 escortAlt
- escortLabel();dirty=true;
+ escortLabel();invalidate();
 }
 function enterNight(){ // 抵达面板「继续夜航」原路径:只从 S3 示意段终点进入,不重复进;初始化与章节直达共用 startNight(0)
  if(!escort||night||escortS<ESCORT_LEN)return;
@@ -373,7 +376,7 @@ function escortStep(dt){
  day=escortDay(escortS/ESCORT_LEN); // S3 16:30→18:45;夜航 18:45→次日06:30 wrap,真驱动天空黄昏→暗夜→黎明
  hudSync();
  if(escortS>=ESCORT_LEN&&!escortPaused){escortPaused=true;escortLabel();showArrival()} // 抵达:自动停住并弹面板(只此转换触发一次;关面板后停终点不重弹,重飞到终点再弹)
- dirty=true;
+ invalidate();
 }
 pose(initial);
 el('reset').onclick=()=>{pose(initial);elapsed=0;setHour(16.5)};
@@ -517,7 +520,7 @@ el('arrivalNight').onclick=()=>{enterNight();document.activeElement?.blur()};
 el('arrivalRoutes').onclick=()=>{setArrival(false,false);setRoutes(true)}; // 返回地球/路线总览:关抵达面板,打开路线选择面板
 el('arrivalClose').onclick=()=>setArrival(false); // 关闭:留在终点画面自由看,空格或「继续伴飞」可重飞
 el('arrivalBackdrop').onclick=e=>{if(e.target===el('arrivalBackdrop'))setArrival(false)};
-function lapse(on){if(on)exitEscort();cycle=on;el('cycle').ariaPressed=String(on);el('cycle').textContent=on?'暂停':'延时';dirty=true}
+function lapse(on){if(on)exitEscort();cycle=on;el('cycle').ariaPressed=String(on);el('cycle').textContent=on?'暂停':'延时';invalidate()}
 function setHour(value){exitEscort();day=value;lapse(false)}
 el('hour').oninput=e=>setHour(+e.target.value);
 el('cycle').onclick=()=>lapse(!cycle);
@@ -545,12 +548,12 @@ onkeydown=e=>{
  if(routesOpen)return;
  if(e.code==='Space' && !(e.target instanceof HTMLButtonElement)){e.preventDefault();if(!e.repeat)(escort?toggleEscortPause():play(!auto))}
  if(wild&&e.code==='KeyG'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(!e.repeat)glide();return}
- if(wild&&['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){keys.add(e.code);return}
- if(['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){exitEscort();play(false);keys.add(e.code)}
+ if(wild&&['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){holdKey(e.code);return}
+ if(['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){exitEscort();play(false);holdKey(e.code)}
 };
 onkeyup=e=>keys.delete(e.code);
 onblur=()=>{keys.clear();touch.clear()};
-function altitude(f){if(wild){wild.h=clamp(wild.h*f,300,1500);targetHeight=wild.h;dirty=true;return}if(escort){escortHScale=clamp(escortHScale*f,.45,2.2);hudSync()}else{targetHeight=clamp(targetHeight*f,300,9000)}dirty=true}
+function altitude(f){if(wild){wild.h=clamp(wild.h*f,300,1500);targetHeight=wild.h;invalidate();return}if(escort){escortHScale=clamp(escortHScale*f,.45,2.2);hudSync()}else{targetHeight=clamp(targetHeight*f,300,9000)}invalidate()}
 canvas.onwheel=e=>{e.preventDefault();if(routesOpen||arrivalOpen)return;altitude(Math.exp(e.deltaY*.0013))};
 canvas.onpointerdown=e=>{if(routesOpen||arrivalOpen)return;canvas.setPointerCapture(e.pointerId);touch.set(e.pointerId,e)};
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>touch.delete(e.pointerId);
@@ -571,7 +574,7 @@ canvas.onpointermove=e=>{
   yaw+=(e.clientX-prev.clientX)*.004;
   pitch=clamp(pitch-(e.clientY-prev.clientY)*.003,-1.55,.24);
  }
- touch.set(e.pointerId,e);dirty=true;
+ touch.set(e.pointerId,e);invalidate();
 };
 async function loadMap(name){
  const r=await fetch('maps/'+name+'.bin.gz.b64');
@@ -624,7 +627,7 @@ async function run(){
   const on=bounce.getAttribute('aria-pressed')!=='true';
   atlas.bounce(on);
   bounce.setAttribute('aria-pressed',String(on));
-  dirty=true;
+  invalidate();
  };
  addEventListener('keydown',e=>{
   if(!wild&&e.code==='KeyG'&&!routesOpen&&!arrivalOpen&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)bounce.click();
@@ -641,21 +644,31 @@ async function run(){
   history.replaceState(null,'',url);
   qualityLabel();
   el('quality').hash=location.hash;
-  dirty=true;
+  invalidate();
  };
  addEventListener('resize',()=>{
   clearTimeout(resize);
-  resize=setTimeout(()=>{size();atlas.resize(canvas.width,canvas.height);dirty=true},150);
+  resize=setTimeout(()=>{size();atlas.resize(canvas.width,canvas.height);invalidate()},150);
  });
  const [lat,lon]=meta.center, cos=Math.cos(lat*Math.PI/180);
- let last=0,waiting=false,settle=8;
+ let last=0,waiting=false,settle=8,parked=false;
+ // Only an idle (not failed) renderer can wake. Do not integrate the time it spent asleep.
+ wakeFrame=()=>{if(parked){parked=false;last=performance.now();requestAnimationFrame(frame)}};
  function frame(now){
-  const dt=last?Math.min(.15,(now-last)/1000):0;
-  if(!waiting&&(!dirty&&!cycle&&!auto&&!(escort&&!escortPaused)&&!keys.size&&settle<=0||!dirty&&settle<=0&&dt<(lite?1/25:1/60))){requestAnimationFrame(frame);return}
+  const dt=last?clamp((now-last)/1000,0,.15):0;
+  if(!waiting&&!dirty&&settle<=0){
+   if(!cycle&&!auto&&!(escort&&!escortPaused)&&!keys.size){parked=true;return}
+   if(dt<(lite?1/25:1/60)){requestAnimationFrame(frame);return}
+  }
   last=now;
   const zooming=Math.abs(targetHeight-h)>.5;
   h=zooming?h+(targetHeight-h)*(1-Math.exp(-dt*6)):targetHeight;
-  const speed=waiting?0:clamp(h*.28,140,840)*dt;
+  // A fresh manual input starts with at most one nominal visual frame, even if the GPU
+  // was busy before its first draw. Held movement and all timeline clocks retain their dt.
+  const manualStart=firstManualAt!==null&&!auto&&!escort&&!wild&&keys.size;
+  const moveDt=manualStart?clamp((performance.now()-firstManualAt)/1000,0,1/60):dt;
+  if(manualStart&&!waiting&&moveDt>0)firstManualAt=null;
+  const speed=waiting?0:clamp(h*.28,140,840)*moveDt;
   if(escort&&!waiting)escortStep(dt);
   const lift=Number(keys.has('KeyW'))-Number(keys.has('KeyS'))
   if(wild&&eco){
