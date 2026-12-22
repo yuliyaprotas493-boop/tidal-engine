@@ -168,3 +168,61 @@ export function makeInset(canvas,points,route,world,alpine){
   g.restore()
  }
 }
+
+// 相册仅驻留本标签页。只在按下快门后复制已绘完的帧，不开启 preserveDrawingBuffer。
+export function fieldAlbum(menu,tools,requestFrame,revisit){
+ const take=document.createElement('button')
+ take.id='fieldShutter';take.type='button';take.textContent='留影 P'
+ take.title='记录下一幅实际画面，可在飞行菜单查看';take.setAttribute('aria-keyshortcuts','P')
+ tools.insertBefore(take,tools.querySelector('figure'))
+ const shelf=document.createElement('details')
+ shelf.innerHTML='<summary>我的飞行手记（0）</summary><p><small>仅保存在本标签页，不上传。最多六张；刷新前可下载。照片记录模拟画面，不是鸟类实拍。</small></p><select style="max-width:100%" aria-label="选择观察照片" hidden></select><figure hidden style="margin:8px 0"><img alt="当时实际显示的伴飞画面" style="display:block;width:100%;max-height:40vh;object-fit:contain"><figcaption></figcaption></figure><div hidden><button type="button" data-jump>回到此时刻（暂停）</button> <a download style="color:#ffda9d;display:inline-block;padding:9px 5px">保存图片</a> <button type="button" data-remove>删除此张</button> <button type="button" data-back>返回飞行</button></div>'
+ menu.append(shelf)
+ const one=s=>shelf.querySelector(s),list=one('select'),image=one('img'),info=one('figcaption'),jump=one('[data-jump]'),save=one('a')
+ const records=[]
+ let generation=0,requested=false,encoding=false
+ function refresh(){
+  const x=records[list.selectedIndex]
+  one('summary').textContent='我的飞行手记（'+records.length+'）'
+  take.disabled=encoding||records.length>=6
+  take.textContent=encoding?'记录中…':records.length>=6?'手记已满':records.length?'留影 P · '+records.length:'留影 P'
+  list.hidden=one('figure').hidden=one('div').hidden=!x
+  if(!x){image.removeAttribute('src');save.removeAttribute('href');return}
+  image.src=x.url;save.href=x.url;save.download='潮汐重影-'+x.kind+'-'+new Date(x.ms).toISOString().replace(/:/g,'-')+'.jpg'
+  jump.hidden=x.trip!==generation||!x.viewpoint
+  info.textContent=x.note+(jump.hidden?'':' · 可回到这时刻；当时的画面以照片为准')
+ }
+ one('[data-back]').onclick=()=>menu.querySelector('#continueFlight')?.click()
+ list.onchange=refresh
+ jump.onclick=()=>{const x=records[list.selectedIndex];if(x?.trip===generation&&x.viewpoint)revisit(x)}
+ one('[data-remove]').onclick=()=>{
+  const i=list.selectedIndex;if(i<0)return
+  const [x]=records.splice(i,1);list.remove(i)
+  URL.revokeObjectURL(x.url);refresh()
+ }
+ take.onclick=()=>{if(take.disabled)return;requested=true;requestFrame()}
+ return {take,get requested(){return requested},
+  newTrip(){generation++;requested=false;refresh()},
+  record(canvas,ms,kind,viewpoint){
+   requested=false
+   if(!canvas){take.textContent='无定位，未留影';return}
+   if(encoding||records.length>=6)return
+   const copy=document.createElement('canvas'),scale=Math.min(1,1280/Math.max(canvas.width,canvas.height))
+   const w=copy.width=Math.max(1,Math.round(canvas.width*scale)),h=Math.max(1,Math.round(canvas.height*scale))
+   copy.height=h+38
+   const g=copy.getContext('2d'),stamp=new Date(ms).toISOString().slice(0,19).replace('T',' ')+' UTC'
+   const note=stamp+' · '+kind,trip=generation
+   encoding=true;refresh()
+   try{
+    g.drawImage(canvas,0,0,w,h)
+    g.fillStyle='#10202a';g.fillRect(0,h,w,38);g.fillStyle='#fff'
+    g.font='12px sans-serif';g.fillText(stamp,8,h+15,w-16);g.fillText(kind,8,h+31,w-16)
+    copy.toBlob(blob=>{
+     encoding=false
+     if(!blob){refresh();take.textContent='留影失败，可重试';return}
+     const x={ms,kind,note,trip,viewpoint,url:URL.createObjectURL(blob)}
+     records.push(x);list.add(new Option(note));list.selectedIndex=records.length-1;refresh()
+    },'image/jpeg',.84)
+   }catch{encoding=false;refresh();take.textContent='留影失败，可重试'}
+  }}
+}
