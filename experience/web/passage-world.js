@@ -182,7 +182,7 @@ void main(){
  vapour*=1.-.23*rain;
  col=mix(col,vapour,low*.98);
  col=mix(col,fixedHaze*(.80+.15*daylight),
-          rain*.32*(1.-smoothstep(.02,.34,h)));
+          rain*.32*below*(1.-smoothstep(.02,.34,h)));
  col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y)*overcast;
  col+=airglow(d)+stars*(1.-low)*(1.-high);
  col+=solarBand*vec3(.12,.055,.018)*pow(sunward,7.)*exp(-8.*h)*(1.-low*.82);
