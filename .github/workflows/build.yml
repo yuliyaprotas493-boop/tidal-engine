@@ -111,6 +111,7 @@ jobs:
             experience/web/formation.mjs
             experience/web/local-ground.mjs
             experience/web/*.png
+            experience/web/woodland.webp
             experience/web/landcover/*.png
             experience/flight-studio/flock.js
             experience/flight-studio/ecology.mjs

@@ -392,7 +392,7 @@ export async function makeWorld(canvas,alpine=false){
  const surfaces=[alpine?'tatra':'relief','surface','woodland',...(alpine?[]:['land'])]
  const [,maps]=await Promise.all([
   layer.load('white-fronted-goose',true,1),
-  Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href))),
+  Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href))),
  ]).catch(error=>{
   // 正在解码的鸟由 clear() 的世代标记回收，失败后仍可用原画布重试。
   layer.clear();layer.r.dispose();throw error

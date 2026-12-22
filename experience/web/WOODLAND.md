@@ -1,9 +1,9 @@
 ## Free-flight forest
 
 These trees are illustrative vegetation associated with the land-cover mask,
-not surveyed individual trees. No photos, tracking data or external runtime
-requests are added. The checked-in woodland.png is a deterministic set of
-optical projections of eight procedurally grown boreal stands. Its alpha is
+not surveyed individual trees. No photos, tracking data or third-party runtime
+requests are added. The checked-in woodland.webp is a deterministic set of
+lossless optical projections of eight procedurally grown boreal stands. Its alpha is
 coverage; the colour channels encode ambient exposure, species variation,
 and the two horizontal directions for relighting. The header row contains
 conservative footprint bounds. Standard WebGL2 reads it from the same image.
@@ -22,9 +22,9 @@ solution for standing at the base of an individual tree.
 
 ### Reproduce
 
-Run `python experience/web/build_woodland_volume.py /new/path/woodland.png`
+Run `python experience/web/build_woodland_volume.py /new/path/woodland.webp`
 with the existing offline NumPy/SciPy/Pillow toolchain. Compare with the
-checked-in PNG. No bake is run by players. Run `node --test tests/*.test.js`
+checked-in WebP. The offline generator also accepts PNG for inspection. No bake is run by players. Run `node --test tests/*.test.js`
 and the normal free-flight browser smoke test.
 
 Genuine visual comparison reference: the public teaching map, 59.273°N,

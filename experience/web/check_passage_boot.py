@@ -5,7 +5,7 @@ import sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
-maps = {'land.png', 'woodland.png', 'relief.png', 'surface.png'}
+maps = {'land.png', 'woodland.webp', 'relief.png', 'surface.png'}
 bird = 'white-fronted-goose.glb'
 url = sys.argv[1].rstrip('/') + '/web/?journey=1'
 with sync_playwright() as pw:

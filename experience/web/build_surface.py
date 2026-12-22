@@ -57,6 +57,5 @@ with Path(sys.argv[1]).open('xb') as stream:
     Image.fromarray(np.clip(atlas*255,0,255).astype('uint8')).save(stream,format='PNG')
 
 # 同一个独立生成器既支持单独重建林冠，也支持整套材质重建。
-from build_woodland_volume import build as woodland_atlas
-with Path(sys.argv[2]).open('xb') as stream:
-    woodland_atlas().save(stream,format='PNG',optimize=True)
+from build_woodland_volume import build as woodland_atlas,save as save_woodland
+save_woodland(woodland_atlas(),sys.argv[2])

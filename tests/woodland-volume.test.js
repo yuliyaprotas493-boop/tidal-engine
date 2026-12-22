@@ -36,3 +36,13 @@ test('林地近远分配逐株守恒，地面接触影仍保留全体，进入�
  assert.equal(update(0,.5,.5,.001,.001,78,1),0)
  assert.equal(far.instanceCount+near.instanceCount,0)
 })
+
+test('林冠是无损 WebP，尺寸含紧裁标记行，且体积不超过替换前的 PNG',()=>{
+ const a=readFileSync(resolve(__dirname,'../experience/web/woodland.webp'))
+ assert.equal(a.toString('ascii',0,4),'RIFF')
+ assert.equal(a.toString('ascii',8,16),'WEBPVP8L')
+ assert.equal(a[20],0x2f)
+ const size=a.readUInt32LE(21)
+ assert.equal((size&0x3fff)+1,768);assert.equal(((size>>>14)&0x3fff)+1,641)
+ assert.ok(a.length<=225118)
+})

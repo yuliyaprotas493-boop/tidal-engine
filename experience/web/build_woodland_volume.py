@@ -1,6 +1,6 @@
 """Bake four optical slices along each axis of eight local boreal stands.
 These are generated, illustrative trees, not imagery or surveyed tree data.
-Run: python build_woodland_volume.py path/to/new/woodland.png
+Run: python build_woodland_volume.py path/to/new/woodland.webp
 """
 from pathlib import Path
 import sys
@@ -108,5 +108,11 @@ def build():
                 output[0,i]=bounds
                 output[1+row*N:1+(row+1)*N,col*N:(col+1)*N]=np.round(tile[::-1]).astype('uint8')
     return Image.fromarray(output)
-if __name__=='__main__':
-    with Path(sys.argv[1]).open('xb') as f: build().save(f,format='PNG',optimize=True)
+def save(image, path):
+    path=Path(path)
+    if path.suffix.lower() not in ('.webp','.png'):
+        raise ValueError('Choose .webp (runtime) or .png (offline inspection).')
+    with path.open('xb') as f:
+        if path.suffix.lower()=='.webp': image.save(f,format='WEBP',lossless=True,method=6,exact=True)
+        else: image.save(f,format='PNG',optimize=True)
+if __name__=='__main__': save(build(),sys.argv[1])
