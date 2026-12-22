@@ -150,6 +150,9 @@ def refine(job):
     from plumage import dress
 
     dress(g, b, name)
+    if name == "white-fronted-goose":
+        from fit_feather_tips import fit_free_tips
+        fit_free_tips(g, b)
     save(g, b, name)
     print(name, len(g["animations"]))
 
