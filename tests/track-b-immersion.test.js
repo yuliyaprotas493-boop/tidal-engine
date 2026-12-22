@@ -444,3 +444,158 @@ test('R5 V36 whispers & a11y HTML: triggers banner-cloud ridge-lift whisper and 
   assert.ok(html.includes('prefers-contrast:more'), 'high-contrast media query must exist');
   assert.ok(html.includes('id="immDockMoreBtn"'), 'mobile collapsible dock button must exist');
 });
+
+test('R6: computeFlightKinematics classifies ground, fast_dive, cloud_pierce, ridge_lift, above_clouds with zeroed unknowns', () => {
+  const gnd = hud.computeFlightKinematics({ agl_m: 1.6, airspeed_mps: 0 }, { y: 81, yaw: 0, pitch: 0 }, null, { soaring: false });
+  assert.equal(gnd.airborne, false);
+  assert.equal(gnd.regime, 'ground');
+  assert.equal(gnd.fx.streakIntensity, 0);
+
+  const dive = hud.computeFlightKinematics(
+    { agl_m: 180, airspeed_mps: 34, roll_deg: 22 },
+    { y: 280, yaw: 0, pitch: -0.35 },
+    { dive_whistle: 0.72, cloud_density: 0, orographic_lift: 0 },
+    { soaring: true, stamina: 0.84, varioMps: -7.5 }
+  );
+  assert.equal(dive.airborne, true);
+  assert.equal(dive.regime, 'fast_dive');
+  assert.equal(dive.tone, 'surge');
+  assert.equal(dive.speedKmh, 122);
+  assert.equal(dive.staminaPct, 84);
+  assert.ok(dive.fx.streakIntensity > 0.6);
+
+  const cloud = hud.computeFlightKinematics(
+    { agl_m: 490, airspeed_mps: 24 },
+    { y: 580, yaw: 0, pitch: 0.1 },
+    { cloud_density: 0.85, dive_whistle: 0.2, orographic_lift: 0 },
+    { soaring: true }
+  );
+  assert.equal(cloud.regime, 'cloud_pierce');
+  assert.equal(cloud.tone, 'cloud');
+  assert.ok(cloud.fx.cloudBurst >= 0.8);
+
+  const ridge = hud.computeFlightKinematics(
+    { agl_m: 260, airspeed_mps: 18, in_thermal: true },
+    { y: 390, yaw: 0, pitch: 0.15 },
+    { cloud_density: 0, dive_whistle: 0, orographic_lift: 1 },
+    { soaring: true }
+  );
+  assert.equal(ridge.regime, 'ridge_lift');
+  assert.equal(ridge.tone, 'lift');
+  assert.ok(ridge.fx.updraftGlow >= 0.9);
+
+  const zen = hud.computeFlightKinematics(
+    { agl_m: 780, airspeed_mps: 19 },
+    { y: 920, yaw: 0, pitch: 0 },
+    { cloud_density: 0, dive_whistle: 0, orographic_lift: 0 },
+    { soaring: true }
+  );
+  assert.equal(zen.regime, 'above_clouds');
+  assert.equal(zen.tone, 'zen');
+  assert.equal(zen.fx.aboveClouds, true);
+
+  const unk = hud.computeFlightKinematics(null, null, null, {});
+  assert.equal(unk.airborne, false);
+  assert.equal(unk.speedKmh, null);
+  assert.equal(unk.fx.streakIntensity, 0);
+});
+
+test('R6: index.html wires kinetic flight FX canvas, translucent flight cluster, and reduced-motion guards', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="immFlightFx"'));
+  assert.ok(html.includes('id="immFlightCluster"'));
+  assert.ok(html.includes('id="fcAttitudeLine"'));
+  assert.ok(html.includes('id="fcRegime"'));
+  assert.ok(html.includes('computeFlightKinematics'));
+  assert.ok(html.includes('body.reduced-motion #immFlightFx'));
+});
+
+test('R7: spatial-soundscape mock WebAudio graph starts at 0, activates ridgeLayer on orographic_lift, and handles cloud_break', async () => {
+  const paramLog = [];
+  function makeParam(name, init) {
+    return {
+      value: init,
+      setTargetAtTime(v) { this.value = v; paramLog.push([name, v]); },
+      setValueAtTime(v) { this.value = v; },
+      linearRampToValueAtTime(v) { this.value = v; },
+      exponentialRampToValueAtTime(v) { this.value = v; }
+    };
+  }
+  const gains = [];
+  class MockAudioContext {
+    constructor() { this.state = 'running'; this.sampleRate = 8000; this.currentTime = 0; this.destination = {}; this.listener = {}; }
+    resume() { return Promise.resolve(); }
+    suspend() { return Promise.resolve(); }
+    createGain() { const g = { gain: makeParam('gain', 1), connect() {} }; gains.push(g); return g; }
+    createBiquadFilter() { return { type: 'lowpass', frequency: makeParam('freq', 1000), Q: makeParam('Q', 1), connect() {} }; }
+    createStereoPanner() { return { pan: makeParam('pan', 0), connect() {} }; }
+    createBuffer(ch, len) { const arr = new Float32Array(len); return { getChannelData() { return arr; } }; }
+    createBufferSource() { return { buffer: null, loop: false, connect() {}, start() {}, stop() {} }; }
+    createOscillator() { return { type: 'sine', frequency: makeParam('osc', 1), connect() {}, start() {}, stop() {} }; }
+  }
+  const ss = soundscapeMod.createSoundscape({ AudioContext: MockAudioContext, startMuted: false });
+  const st = await ss.unlock();
+  assert.equal(st, 'running');
+  // 1 master + 7 noise layer gains + 1 lfoGain = 9 gains; all 7 noise layer gains start at 0
+  assert.ok(gains.length >= 9);
+  for (let i = 1; i <= 7; i++) assert.equal(gains[i].gain.value, 0);
+
+  // Trigger V36 orographic_lift -> ridgeLayer (gains[7]) rises above 0
+  ss.setFlightAcoustics({
+    biome_weights: { alpine: 1 },
+    weather_wind: 0.4,
+    altitude_air: 0.5,
+    above_cloud_thinness: 0,
+    ridge_proximity: 0.8,
+    orographic_lift: 1,
+    airspeed_rush: 0.5,
+    dive_whistle: 0.3,
+    bank_intensity: 0.2,
+    bank_pan: 0.25,
+    cloud_density: 0,
+    lowpass_hz: 16000,
+    precip_rain: 0,
+    precip_snow: 0,
+    dust_hiss: 0,
+    thermal_hum: 0.6,
+    wading_splash: 0,
+    night_factor: 0
+  });
+  const ridgeGain = gains[7].gain.value;
+  assert.ok(ridgeGain > 0.15, 'expected ridgeLayer gain > 0.15 on orographic_lift');
+
+  // cloud_break transient schedules cleanly without throwing
+  assert.doesNotThrow(() => ss.emit('cloud_break', { altitudeM: 735 }));
+  ss.setMuted(true);
+  assert.doesNotThrow(() => ss.emit('cloud_break', { altitudeM: 735 }));
+});
+
+test('R7: index.html captures rawPrevY before updating prevWorldY and wires H cinema mode + HiDPI minimap', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('const rawPrevY = prevWorldY;'));
+  assert.ok(html.includes('smoothedVarioMps'));
+  assert.ok(html.includes("soundscape?.emit?.('cloud_break'"));
+  assert.ok(html.includes('body.hud-hidden'));
+  assert.ok(html.includes("if(k==='h')"));
+});
+
+test('R8: resolveSeasonProfile maps all 4 seasons and auto-biome defaults cleanly', () => {
+  assert.equal(Object.keys(hud.SEASON_PROFILES).length, 4);
+  assert.equal(hud.resolveSeasonProfile('winter', 'finland').particleKind, 'diamond_dust');
+  assert.equal(hud.resolveSeasonProfile('autumn', 'finland').particleKind, 'leaf');
+  assert.equal(hud.resolveSeasonProfile('spring', 'finland').particleKind, 'pollen');
+  assert.equal(hud.resolveSeasonProfile('summer', 'finland').particleKind, 'sunmote');
+  assert.equal(hud.resolveSeasonProfile('auto', 'alpine').id, 'winter');
+  assert.equal(hud.resolveSeasonProfile('auto', 'tundra').id, 'winter');
+  assert.equal(hud.resolveSeasonProfile('auto', 'finland').id, 'autumn');
+  assert.equal(hud.resolveSeasonProfile('auto', 'egypt').id, 'summer');
+});
+
+test('R8: index.html wires seasonal rim, K shortcut, #hudSeason, and disables grading in 3104/reduced-motion', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="immSeasonRim"'));
+  assert.ok(html.includes('id="hudSeason"'));
+  assert.ok(html.includes("if(k==='k')"));
+  assert.ok(html.includes('diamond_dust'));
+  assert.ok(html.includes('const disableFx = flightMode || reducedMotion;'));
+});
