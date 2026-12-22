@@ -486,6 +486,46 @@
         } catch (_) {}
         return;
       }
+      if (kind === 'player_call') {
+        try {
+          var tp = ctx.currentTime || 0;
+          var role = (payload && payload.role) || 'goose';
+          var freqs = role === 'hawk' ? [1840, 1420] : [680, 920];
+          for (var pi = 0; pi < freqs.length; pi++) {
+            var tpi = tp + pi * 0.14;
+            var po = ctx.createOscillator();
+            var pg = ctx.createGain();
+            po.type = role === 'hawk' ? 'sawtooth' : 'triangle';
+            po.frequency.setValueAtTime(freqs[pi] * 0.92, tpi);
+            po.frequency.exponentialRampToValueAtTime(freqs[pi], tpi + 0.11);
+            pg.gain.setValueAtTime(0.0008, tpi);
+            pg.gain.linearRampToValueAtTime(0.055, tpi + 0.03);
+            pg.gain.exponentialRampToValueAtTime(0.0008, tpi + 0.16);
+            po.connect(pg); pg.connect(masterFilter);
+            po.start(tpi); po.stop(tpi + 0.18);
+          }
+        } catch (_) {}
+        return;
+      }
+      if (kind === 'shutter_click') {
+        try {
+          var tsh = ctx.currentTime || 0;
+          var slen = Math.max(512, Math.floor((ctx.sampleRate || 44100) * 0.06));
+          var sbuf = ctx.createBuffer(1, slen, ctx.sampleRate || 44100);
+          var sdat = sbuf.getChannelData(0);
+          for (var si = 0; si < slen; si++) sdat[si] = (Math.random() * 2 - 1) * Math.exp(-si / (slen * 0.22));
+          var ssrc = ctx.createBufferSource();
+          ssrc.buffer = sbuf;
+          var sfilt = ctx.createBiquadFilter();
+          sfilt.type = 'highpass'; sfilt.frequency.value = 1800;
+          var sg = ctx.createGain();
+          sg.gain.setValueAtTime(0.08, tsh);
+          sg.gain.exponentialRampToValueAtTime(0.001, tsh + 0.055);
+          ssrc.connect(sfilt); sfilt.connect(sg); sg.connect(masterFilter);
+          ssrc.start(tsh); ssrc.stop(tsh + 0.065);
+        } catch (_) {}
+        return;
+      }
       if (kind === 'curlew_song') {
         try {
           var tc0 = ctx.currentTime || 0;

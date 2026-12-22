@@ -439,6 +439,26 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
   .imm-whisper{transition:none}
   #immAtmosFx{display:none}
 }
+
+/* Round 20: Viral Gameplay Pack (Wingman Follow Pill, Shutter Flash, Wildlife Photo Postcard Toast) */
+.imm-follow-pill{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:26;display:none;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(12,24,28,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(142,226,204,.46);color:#eaf8f3;font-size:12px;letter-spacing:.02em;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.32);transition:transform .18s ease,border-color .18s ease}
+.imm-follow-pill.active{display:inline-flex}
+.imm-follow-pill:hover{transform:translateX(-50%) scale(1.03);border-color:rgba(245,212,135,.72)}
+.imm-follow-dot{width:8px;height:8px;border-radius:50%;background:#6ef2cf;box-shadow:0 0 10px #6ef2cf;animation:immPulse 1.4s infinite}
+@keyframes immPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.78)}}
+.imm-shutter-flash{position:fixed;inset:0;z-index:45;pointer-events:none;background:#fff;opacity:0;transition:opacity .24s ease-out}
+.imm-shutter-flash.flash{opacity:.72;transition:none}
+.imm-photo-toast{position:fixed;right:20px;bottom:84px;z-index:34;width:248px;background:rgba(18,22,26,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:10px;color:#f3f7f5;box-shadow:0 16px 40px rgba(0,0,0,.48);opacity:0;transform:translateY(14px) scale(.96);pointer-events:none;transition:opacity .24s ease,transform .24s ease}
+.imm-photo-toast.open{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+.imm-photo-thumb{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px;background:#0d1418;display:block;border:1px solid rgba(255,255,255,.1)}
+.imm-photo-meta{margin-top:8px;display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+.imm-photo-title{font-size:13px;font-weight:600;color:#fff;line-height:1.25}
+.imm-photo-sub{font-size:11px;color:#b8ccc5;margin-top:2px}
+.imm-photo-badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;background:rgba(246,204,104,.22);color:#ffd97d;border:1px solid rgba(246,204,104,.45);white-space:nowrap}
+.imm-photo-actions{margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#9fc0b5}
+.imm-photo-save{padding:4px 10px;border-radius:8px;border:1px solid rgba(138,216,194,.45);background:rgba(110,242,207,.14);color:#dffaf2;font-size:11px;cursor:pointer}
+.imm-photo-save:hover{background:rgba(110,242,207,.26)}
+body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!important;pointer-events:none!important}
 </style><link rel="icon" href="data:,"></head>
 <body>
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · RESEARCH LAB</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>TRACK B</span></div></header>
@@ -528,6 +548,19 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
   
   <!-- Toggleable North-to-South Afro-Palearctic Flyway Quick-Jump Strip (M key or click location stamp) -->
   <div class="imm-flyway-strip" id="immFlywayStrip" role="region" aria-label="欧非迁徙带 8 大生态区快捷跳转"></div>
+  <button type="button" class="imm-follow-pill" id="immFollowPill" title="按 G 切换伴飞目标或解除锁定"><span class="imm-follow-dot"></span><span id="immFollowText">伴飞锁定 · 白颊黑雁阵</span></button>
+  <div class="imm-shutter-flash" id="immShutterFlash" aria-hidden="true"></div>
+  <div class="imm-photo-toast" id="immPhotoToast" role="status" aria-live="polite">
+    <img class="imm-photo-thumb" id="immPhotoThumb" alt="生态抓拍明信片预览">
+    <div class="imm-photo-meta">
+      <div><div class="imm-photo-title" id="immPhotoTitle">白颊黑雁阵</div><div class="imm-photo-sub" id="immPhotoSub">同步振翅的迁徙雁群</div></div>
+      <span class="imm-photo-badge" id="immPhotoBadge">新图鉴</span>
+    </div>
+    <div class="imm-photo-actions">
+      <span id="immPhotoProgress">图鉴 1/10 · ★★★</span>
+      <button type="button" class="imm-photo-save" id="immPhotoSaveBtn">保存明信片</button>
+    </div>
+  </div>
 
   <!-- Bottom-Right Restrained Documentary Utility Dock -->
   <div class="imm-dock" id="immDock">
@@ -553,6 +586,9 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
       <button id="hudSeason" class="hud-pill" title="快捷键 K 切换四季表现力（自动/冬粉雪/秋南迁/春北归/夏极昼）">季节：自动</button>
       <button id="hudWeather" class="hud-pill" title="切换微气候天气">晴空微风</button>
       <button id="hudNextPhase" class="hud-pill" title="切换雁群生态行为阶段">下一生态阶段</button>
+      <button id="hudFollowBird" class="hud-pill" title="快捷键 G 锁定追踪雁群或猛禽并肩伴飞">伴飞锁定 (G)</button>
+      <button id="hudBirdCall" class="hud-pill" title="快捷键 V 发出鸟鸣呼应附近鸟群">鸟鸣呼应 (V)</button>
+      <button id="hudPhotoSnap" class="hud-pill" title="快捷键 P 抓拍生态明信片并收录图鉴">生态抓拍 (P)</button>
       <button id="hudDisturb" class="hud-pill" title="触发雁群警戒起飞">惊扰起飞</button>
       <button id="hudNextBiome" class="hud-pill" title="切换欧非迁徙带 8 大生态区 (1-8)">切换群系</button>
     </div>
@@ -607,7 +643,7 @@ body.hud-hidden .imm-compass,body.hud-hidden .minimap-box,body.hud-hidden .imm-b
   <input id="sun" class="slider" type="range" min="0" max="100" value="76">
   <div class="range-labels"><span>05:00</span><span>12:00</span><span>19:00</span></div>
   <div class="section-title"><span>View position</span><span>W A S D · ARROWS · F SOAR</span></div>
-  <div class="keyline"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span><span>drag look · WASD move · Q/E altitude · F soar · Tab drawer</span></div>
+  <div class="keyline"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span><span>drag look · WASD move · Q/E altitude · F soar · G follow · V call · P photo</span></div>
   <div class="controls"><div class="actions"><button id="reset" class="btn primary">RESET VIEW</button><button id="low720" class="btn">720P LOW</button><button id="full1080" class="btn">1080P</button><button id="togglePerf" class="btn">MEASURE FPS</button></div></div>
 </aside>
 </div>
@@ -1219,6 +1255,21 @@ function tick(now){
     if(m){
       renderMotionStatus(replaySnap);
       lastYawRad = Number.isFinite(m.yaw) ? m.yaw : null;
+      lastCamMetrics = m;
+      if (followMode !== 'off' && !flightMode && window.TidalImmersionHud?.computeFollowGuidance && lastRadarObj) {
+        const g = window.TidalImmersionHud.computeFollowGuidance(followMode, m.x, m.z, m.y, m.yaw, lastRadarObj);
+        updateFollowUi(g);
+        if (g.active && pressed.size === 0 && dragId === null) {
+          const curYaw = Number.isFinite(m.yaw) ? m.yaw : lookYaw;
+          const curPitch = Number.isFinite(m.pitch) ? m.pitch : lookPitch;
+          const dYaw = Math.atan2(Math.sin(g.desiredYaw - curYaw), Math.cos(g.desiredYaw - curYaw));
+          lookYaw = curYaw + dYaw * 0.24;
+          lookPitch = Math.max(-1.1, Math.min(1.1, curPitch + (g.desiredPitch - curPitch) * 0.18));
+          engine.set_look?.(lookYaw, lookPitch);
+          engine.set_input(g.forward, 0, 0);
+          engine.set_fly_vertical?.(g.vertical);
+        }
+      }
       renderCompass(m.yaw, m.x, m.z);
       if (ft && typeof ft.agl_m === 'number') lastAglM = ft.agl_m;
       $('telemetry').innerHTML='CAM '+m.x.toFixed(1)+' · '+m.y.toFixed(2)+' · '+m.z.toFixed(1)+' · YAW '+Math.round(m.yaw*57.2958)+'° PITCH '+Math.round(m.pitch*57.2958)+'°<br>DRAW '+m.frames+' · '+m.status+(m.replay_follow?' · 3104 '+String(m.replay_state).toUpperCase()+(m.replay_altitude_m==null?'':' · H '+Number(m.replay_altitude_m).toFixed(1)+' m（椭球高）'):' · '+m.terrain_triangles+' △ DEM');
@@ -1497,6 +1548,109 @@ sceneCanvas.addEventListener('pointerup',endDrag);sceneCanvas.addEventListener('
 window.addEventListener('blur',()=>{dragId=null;sceneCanvas.classList.remove('dragging')});
 
 let pressed=new Set(),soaring=false,cruising=false;
+let followMode='off',lastCallMs=0,lastCamMetrics=null,lastPhotoDataUrl=null,lastPhotoName='tidal-postcard.png',photoToastTimer=null;
+const photoJournal=(window.TidalImmersionHud&&typeof window.TidalImmersionHud.createPhotoJournal==='function')?window.TidalImmersionHud.createPhotoJournal():null;
+
+function updateFollowUi(guidance){
+  const pill=$('immFollowPill'),txt=$('immFollowText'),btn=$('hudFollowBird');
+  const active=followMode!=='off'&&!flightMode;
+  if(pill)pill.classList.toggle('active',active);
+  if(btn){btn.classList.toggle('active',active);btn.textContent=followMode==='flock'?'伴飞：雁群 (G)':(followMode==='raptor'?'伴飞：猛禽 (G)':'伴飞锁定 (G)');}
+  if(active&&txt){
+    const label=(guidance&&guidance.targetLabel)||(followMode==='raptor'?'毛脚鵟':'白颊黑雁阵');
+    const dist=(guidance&&guidance.distM!=null)?(' · '+guidance.distM+' m'):' · 搜索中';
+    txt.textContent='伴飞锁定 · '+label+dist+' · 按 G 切换';
+  }
+}
+
+function cycleFollowMode(forceMode){
+  if(flightMode)return;
+  const order=['off','flock','raptor'];
+  followMode=forceMode!==undefined?forceMode:order[(order.indexOf(followMode)+1)%order.length];
+  if(followMode!=='off'){
+    if(cruising)setCruise(false);
+    if(!soaring)setSoar(true);
+    soundscape?.emit?.('wing_flap',{pos:[0,0,-2]});
+  }else{
+    setControls();
+  }
+  updateFollowUi(null);
+}
+
+function triggerPlayerCall(){
+  if(flightMode)return;
+  const now=performance.now();
+  if(now-lastCallMs<900)return;
+  lastCallMs=now;
+  const role=lastRadarObj&&lastRadarObj.role==='hawk'?'hawk':'goose';
+  soundscape?.emit?.('player_call',{role});
+  window.__callRipple={startMs:now,warm:role!=='hawk'};
+  const prox=window.__wildlifeProx;
+  if(prox&&prox.flockDistM!=null&&prox.flockDistM<=280){
+    setTimeout(()=>{
+      soundscape?.emit?.(role==='hawk'?'goose_call':'curlew_song',{pan:(Math.random()-0.5)*1.2});
+    },420+Math.round(Math.random()*360));
+    if(role==='hawk'||prox.flockDistM<=120){
+      try{engine?.flock_disturb?.();}catch(_){}
+    }
+  }
+}
+
+function captureWildlifePhoto(){
+  if(!sceneCanvas)return;
+  soundscape?.emit?.('shutter_click',{});
+  const flash=$('immShutterFlash');
+  if(flash&&!reducedMotion){
+    flash.classList.add('flash');
+    requestAnimationFrame(()=>requestAnimationFrame(()=>flash.classList.remove('flash')));
+  }
+  const slug=['finland','tundra','adriatic','levant','egypt','wadden','alpine','sahel'][currentBiomeIdx]||'finland';
+  const prox=window.__wildlifeProx||{};
+  const casc=window.__cascadeProx||{};
+  const res=photoJournal?photoJournal.capture({
+    raptorDiving:!!(lastRadarObj&&lastRadarObj.raptor&&lastRadarObj.raptor[2]),
+    raptorDistM:prox.raptorDistM,
+    flockDistM:prox.flockDistM,
+    draftingFlock:!!prox.draftingFlock,
+    cascadeActive:!!casc.active,
+    cascadeDistM:casc.cascadeDistM,
+    tarnDistM:casc.tarnDistM,
+    passDistM:casc.passDistM,
+    aboveClouds:!!(lastKinematics&&lastKinematics.fx&&lastKinematics.fx.aboveClouds),
+    shorelineSkim:!!window.__shorelineSkim,
+    biomeSlug:slug
+  }):{id:'flyway_biome',title:'欧非迁徙风貌',subtitle:'跨越纬度的自然生境画卷',stars:2,isNew:true,count:1,total:10};
+
+  // Compose a framed Polaroid postcard canvas for instant preview & 1-click PNG download
+  try{
+    const pw=720,ph=480,barH=74;
+    const pc=document.createElement('canvas');pc.width=pw;pc.height=ph;
+    const pctx=pc.getContext('2d');
+    pctx.fillStyle='#f4f1ea';pctx.fillRect(0,0,pw,ph);
+    pctx.drawImage(sceneCanvas,0,0,sceneCanvas.width,sceneCanvas.height,14,14,pw-28,ph-barH-14);
+    pctx.fillStyle='#1c2624';pctx.font='600 22px system-ui,-apple-system,sans-serif';
+    pctx.fillText(res.title+'  '+'★'.repeat(res.stars),20,ph-38);
+    pctx.fillStyle='#5c6e68';pctx.font='14px system-ui,-apple-system,sans-serif';
+    const locTxt=($('immLocation')?.textContent||'欧非迁徙带')+' · '+res.subtitle;
+    pctx.fillText(locTxt.slice(0,48),20,ph-16);
+    pctx.textAlign='right';pctx.fillStyle='#7b8f88';pctx.font='600 12px system-ui,sans-serif';
+    pctx.fillText('TIDAL GHOSTS · '+res.count+'/'+res.total,pw-20,ph-16);
+    lastPhotoDataUrl=pc.toDataURL('image/png');
+    lastPhotoName='tidal-'+res.id+'.png';
+    if($('immPhotoThumb'))$('immPhotoThumb').src=lastPhotoDataUrl;
+  }catch(_){}
+  if($('immPhotoTitle'))$('immPhotoTitle').textContent=res.title;
+  if($('immPhotoSub'))$('immPhotoSub').textContent=res.subtitle;
+  if($('immPhotoBadge')){$('immPhotoBadge').textContent=res.isNew?'新图鉴!':'已收录';$('immPhotoBadge').style.opacity=res.isNew?'1':'0.72';}
+  if($('immPhotoProgress'))$('immPhotoProgress').textContent='图鉴 '+res.count+'/'+res.total+' · '+'★'.repeat(res.stars);
+  const toast=$('immPhotoToast');
+  if(toast){
+    toast.classList.add('open');
+    clearTimeout(photoToastTimer);
+    photoToastTimer=setTimeout(()=>toast.classList.remove('open'),6800);
+  }
+}
+
 
 function drawEcoMinimap(r){
   const c=$('ecoMinimap');if(!c||!r||!r.player)return;
@@ -1725,6 +1879,28 @@ function drawEcoMinimap(r){
           if (m.x > 1.04) m.x -= 1.08;
           ctx.fillStyle = `rgba(248,232,182,${(0.24 + 0.22 * Math.sin(m.ph)).toFixed(3)})`;
           ctx.beginPath(); ctx.arc(m.x * cw, m.y * ch, 1.2 + 1.4 * m.z, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    // 0a2. Golden acoustic bird-call ripple (V key)
+    const cr = window.__callRipple;
+    if (cr) {
+      const age = (now - cr.startMs) / 1350;
+      if (age >= 1) {
+        window.__callRipple = null;
+      } else if (age >= 0) {
+        const col = cr.warm ? '255,222,148' : '152,235,214';
+        for (let ri = 0; ri < 2; ri++) {
+          const t = age - ri * 0.16;
+          if (t <= 0 || t >= 1) continue;
+          const rad = (0.04 + t * 0.42) * Math.min(cw, ch);
+          ctx.save();
+          ctx.strokeStyle = `rgba(${col},${((1 - t) * 0.46).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1.2, (1 - t) * 3.4);
+          ctx.beginPath();
+          ctx.arc(cw * 0.5, ch * 0.52, rad, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
         }
       }
     }
@@ -2062,6 +2238,9 @@ window.addEventListener('keydown',e=>{
   if(k==='c'&&!flightMode){e.preventDefault();setCruise(!cruising);return}
   if(k==='h'){e.preventDefault();document.body.classList.toggle('hud-hidden');return}
   if(k==='f'){e.preventDefault();dismissLaunchHint();setSoar(!soaring);return}
+  if(k==='g'&&!flightMode){e.preventDefault();dismissLaunchHint();cycleFollowMode();return}
+  if(k==='v'&&!flightMode){e.preventDefault();triggerPlayerCall();return}
+  if(k==='p'){e.preventDefault();captureWildlifePhoto();return}
   if(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k);setControls()}
 });
 window.addEventListener('keyup',e=>{pressed.delete(e.key.toLowerCase());setControls()});
@@ -2193,6 +2372,11 @@ async function boot(){
     if($('hudWeather'))$('hudWeather').onclick=()=>engine?.cycle_weather?.();
     $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
     $('hudDisturb').onclick=()=>engine?.flock_disturb?.();
+    if($('hudFollowBird'))$('hudFollowBird').onclick=()=>cycleFollowMode();
+    if($('immFollowPill'))$('immFollowPill').onclick=()=>cycleFollowMode();
+    if($('hudBirdCall'))$('hudBirdCall').onclick=()=>triggerPlayerCall();
+    if($('hudPhotoSnap'))$('hudPhotoSnap').onclick=()=>captureWildlifePhoto();
+    if($('immPhotoSaveBtn'))$('immPhotoSaveBtn').onclick=()=>{if(!lastPhotoDataUrl)return;const a=document.createElement('a');a.href=lastPhotoDataUrl;a.download=lastPhotoName;a.click();};
     $('hudNextBiome').onclick=()=>{currentBiomeIdx=(currentBiomeIdx+1)%8;selectBiome(currentBiomeIdx);};
     setInterval(()=>{if(engine&&!flightMode&&!document.hidden&&engine.ecology_radar_json){try{drawEcoMinimap(JSON.parse(engine.ecology_radar_json()))}catch(_){}}},120);
 

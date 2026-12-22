@@ -1360,6 +1360,118 @@
     };
   }
 
+  // Wingman Lock-On Auto-Follow steering: smoothly tracks live 3D flock or raptor
+  function computeFollowGuidance(mode, camX, camZ, camY, yawRad, radar) {
+    var off = { active: false, mode: 'off', targetLabel: '', distM: null, desiredYaw: yawRad || 0, desiredPitch: 0, forward: 0, vertical: 0, targetX: null, targetZ: null };
+    if (!mode || mode === 'off' || !radar || num(camX) === null || num(camZ) === null) return off;
+    var tx = null, tz = null, targetY = 128, label = '', followDist = 34;
+    if (mode === 'flock' && Array.isArray(radar.birds) && radar.birds.length > 0) {
+      var ax = 0, az = 0, ac = 0, bx = 0, bz = 0;
+      for (var i = 0; i < radar.birds.length; i++) {
+        var b = radar.birds[i];
+        if (!Array.isArray(b) || b.length < 2) continue;
+        bx += b[0]; bz += b[1];
+        if (!b[2]) { ax += b[0]; az += b[1]; ac++; }
+      }
+      tx = ac > 0 ? (ax / ac) : (bx / radar.birds.length);
+      tz = ac > 0 ? (az / ac) : (bz / radar.birds.length);
+      targetY = ac > 0 ? 128 : 98;
+      label = ac > 0 ? '白颊黑雁阵' : '草甸歇脚雁群';
+      followDist = 32;
+    } else if (mode === 'raptor' && Array.isArray(radar.raptor) && radar.raptor.length >= 2) {
+      tx = radar.raptor[0];
+      tz = radar.raptor[1];
+      var diving = !!radar.raptor[2];
+      targetY = diving ? 112 : 162;
+      label = diving ? '俯冲毛脚鵟' : '巡航毛脚鵟';
+      followDist = 38;
+    } else {
+      return off;
+    }
+    var dx = tx - camX, dz = tz - camZ;
+    var dist = Math.hypot(dx, dz);
+    // Convention: yaw=0 -> North (-Z), +yaw -> West (-X)
+    var desiredYaw = Math.atan2(-dx, -dz);
+    var curY = num(camY) !== null ? camY : targetY;
+    var dy = targetY - curY;
+    var desiredPitch = Math.max(-0.42, Math.min(0.38, Math.atan2(dy, Math.max(45, dist))));
+    var forward = dist > followDist + 18 ? 1 : (dist > followDist ? 0.55 : 0.25);
+    var vertical = dy > 10 ? 0.8 : (dy < -10 ? -0.7 : 0);
+    return {
+      active: true,
+      mode: mode,
+      targetLabel: label,
+      distM: Math.round(dist),
+      desiredYaw: Number(desiredYaw.toFixed(4)),
+      desiredPitch: Number(desiredPitch.toFixed(4)),
+      forward: forward,
+      vertical: vertical,
+      targetX: tx,
+      targetZ: tz
+    };
+  }
+
+  // National Geographic-style Wildlife Photo Field Guide (10 collectible moments/species)
+  var PHOTO_SUBJECTS = Object.freeze([
+    Object.freeze({ id: 'raptor_dive',        title: '毛脚鵟高速俯冲', subtitle: '猛禽收翼掠过草甸的瞬间' }),
+    Object.freeze({ id: 'raptor_patrol',      title: '巡航毛脚鵟',     subtitle: '盘旋在湿地上空的空中猎手' }),
+    Object.freeze({ id: 'flock_flight',       title: '白颊黑雁阵',     subtitle: '同步振翅的迁徙雁群' }),
+    Object.freeze({ id: 'meltwater_cascade',  title: '悬谷冰壁融瀑',   subtitle: '高山冰斗湖溢流跌落陡崖' }),
+    Object.freeze({ id: 'cirque_tarn',        title: '高山翠蓝冰斗湖', subtitle: '冰川洼地蓄积的高海拔融水湖' }),
+    Object.freeze({ id: 'glacial_pass',       title: '北境冰川垭口',   subtitle: '跨洲候鸟越岭的天然风道' }),
+    Object.freeze({ id: 'wetland_murmuration',title: '湿地协同鸟浪',   subtitle: '同步压坡反光的涉禽编队' }),
+    Object.freeze({ id: 'water_skim_terns',   title: '湖岸掠水白鹭',   subtitle: '贴近湖面滑翔的浅水精灵' }),
+    Object.freeze({ id: 'cloud_sea',          title: '云海之巅',       subtitle: '720 米积云顶之上的高空视野' }),
+    Object.freeze({ id: 'flyway_biome',       title: '欧非迁徙风貌',   subtitle: '跨越纬度的自然生境画卷' })
+  ]);
+
+  function createPhotoJournal() {
+    var collected = Object.create(null);
+
+    function capture(ctx) {
+      ctx = ctx || {};
+      var id = 'flyway_biome';
+      var stars = 2;
+      if (ctx.raptorDiving && num(ctx.raptorDistM) !== null && ctx.raptorDistM <= 260) {
+        id = 'raptor_dive'; stars = 3;
+      } else if (ctx.draftingFlock || (num(ctx.flockDistM) !== null && ctx.flockDistM <= 180)) {
+        id = 'flock_flight'; stars = ctx.draftingFlock ? 3 : 2;
+      } else if (num(ctx.raptorDistM) !== null && ctx.raptorDistM <= 220) {
+        id = 'raptor_patrol'; stars = ctx.raptorDistM <= 110 ? 3 : 2;
+      } else if (ctx.cascadeActive && num(ctx.cascadeDistM) !== null && ctx.cascadeDistM <= 360) {
+        id = 'meltwater_cascade'; stars = ctx.cascadeDistM <= 180 ? 3 : 2;
+      } else if (ctx.cascadeActive && num(ctx.tarnDistM) !== null && ctx.tarnDistM <= 380) {
+        id = 'cirque_tarn'; stars = 3;
+      } else if (ctx.aboveClouds) {
+        id = 'cloud_sea'; stars = 3;
+      } else if (ctx.shorelineSkim) {
+        id = 'water_skim_terns'; stars = 2;
+      } else if (ctx.biomeSlug === 'wadden' || ctx.biomeSlug === 'finland' || ctx.biomeSlug === 'sahel') {
+        id = 'wetland_murmuration'; stars = 2;
+      } else if (num(ctx.passDistM) !== null && ctx.passDistM <= 520) {
+        id = 'glacial_pass'; stars = 3;
+      }
+      var meta = PHOTO_SUBJECTS.find(function (s) { return s.id === id; }) || PHOTO_SUBJECTS[PHOTO_SUBJECTS.length - 1];
+      var isNew = !collected[id];
+      collected[id] = Math.max(collected[id] || 0, stars);
+      return {
+        id: meta.id,
+        title: meta.title,
+        subtitle: meta.subtitle,
+        stars: stars,
+        isNew: isNew,
+        count: Object.keys(collected).length,
+        total: PHOTO_SUBJECTS.length
+      };
+    }
+
+    return {
+      capture: capture,
+      get count() { return Object.keys(collected).length; },
+      get total() { return PHOTO_SUBJECTS.length; }
+    };
+  }
+
   var api = {
     MINIMAP_RECT: MINIMAP_RECT,
     BIOME_WHISPERS: BIOME_WHISPERS,
@@ -1383,6 +1495,9 @@
     BIOME_WILDLIFE_GUILDS: BIOME_WILDLIFE_GUILDS,
     computeSunGlare: computeSunGlare,
     computeCascadeProximity: computeCascadeProximity,
+    computeFollowGuidance: computeFollowGuidance,
+    PHOTO_SUBJECTS: PHOTO_SUBJECTS,
+    createPhotoJournal: createPhotoJournal,
     computeWildlifeProximity: computeWildlifeProximity,
     createWildlifeChorus: createWildlifeChorus,
     computeFlightKinematics: computeFlightKinematics,
