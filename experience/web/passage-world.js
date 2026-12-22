@@ -110,14 +110,18 @@ float groundHeight(vec2 st,vec2 offset){
 vec3 airglow(vec3 d){return vec3(.0017,.003,.005)*exp(-21.*abs(d.y+.01))*(1.-daylight);}
 vec3 skyBase(vec3 d){return domeAt(d,max(0.,d.y));}
 vec3 throughDeck(vec3 direction,float distKm,vec3 terrain){
- if(weatherAir.w<.5||weatherAir.x<.22||direction.y>-.018||eye*.001<cloudLevel()-.05)return terrain;
+ if(weatherAir.w<.5||weatherAir.x<.22||direction.y>=-.0001||eye*.001<cloudLevel()-.05)return terrain;
  float intercept=(cloudLevel()-eye*.001)/direction.y;
  if(intercept<=.02||intercept>=distKm)return terrain;
+ // Distant lit cloud tops inherit the transmission of the clear-air path
+ // from the eye. The water/land behind already includes its own longer path.
+ float trans=exp(-2.995732*intercept/max(1.,weatherSight.x));
+ if(trans<.004)return terrain;
  vec2 station=groundKm(origin)+wind+world(vec2(direction.x,-direction.z))*intercept;
  float opacity=cloudDeck(clouds(station))*smoothstep(.0,.22,distKm-intercept);
  vec3 top=mix(vec3(.019,.031,.061),vec3(.62,.70,.75),daylight);
  top+=twilight*vec3(.09,.039,.022)*max(0.,dot(direction,sun));
- return mix(terrain,top,opacity*(.56+.25*weatherAir.x));}
+ return mix(terrain,top,opacity*(.56+.25*weatherAir.x)*trans);}
 
 
 `
@@ -182,6 +186,9 @@ void main(){
  col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y)*overcast;
  col+=airglow(d)+stars*(1.-low)*(1.-high);
  col+=solarBand*vec3(.12,.055,.018)*pow(sunward,7.)*exp(-8.*h)*(1.-low*.82);
+ // Downward sky pixels beyond the finite terrain fan see the same cloud top
+ // as the last ground fragment. The public-only guard is unchanged.
+ if(d.y<0.)col=throughDeck(d,300.,col);
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
@@ -718,7 +725,7 @@ function escortMesh(scene,un,detail){
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
  const nearPoint=new T.Vector3()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{nearFade:{value:fades},slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
+  side:T.DoubleSide,uniforms:{flockIrradiance:un.flockIrradiance,nearFade:{value:fades},slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
   vertexShader:`
    attribute float slotId,tone;
    varying float mateFade; uniform float nearFade[7];
@@ -754,11 +761,11 @@ function escortMesh(scene,un,detail){
     gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);
    }`,
   fragmentShader:`
-   uniform float daylight,twilight;
+   uniform float daylight,twilight,flockIrradiance;
    varying float ink,mateFade;
    void main(){
     if(mateFade>0.&&${companionDither}<mateFade)discard;
-    gl_FragColor=vec4(ink*(vec3(.028,.039,.055)+twilight*.026+daylight*.18),1.);
+    gl_FragColor=vec4(ink*flockIrradiance*(vec3(.028,.039,.055)+twilight*.026+daylight*.18),1.);
     #include <colorspace_fragment>
    }`
  }))
@@ -1003,7 +1010,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const dome=new T.DataTexture(skyPixels,nx,ny)
  dome.minFilter=dome.magFilter=T.LinearFilter;dome.generateMipmaps=false;dome.needsUpdate=true
  un.skyRadiance={value:dome}
- const updateDome=skyView(skyPixels)
+ un.flockIrradiance={value:1}
+ const subjectDome={ready:false},updateDome=skyView(skyPixels,publicTeaching?subjectDome:null)
  un.siteRoad={value:contact};un.roadRect={value:new T.Vector4()};
  const street=roadDetail(T,un,canvas,publicTeaching&&!alpine);
  const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
@@ -1367,8 +1375,18 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(hunterCount){if(!canvas.dataset.meadowRaptor)canvas.dataset.meadowRaptor='1'}else if(canvas.dataset.meadowRaptor)delete canvas.dataset.meadowRaptor
   if(visitors){if(+canvas.dataset.wetlandBirds!==visitors)canvas.dataset.wetlandBirds=String(visitors)}
   else if(canvas.dataset.wetlandBirds)delete canvas.dataset.wetlandBirds
-  gooseShadow.stage(publicTeaching&&p.manual,p.clearance,cloudDirectRatio(weather,un.eye.value));
-  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
+  const birdSun=cloudDirectRatio(weather,un.eye.value);
+  const env=weather&&subjectDome.ready&&layer.acceptsDomeLight?subjectDome:null;
+  if(env){
+   env.blend=1-T.MathUtils.smoothstep(up,.045,.24);
+   // The daylight hemisphere uses about 1.25 linear light units while this
+   // LUT integrates to ~0.14 (luminance); match those exposure conventions,
+   // rather than making a second key light or independently lifting blacks.
+   env.scale=9*(.72+.28*birdSun);
+   un.flockIrradiance.value=1+env.blend*(Math.min(1,env.scale*env.y/1.25)-1);
+  }else un.flockIrradiance.value=1;
+  gooseShadow.stage(publicTeaching&&p.manual,p.clearance,birdSun);
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,skyDome:env,flightPose:p.manual?p:null,sunTransmission:birdSun,follow,roll,side:p.side,rangeScale:p.range,chase})
   return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,
