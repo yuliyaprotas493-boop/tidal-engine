@@ -30,3 +30,11 @@ for (const a of actors) {
 ## Checking the adapter
 
 In a local checkout, `python -m http.server 8000`; then run `python tests/check_bird_render_input.py http://127.0.0.1:8000` with Playwright Chromium installed (optional explicit path via `TIDAL_CHROMIUM`). The test denies graphics-context creation and compares the original public glTF loader/Mixer to the adapter for 1/3/7 birds and five phases, including tilted/translating model matrices. It checks sRGB vs linear normals, all material names/eye optics, shared vertex arrays, one model request, 54,560 palette values, and 3D world-space vertex agreement. It does not report GPU speed or game screenshots.
+
+### Shared source buffers for close/middle flock companions
+
+If the hero is already resident on a rendering device, use `readBirdRenderSource(asset)` **without** requesting compact geometry, then `readCompanionIndexGroups(source, wingmateBytes)`. Each of the 12 entries identifies an existing source `primitive` and `material`, and two read-only Uint16 views, `near` and `middle`, into the original official 44,864-byte LOD-index file. These indices are local to that exact original primitive; **do not** use the shared compact vertex array from `source.lod`, or apply its vertex base-colour multiplication a second time. No extra vertex, texture, model, graphics context, or per-actor index buffer is required. Each actor still has its own world transform and sampled 62-joint palette.
+
+Typical little-endian devices may upload the entire index file once (its total length is four-byte aligned); draw a group using its two-byte start index and element count. Subtract the supplied view's own byte offset when the file occupies a slice. Unaligned/non-native input falls back to decoded arrays; in that case pack each returned segment into a suitably aligned device index buffer instead of deriving a source-file offset. LOD is optional: absence/incompatibility must not interrupt the surrounding scene.
+
+The existing localhost CPU gate above checks both levels against all 357,696 original position, normal, UV, joint and weight components indexed in the compact meshes, plus truncation, invalid indices, sliced input, one GLB request, and zero graphics contexts. This verifies geometry equivalence, not device FPS or a complete renderer.

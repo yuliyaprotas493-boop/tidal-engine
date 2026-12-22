@@ -3,7 +3,7 @@
 import * as T from 'three'
 import {copyRig} from '../flight-studio/flock.js'
 import {profiles} from '../flight-studio/ecology.mjs'
-import {readWingmateGeometry} from './wingmates.js'
+import {readWingmateGeometry,WINGMATE_PARTS} from './wingmates.js'
 
 function data(a){
  if(!a)return null
@@ -74,4 +74,34 @@ export function readBirdRenderSource(asset,indexBytes=null){
    dispose(){if(!closed){closed=true;mixer.stopAllAction();mixer.uncacheRoot(body);sk.dispose();orbit.clear()}}}
  }
  return {clips,materials,primitives,lod,instantiate}
+}
+
+// GPU-neutral companion indices refer to the ORIGINAL primitive's vertex buffer.
+// Keep the hero attributes, maps, linear colours and bind matrices; do not remap vertices.
+const LITTLE_ENDIAN=new Uint8Array(new Uint16Array([1]).buffer)[0]===1
+export function readCompanionIndexGroups(source,bytes){
+ if(!source?.primitives||!source.materials)throw Error('Expected readBirdRenderSource output')
+ const b=ArrayBuffer.isView(bytes)?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):new Uint8Array(bytes)
+ const v=new DataView(b.buffer,b.byteOffset,b.byteLength)
+ const byName=new Map(source.primitives.map((p,primitive)=>[source.materials[p.material].name,{primitive,count:p.position.count,material:p.material}]))
+ if(v.byteLength<8||v.getUint32(0)!==0x574e4732||v.getUint32(4,true)!==WINGMATE_PARTS.length||byName.size!==WINGMATE_PARTS.length)throw Error('Incompatible companion index/source pair')
+ let cursor=8
+ function take(n){
+  if(n%3!==0||n>(b.byteLength-cursor)/2)throw Error('Invalid companion triangle range')
+  const offset=cursor;cursor+=n*2
+  if(LITTLE_ENDIAN&&(offset+b.byteOffset)%2===0)return new Uint16Array(b.buffer,b.byteOffset+offset,n)
+  return Uint16Array.from({length:n},(_,i)=>v.getUint16(offset+2*i,true))
+ }
+ const groups=WINGMATE_PARTS.map(name=>{
+  const p=byName.get(name)
+  if(!p||cursor+12>b.byteLength||p.count!==v.getUint32(cursor,true))throw Error('Companion index does not match material/vertex count')
+  const n=v.getUint32(cursor+4,true),m=v.getUint32(cursor+8,true);cursor+=12
+  const near=take(n),middle=take(m)
+  const present=new Uint8Array(p.count)
+  for(const i of near){if(i>=p.count)throw Error('Companion vertex outside primitive');present[i]=1}
+  for(const i of middle)if(i>=p.count||!present[i])throw Error('Middle companion vertex not in near set')
+  return {primitive:p.primitive,material:p.material,near,middle}
+ })
+ if(cursor!==b.byteLength)throw Error('Extra companion index bytes')
+ return groups
 }

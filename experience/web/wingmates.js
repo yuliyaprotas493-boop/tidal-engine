@@ -3,7 +3,7 @@
 // independently animated palette and one draw per visible near bird.
 import * as T from 'three'
 import {copyRig} from '../flight-studio/flock.js'
-const expected=['Plumage / hand-painted contours','Inner coverts','Rachis','Bill nail','Tarsus and palm','Plumage / feather vane atlas','Covert field / matte continuous upper & underwing','Bill / keratin, tomia and nares','Eye / warm shadowed upper and lower lid','Eye / medial canthus','Eye / transparent film over umber iris','Scapulars and coverts']
+export const WINGMATE_PARTS=Object.freeze(['Plumage / hand-painted contours','Inner coverts','Rachis','Bill nail','Tarsus and palm','Plumage / feather vane atlas','Covert field / matte continuous upper & underwing','Bill / keratin, tomia and nares','Eye / warm shadowed upper and lower lid','Eye / medial canthus','Eye / transparent film over umber iris','Scapulars and coverts']);const expected=WINGMATE_PARTS
 export function readWingmateGeometry(source,bytes){
  const lookup=new Map();source.traverse(o=>{if(o.isSkinnedMesh)lookup.set(o.material.name,o)})
  const part=expected.map(name=>lookup.get(name));if(part.some(p=>!p))throw Error('incompatible bird material table')
