@@ -1,3 +1,4 @@
+import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {drawWoodland} from './passage-woodland.js'
@@ -20,17 +21,22 @@ uniform vec2 wind;
 uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
 uniform float sidereal,vertical;
 uniform float daylight,twilight,eye,dawn;
+uniform sampler2D skyRadiance;
 uniform vec3 sun;
 vec2 world(vec2 p){return vec2(dot(p,heading.yx),dot(p,vec2(-heading.x,heading.y)));}
 vec2 mapUV(vec2 p){return origin+world(p)*scaleUV;}
 float rnd(vec2 p){vec3 v=fract(p.xyx*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
 // 在重复纹理中做双线性过滤，缩小时由显卡选取预滤波层。
 float noise(vec2 p){return texture2D(grainMap,(p+.5)/512.).r;}
-vec3 horizon(vec3 dir){
- float glow=pow(max(0.,dot(dir,sun)),4.);
- vec3 mist=mix(vec3(.033,.068,.117),vec3(.51,.65,.76),daylight);
- return mist+twilight*(vec3(.24,.085,.058)+vec3(1.,.31,.079)*glow);
+// Camera and Sun bearings share a local frame. The LUT uses solar-relative
+// azimuth, not the camera heading; turning around cannot rotate daylight.
+vec3 domeAt(vec3 dir,float elev){
+ vec2 a=dir.xz;float q=dot(a,sun.xz)*inversesqrt(max(1e-10,dot(a,a)*dot(sun.xz,sun.xz)));
+ vec2 xy=vec2(sqrt(clamp(.5-.5*q,0.,1.)),sqrt(clamp(elev,0.,1.)));
+ vec3 c=texture2D(skyRadiance,(xy*vec2(47.,31.)+.5)/vec2(48.,32.)).rgb;
+ return 1.7*c*c;
 }
+vec3 horizon(vec3 dir){return domeAt(dir,0.);}
 float clouds(vec2 p){
  vec2 uv=mat2(.013,-.002,.003,.011)*p;
  return texture2D(materials,uv).b*.79+texture2D(materials,uv*2.39+.21).b*.21;
@@ -41,20 +47,16 @@ float groundHeight(vec2 st,vec2 offset){
  return texture2D(relief,st).r*vertical-dot(offset,offset)*.07848;
 }
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
-vec3 airglow(vec3 d){
- return (vec3(.016,.022,.031)+twilight*vec3(.47,.145,.041)*(.35+.65*max(0.,dot(d,sun))))*exp(-24.*abs(d.y+.014));
-}
-vec3 skyBase(vec3 d){
- vec3 zenith=mix(vec3(.002,.006,.019),vec3(.056,.174,.39),daylight);
- return mix(horizon(d),zenith,1.-exp(-11.*max(.001,d.y)));
-}
+vec3 airglow(vec3 d){return vec3(.0017,.003,.005)*exp(-21.*abs(d.y+.01))*(1.-daylight);}
+vec3 skyBase(vec3 d){return domeAt(d,max(0.,d.y));}
+
 `
 const sky=`
 varying vec3 skyRay;
 void main(){
  vec3 d=normalize(skyRay);
  float h=max(.001,d.y);
- vec3 zenith=mix(vec3(.002,.006,.019),vec3(.056,.174,.39),daylight);
+ vec3 zenith=skyBase(vec3(0.,1.,0.));
  vec3 col=skyBase(d);
  vec2 bearing=world(vec2(d.x,-d.z));
  // 恒星取样球面方向，随时间绕天极旋转。云层投影到地理坐标。
@@ -81,21 +83,24 @@ void main(){
  float veil=clouds(base+slope*(7.-eye*.001)+wind*.53);
  float high=smoothstep(.32,.72,veil)*smoothstep(.006,.085,h);
  float low=smoothstep(.39,.65,cloud)*smoothstep(.008,.075,h);
- vec3 silver=mix(vec3(.085,.132,.21),vec3(.72,.79,.84),daylight);
+ vec3 silver=mix(vec3(.033,.046,.069),vec3(.74,.79,.82),daylight);
  float facing=max(0.,dot(d,sun));
- vec3 ember=twilight*vec3(.87,.26,.065)*exp(-8.*h)*(.45+1.36*facing);
+ // High veils keep light slightly longer. A low opaque deck cannot self-light
+ // at nautical night, nor can it glow equally in all azimuths.
+ float solarBand=smoothstep(-.125,-.008,sun.y)*(1.-smoothstep(.045,.31,sun.y));
+ vec3 ember=solarBand*vec3(.61,.205,.061)*exp(-5.6*h)*(.05+1.23*facing*facing);
  col=mix(col,silver*.59+ember,high*.73);
  float sunward=facing;
  vec3 vapour=mix(zenith,silver,clamp(.28+edge*.81-.34*(cloud-.43),.05,.82));
  vapour+=ember*(.32+sunward)*(.76+edge);
- vapour*=.84+.27*smoothstep(-.09,.12,edge);
+ vapour*=.76+.45*smoothstep(-.09,.12,edge);
  float angular=length(d-sun),disk=1.-smoothstep(.0035,.0065,angular);
  col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),smoothstep(.02,.37,sun.y))*
    (disk*1.2+.38*exp(-21.*angular))*smoothstep(-.007,.009,sun.y);
  col=mix(col,vapour,low*.98);
  col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y);
  col+=airglow(d)+stars*(1.-low)*(1.-high);
- col+=twilight*vec3(.32,.107,.024)*pow(sunward,7.)*exp(-8.*h)*(1.-low*.82);
+ col+=solarBand*vec3(.12,.055,.018)*pow(sunward,7.)*exp(-8.*h)*(1.-low*.82);
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
@@ -308,24 +313,20 @@ void main(){
   float occlusion=textureLod(contact,contactUV,0.).r;
   c*=1.-.54*lowPass*occlusion*(1.-water)*(1.-smoothstep(.8,1.2,dist));
  }
- float moisture=clamp(.22+.74*hollow+.51*water+.41*wet,0.,1.);
- float mist=moisture*(.15+.85*dawn)*smoothstep(.65,5.,dist)*(.23+.49*coarse);
- c=mix(c,horizon(d)*.82,mist);
- float ribbon=texture2D(materials,p*vec2(.021,.093)+wind*.002).b;
- float strata=smoothstep(.35,.76,ribbon)*smoothstep(.5,4.,dist);
- c=mix(c,horizon(d),(.076+.19*moisture)*strata);
- float fog=1.-exp(-(.04+.017*coarse)*dist);
- float pool=smoothstep(.19,.71,ribbon)*smoothstep(.8,3.,dist);
- c+=vec3(.012,.021,.033)*pool*(.3+moisture)*(.35+dawn);
- c+=twilight*vec3(.19,.063,.023)*smoothstep(9.,47.,dist)*(.35+.65*max(0.,dot(sun,d)));
- float layersOfAir=smoothstep(.08,.9,fog);
+ // Apply one transmission along the path, not five independent full-screen
+ // washes. The loose weather field is illustrative: no claim of 2014 weather.
+ float moisture=clamp(.15+.7*hollow+.45*water+.35*wet,0.,1.);
+ float cloudBand=texture2D(materials,(p+wind*.38)*vec2(.012,.048)).b;
+ float mistPocket=smoothstep(.40,.73,cloudBand)*(.22+.78*moisture)*(1.-ridge);
+ float depth=max(0.,dist-.060);
+ float aerosol=depth*(.023+.006*coarse);
+ // The finite lower layer matters while looking across a damp valley, not
+ // straight down from altitude. It is invisible at the near plane.
+ float belowLayer=exp(-max(0.,(eye*.001+v.y*.5)-.23)*3.8);
+ float pocket=min(depth,12.)*mistPocket*belowLayer*(.009+.055*dawn);
  vec3 lowAir=horizon(d)+airglow(d);
- vec3 panorama=mix(c,lowAir,layersOfAir);
- // 细薄雾带随地形起伏，在近处与远裁剪面前完全消隐。
- float haze=texture2D(materials,(p+wind*.38)*vec2(.012,.048)).b;
- float bankFog=smoothstep(.25,.7,haze)*smoothstep(2.,11.,dist)*(1.-smoothstep(13.,34.,dist));
- panorama=mix(panorama,lowAir+vec3(.022,.034,.052),bankFog*(.21+.42*moisture)*(1.-ridge));
- panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(30.,49.,dist));
+ vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket));
+ panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
  gl_FragColor=vec4(panorama,1.);
  #include <colorspace_fragment>
 }`
@@ -581,6 +582,14 @@ export async function makeWorld(canvas,alpine=false){
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
+ // Small directional sky-view table reuses the Atlas physical_sky terms.
+ // Recompute only as solar elevation or altitude actually changes. Static
+ // directions and native source texture fit in 6 KiB; no extra request/bake.
+ const nx=48,ny=32,skyPixels=new Uint8Array(nx*ny*4)
+ const dome=new T.DataTexture(skyPixels,nx,ny)
+ dome.minFilter=dome.magFilter=T.LinearFilter;dome.generateMipmaps=false;dome.needsUpdate=true
+ un.skyRadiance={value:dome}
+ const updateDome=skyView(skyPixels)
  const escort=escortMesh(layer.scene,un)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
@@ -774,6 +783,7 @@ export async function makeWorld(canvas,alpine=false){
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
   }else{localFloor=0;un.eye.value=altitude}
   wasHand=!!p.manual
+  if(updateDome(up,un.eye.value))dome.needsUpdate=true
   canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
   const wind=passageWind(hours,p.yaw)
@@ -817,7 +827,7 @@ export async function makeWorld(canvas,alpine=false){
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
-  disposed=true;probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();nearby.dispose()
   layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
