@@ -67,9 +67,21 @@ export async function mapView(canvas,points,route,publicDetail=false){
  return {...src,coverAt,render(p){chart.draw(p,p.ms);return coverAt(p)},dispose:chart.dispose}
 }
 
-export async function makeInset(canvas,points,route,world,mountain,publicDetail,onChange){
- const {createChart}=await import('./passage-cartography.js')
- return createChart(canvas,points,route,world,{mountain,publicDetail,onChange,inset:true})
+// Keep both cached UI generations working: pre-chart clients call the result synchronously;
+// the first native-chart release awaits it. Only an explicitly public new caller may request detail.
+const oldCharts=new WeakMap()
+export function makeInset(canvas,points,route,world,mountain,publicDetail,onChange){
+ oldCharts.get(canvas)?.();let removed=false,chart=null,latest=null,near=null
+ const dispose=()=>{removed=true;chart?.dispose()};oldCharts.set(canvas,dispose)
+ const ready=import('./passage-cartography.js').then(({createChart})=>{
+  chart=createChart(canvas,points,route,world,{mountain,publicDetail:publicDetail===true,onChange,inset:true})
+  if(removed)chart.dispose();else if(latest)paint(...latest)
+  return chart
+ })
+ function paint(p,ms,zoom){latest=[p,ms,zoom];if(!chart||removed)return
+  chart.draw(p,ms);if(near!==!!zoom){near=!!zoom;chart.focus(near)}
+ }
+ ready.catch(()=>{});paint.then=ready.then.bind(ready);return paint
 }
 
 // 相册仅驻留本标签页。只在按下快门后复制已绘完的帧，不开启 preserveDrawingBuffer。
