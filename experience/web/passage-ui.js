@@ -312,7 +312,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    if(pilot){
     if(p.avoid||Number.isFinite(p.terrainSpeed))recoverGround(pilot,p.avoid?p.altitude:null,p.terrainSpeed)
     pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
-    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'
+    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
     if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米')
     screen.dataset.motion=[pilot.airspeed,pilot.vz,pilot.flightPitch,pilot.glideBlend].map(x=>Number(x??0).toFixed(3)).join(',')
     screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
@@ -320,7 +320,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    if(panel){
     const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
-    status.textContent=(companions?screen.dataset.wind+" · ":"")+label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
+    status.textContent=(companions?screen.dataset.wind+" · ":"")+label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')+(demo&&view===screen&&screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
     $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
    }
   }else{if(album.requested)album.record(null);status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}

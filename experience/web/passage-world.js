@@ -952,6 +952,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   return names[codes[y*width+x]]||'地表未知'
  }
  const budget=flightBudget(),rescue=flightPixelRelief(),arm=makeChaseArm(T)
+ let marshFlock=null,marshTest=null,marshLoading=false,marshRetryAt=0;
  let previousEyeAt=null
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1104,6 +1105,24 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     contact.needsUpdate=true
    }
   }else un.lowPass.value=0
+  // The optional public lesson does not evaluate private positions or fetch remote bird data.
+  // Use the bird's true geodetic anchor, not the offset third-person camera origin.
+  let visitors=0;
+  if(publicTeaching&&!alpine&&(p.manual||p.habitatCamera)&&weather&&up>=-.064&&Math.floor(p.lat)===58&&Math.floor(p.lon)===24){
+   // The normal night flight and private paths do not fetch even the tiny ecological predicate.
+   if(!marshTest&&!marshLoading&&performance.now()>=marshRetryAt){
+    marshLoading=true;import('./passage-flyway.mjs').then(m=>{if(!disposed)marshTest=m.riisaPassage})
+     .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false})
+   }
+   const pass=marshTest?.(p.lat,p.lon,p.ms,up,weather,subjectHeight-sampleFloor(birdU,birdV))
+   if(pass&&!marshFlock&&!marshLoading&&performance.now()>=marshRetryAt){
+    marshLoading=true;import('./passage-flyway.js').then(m=>{if(!disposed)marshFlock=m.wetlandFlock(layer)})
+      .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false})
+   }
+   if(marshFlock)visitors=marshFlock.draw(pass,chase,(east,north)=>sampleFloor(birdU+.001*east*un.scaleUV.value.x,birdV+.001*north*un.scaleUV.value.y),subjectHeight,heading,p.manual?p:null,dt)
+  }else if(marshFlock)marshFlock.draw(null)
+  if(visitors){if(+canvas.dataset.wetlandBirds!==visitors)canvas.dataset.wetlandBirds=String(visitors)}
+  else if(canvas.dataset.wetlandBirds)delete canvas.dataset.wetlandBirds
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
   return (!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
@@ -1112,7 +1131,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;marshFlock?.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

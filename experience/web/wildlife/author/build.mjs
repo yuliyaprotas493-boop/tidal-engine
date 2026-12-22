@@ -1,0 +1,18 @@
+import {NodeIO,Logger} from '@gltf-transform/core'
+import {ALL_EXTENSIONS} from '@gltf-transform/extensions'
+import {dedup,weld,simplify,prune,resample,quantize} from '@gltf-transform/functions'
+import {MeshoptSimplifier} from 'meshoptimizer'
+import {resolve} from 'node:path'
+import fs from 'node:fs/promises'
+import {gzipSync} from 'node:zlib'
+const [src,out]=process.argv.slice(2)
+await MeshoptSimplifier.ready
+const io=new NodeIO().registerExtensions(ALL_EXTENSIONS)
+for(const name of ['barnacle-goose']){
+ const d=await io.read(resolve(src,name+'.glb')),r=d.getRoot();d.setLogger(new Logger(Logger.Verbosity.WARN))
+ for(const a of r.listAnimations())if(!['FlightGlide','FlightBeat'].includes(a.getName()))a.dispose()
+ for(const ext of r.listExtensionsUsed())if(ext.extensionName==='KHR_materials_variants')ext.dispose()
+ await d.transform(weld(),simplify({simplifier:MeshoptSimplifier,ratio:.06,error:.045}),resample(),dedup(),prune(),quantize({quantizePosition:14,quantizeNormal:10,quantizeTexcoord:12,quantizeWeight:10}))
+ const glb=await io.writeBinary(d);await fs.writeFile(resolve(out,name+'.glb.gz'),gzipSync(glb,{level:9}));
+ const bytes=glb.byteLength;console.log(name,bytes,'skin',r.listSkins().map(s=>s.listJoints().length),'actions',r.listAnimations().map(a=>a.getName()),'tris',r.listMeshes().flatMap(m=>m.listPrimitives()).reduce((a,p)=>a+p.getIndices().getCount()/3,0))
+}
