@@ -255,6 +255,14 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
 .chapter-ribbon-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;font-size:11px}
 .chapter-ribbon-sub{font-size:12px;color:#cddad2;margin:4px 0 8px}
 .chapter-ribbon-controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chapter-scrub-wrap{position:relative;margin:8px 0 10px}
+.chapter-seg-bar{display:flex;height:4px;border-radius:99px;overflow:hidden;background:rgba(237,232,214,.12);gap:2px}
+.chapter-seg{height:100%;background:rgba(226,182,122,.45);transition:background .15s}
+.chapter-seg.illustrative{background:rgba(138,200,185,.42)}
+.chapter-seg.active{background:var(--accent)}
+#chapterScrub{width:100%;margin:4px 0 0;accent-color:var(--accent);cursor:pointer}
+.help-grid{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:12px;color:#cddad2;margin-top:10px}
+.help-grid kbd{display:inline-block;padding:2px 7px;border-radius:4px;border:1px solid rgba(226,182,122,.4);background:rgba(226,182,122,.12);color:#f7ddb0;font:600 11px ui-monospace,monospace}
 
 /* 6. Earth Archive Modal (Mounts earth-entry-dom.js + 6-species science arrival) */
 .archive-backdrop{
@@ -311,6 +319,20 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
   #ecoMinimap{width:156px;height:94px}
   .imm-bl-stack{left:14px;bottom:14px}
   .imm-dock{right:12px;bottom:12px}
+}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#immDockMoreBtn{display:none}
+@media(max-width:640px){
+  .imm-compass{width:min(240px,54vw);top:10px}
+  #ecoMinimap{width:136px;height:82px}
+  #immDockMoreBtn{display:inline-block}
+  #immDockSecondary{display:none}
+  #immDockSecondary.open{display:flex}
+}
+@media(prefers-contrast:more){
+  :root{--ink:#ffffff;--line:rgba(242,206,144,.65);--accent:#f5ca82}
+  .minimap-frame,.hud-pill,.role-bar,.archive-card{border-color:rgba(245,202,130,.72);background:rgba(4,10,10,.92)}
+  .imm-dock{opacity:.95}
 }
 @media(prefers-reduced-motion:reduce){
   .imm-whisper{transition:none}
@@ -376,9 +398,11 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
       <button id="hudAudioBtn" class="hud-pill" aria-pressed="false" title="合成声景 · 非真实录音">声景 · 合成</button>
       <button id="silentDemoToggle" class="hud-pill" aria-pressed="false" title="全程静音演示模式">无声演示</button>
       <button id="reducedMotionToggle" class="hud-pill" aria-pressed="false" title="减弱粒子、气流动效与字幕位移">减少动态</button>
+      <button id="immDockMoreBtn" class="hud-pill" aria-expanded="false" title="展开更多观测快捷按钮">更多</button>
+      <button id="hudHelpBtn" class="hud-pill" title="快捷键 ? 查看操作说明">?</button>
       <button id="hudTogglePanel" class="hud-pill" title="快捷键 Tab 切换完整科研与 3104 面板">科研面板 (Tab)</button>
     </div>
-    <div class="imm-dock-row" style="opacity:.82">
+    <div class="imm-dock-row" id="immDockSecondary" style="opacity:.82">
       <button id="hudPointerLock" class="hud-pill" title="快捷键 L 锁定鼠标自由视角 (Esc 退出)">自由视角 (L)</button>
       <button id="hudWeather" class="hud-pill" title="切换微气候天气">晴空微风</button>
       <button id="hudNextPhase" class="hud-pill" title="切换雁群生态行为阶段">下一生态阶段</button>
@@ -394,6 +418,7 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
       <span id="chapterRibbonMeta" style="color:var(--aqua);font-family:ui-monospace,monospace">000s / 110s · S1</span>
     </div>
     <div class="chapter-ribbon-sub" id="chapterRibbonSub">开场：芬兰白颊黑雁草甸是生态样板；3104 是白额雁夜航，两者不是同一案例。</div>
+    <div class="chapter-scrub-wrap"><div class="chapter-seg-bar" id="chapterSegBar"></div><input id="chapterScrub" type="range" min="0" max="110" step="0.5" value="0" aria-label="110秒章节进度条"></div>
     <div class="chapter-ribbon-controls">
       <button id="chPlayBtn" class="btn primary" type="button">播放 110s</button>
       <button id="chFreeBtn" class="btn" type="button">切回自由飞行</button>
@@ -478,6 +503,26 @@ body.reduced-motion .imm-whisper{transition:none;transform:none}
     <div id="earthArchiveMount"></div>
     <div class="archive-compare">
       <strong>零次入圈对照（同属白额雁）：</strong> 3104 号于 2014-09-30 17:00–10-01 04:00 UTC 连续夜航 860.14 km（23 个半小时定位），与人类观测圈 <strong>0 次入圈</strong>；对照个体 72415 在同一口径下有 <strong>14 次入圈</strong>。当前阶段<strong>虚假繁荣未确认</strong>。
+    </div>
+  </div>
+</div>
+
+<!-- Keyboard & Interaction Guide Modal (? key) -->
+<div class="archive-backdrop" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+  <div class="archive-card" style="width:min(460px,92vw)">
+    <div class="archive-head">
+      <div><div class="eyebrow">FIELD CONTROLS</div><h2 id="helpModalTitle">飞行与观测操作指南</h2></div>
+      <button id="closeHelpModal" class="btn" type="button">关闭 (Esc)</button>
+    </div>
+    <div class="help-grid">
+      <kbd>W A S D</kbd><span>水平移动 / 飞行转向</span>
+      <kbd>Q / E</kbd><span>降低 / 爬升高度（空格/Shift 同样适用）</span>
+      <kbd>F</kbd><span>一键切换地面观测与自由飞翔</span>
+      <kbd>L</kbd><span>锁定鼠标自由视角（Esc 退出锁定）</span>
+      <kbd>1 – 8</kbd><span>瞬切欧非迁徙带 8 大生态区</span>
+      <kbd>点击小地图</kbd><span>在 50 m 局部雷达与 2 km 流域全景间切换</span>
+      <kbd>Tab</kbd><span>展开 / 收起完整科研、DEM 与 3104 面板</span>
+      <kbd>?</kbd><span>打开 / 关闭本操作指南</span>
     </div>
   </div>
 </div>
@@ -1141,6 +1186,8 @@ function setControls(){
 }
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&$('earthArchiveModal')?.classList.contains('open')){closeEarthArchive();return;}
+  if(e.key==='Escape'&&$('helpModal')?.classList.contains('open')){$('helpModal').classList.remove('open');return;}
+  if((e.key==='?'||e.key==='？')&&document.activeElement?.tagName!=='INPUT'){e.preventDefault();$('helpModal')?.classList.toggle('open');return;}
   if(document.activeElement?.tagName==='INPUT')return;
   let k=e.key.toLowerCase();
   if(k==='tab'){e.preventDefault();document.body.classList.toggle('game-mode');return}
@@ -1171,6 +1218,14 @@ function syncChapterRibbon(snap){
   if ($('v1badge')) $('v1badge').textContent = CHAPTER_NAMES[id] || id;
   if ($('v1sub')) $('v1sub').textContent = CHAPTER_SUBS[id] || '';
   if ($('chapterRibbonMeta')) $('chapterRibbonMeta').textContent = `${String(Math.round(snap.t)).padStart(3,'0')}s / 110s · ${id}${snap.badge==='illustrative'?' · 示意':''}`;
+  if ($('chapterScrub')) $('chapterScrub').value = String(snap.t || 0);
+  document.querySelectorAll('#chapterSegBar .chapter-seg').forEach(seg => seg.classList.toggle('active', seg.dataset.ch === id));
+  if (snap.mode === 'playing' && window.TidalImmersionHud && whisperDirector) {
+    const cap = window.TidalImmersionHud.formatChapterCaption(snap);
+    if (cap) {
+      whisperDirector.trigger('chapter-' + cap.chapterId + (cap.disclaimerActive ? '-d' : ''), cap.kicker, cap.text, performance.now(), true);
+    }
+  }
   if ($('chapterRibbonSub')) $('chapterRibbonSub').textContent = CHAPTER_SUBS[id] || '';
   if ($('chPlayBtn')) $('chPlayBtn').textContent = snap.mode === 'playing' ? '暂停 110s' : (snap.mode === 'ended' ? '重播 110s' : '播放 110s');
   const phase = CHAPTER_PHASES[id];
@@ -1198,6 +1253,24 @@ function syncChapterRibbon(snap){
       host.appendChild(b);
     }
   });
+  const segBar = $('chapterSegBar');
+  if (segBar && window.TidalImmersionHud && window.TidalChapterTable) {
+    const segs = window.TidalImmersionHud.computeChapterSegments(window.TidalChapterTable.CHAPTERS, 110);
+    segBar.innerHTML = segs.map(sg => `<div class="chapter-seg${sg.illustrative ? ' illustrative' : ''}" data-ch="${sg.id}" style="width:${sg.widthPct}%" title="${sg.id}"></div>`).join('');
+  }
+  $('chapterScrub')?.addEventListener('input', e => {
+    if (!chapterPlayer) return;
+    syncChapterRibbon(chapterPlayer.seek(Number(e.target.value)));
+  });
+  $('immDockMoreBtn')?.addEventListener('click', () => {
+    const sec = $('immDockSecondary');
+    if (!sec) return;
+    const open = sec.classList.toggle('open');
+    $('immDockMoreBtn')?.setAttribute('aria-expanded', String(open));
+  });
+  $('hudHelpBtn')?.addEventListener('click', () => $('helpModal')?.classList.toggle('open'));
+  $('closeHelpModal')?.addEventListener('click', () => $('helpModal')?.classList.remove('open'));
+  $('helpModal')?.addEventListener('click', e => { if (e.target === $('helpModal')) $('helpModal').classList.remove('open'); });
   $('toggleChapterRibbon')?.addEventListener('click', () => $('chapterRibbon')?.classList.toggle('open'));
   $('chCloseBtn')?.addEventListener('click', () => $('chapterRibbon')?.classList.remove('open'));
   $('chPlayBtn')?.addEventListener('click', () => {

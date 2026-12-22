@@ -243,7 +243,11 @@
     if (replayActive) tag = '历史回放';
     else if (inCloud) tag = '积云层 460–720m';
     else if (diving) tag = '俯冲加速';
-    else if (inThermal) tag = '上升热气流';
+    else if (inThermal) {
+      var rx = num(metrics && metrics.x), rz = num(metrics && metrics.z);
+      var onRidge = rx !== null && rz !== null && Math.hypot(rx, rz) >= 740 && (worldY === null || worldY >= 180);
+      tag = onRidge ? '山坡动力气流' : '上升热气流';
+    }
     else if (wading) tag = '浅水涉行';
 
     var latDeg = num(biome && biome.lat_deg);
@@ -337,6 +341,8 @@
           trigger('barrier-massif', '外围山脊 · 冰川山口', '逼近外围屏障山脊与山口瓶颈 · 山坡抬升气流形成天然通道，也伴随切变风。', nowMs, false);
         } else if (airspeed !== null && airspeed >= 44) {
           trigger('rapid-dive', '重力俯冲', '翼展收拢切开气流，俯冲动能转化为高空巡航速度。', nowMs, false);
+        } else if (ctx.inThermal === true && radialM !== null && radialM >= 740 && worldY !== null && worldY >= 240) {
+          trigger('ridge-lift-v36', '山坡动力气流 · 旗云', '捕获迎风坡动力上升气流 · 强风沿山脊爬升并在背风峰顶拉出旗云，候鸟借此省力翻越山口。', nowMs, false);
         } else if (ctx.inThermal === true) {
           trigger('thermal-lift', '上升暖气流', '捕获地表热柱 · 候鸟无需频繁拍翼即可顺势盘旋爬升。', nowMs, false);
         } else if (ctx.wading === true) {
@@ -654,6 +660,67 @@
     return { mode: 'radar', birdCount: birdCount, scale: Number(scale.toFixed(4)), zoomMode: zoomMode, scaleLabel: scaleLabel, biomeSlug: opts.biomeSlug || 'finland' };
   }
 
+  // Pure chapter timeline helpers (derived strictly from TidalChapterTable.CHAPTERS)
+  var CHAPTER_CAPTIONS = Object.freeze({
+    S1: Object.freeze({
+      kicker: 'S1 · 芬兰草甸（生态样板）',
+      text: '芬兰白颊黑雁草甸是独立生态样板；白额雁 3104 夜航是另一真实案例。',
+      disclaimer: '提示：本场景为芬兰白颊黑雁生态样板，与 3104 白额雁夜航并非同一案例。'
+    }),
+    S2: Object.freeze({
+      kicker: 'S2 · 爬升（示意）',
+      text: '爬升过程为体验示意：3104 的 23 个实测定位是夜航截段，起飞不在记录内。'
+    }),
+    S3: Object.freeze({
+      kicker: 'S3 · 黄昏伴飞 3104（17:00 UTC）',
+      text: '17:00 UTC 暮光与西南月牙下侧后方伴飞，地面与水网远在下方展开。'
+    }),
+    S4: Object.freeze({
+      kicker: 'S4 · 迁徙鸟群',
+      text: '真实追踪个体 3104 与伴随模拟鸟群严格分开标注，不混淆实测与示意。'
+    }),
+    S5: Object.freeze({
+      kicker: 'S5 · 月落后暗夜（19:10 UTC）',
+      text: '约 19:10 UTC 月落后进入约 9 小时暗夜：仅留星光与城镇灯火，不加假光。'
+    }),
+    S6: Object.freeze({
+      kicker: 'S6 · 黎明降落（示意 · 04:00 UTC）',
+      text: '黎明降落为体验示意；3104 为白额雁，04:00 UTC 晨光中结束 11 小时夜航。'
+    })
+  });
+
+  function computeChapterSegments(chapters, totalSeconds) {
+    if (!Array.isArray(chapters) || !chapters.length) return [];
+    var total = (typeof totalSeconds === 'number' && totalSeconds > 0) ? totalSeconds : 110;
+    return chapters.map(function (c) {
+      var start = num(c.startS) || 0;
+      var end = num(c.endS) || start;
+      var dur = Math.max(0, end - start);
+      return {
+        id: c.id,
+        startS: start,
+        endS: end,
+        leftPct: Number(((start / total) * 100).toFixed(2)),
+        widthPct: Number(((dur / total) * 100).toFixed(2)),
+        illustrative: c.badge === 'illustrative'
+      };
+    });
+  }
+
+  function formatChapterCaption(snap) {
+    if (!snap || !snap.chapterId) return null;
+    var entry = CHAPTER_CAPTIONS[snap.chapterId];
+    if (!entry) return null;
+    var disc = snap.disclaimerVisible === true && !!entry.disclaimer;
+    return {
+      chapterId: snap.chapterId,
+      kicker: entry.kicker,
+      text: disc ? entry.disclaimer : entry.text,
+      isIllustrative: snap.badge === 'illustrative',
+      disclaimerActive: disc
+    };
+  }
+
   var api = {
     MINIMAP_RECT: MINIMAP_RECT,
     BIOME_WHISPERS: BIOME_WHISPERS,
@@ -667,6 +734,8 @@
     computeCompassLandmarks: computeCompassLandmarks,
     formatTelemetryStamp: formatTelemetryStamp,
     createWhisperDirector: createWhisperDirector,
+    computeChapterSegments: computeChapterSegments,
+    formatChapterCaption: formatChapterCaption,
     drawRectMinimap: drawRectMinimap
   };
   global.TidalImmersionHud = api;

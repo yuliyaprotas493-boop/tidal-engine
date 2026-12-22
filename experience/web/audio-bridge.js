@@ -196,7 +196,7 @@
       ? (worldState.sun.is_night ? 1 : 0) : null;
     if (isNight === null) unknown.push('night_factor');
 
-    // V34: Above-cloud stratospheric thinness (720m -> 2200m), outer barrier massif ridge shear (r > 740m), & bank pan
+    // V34/V36: Above-cloud thinness (720m -> 2600m ceiling), barrier massif ridge shear, orographic lift & bank pan
     var aboveCloudThinness = worldY === null ? null : clamp01((worldY - CLOUD_TOP_M) / 1480);
     var camX = num(metrics && metrics.x);
     var camZ = num(metrics && metrics.z);
@@ -204,12 +204,16 @@
     var ridgeProximity = (radialM === null || worldY === null)
       ? null
       : clamp01((radialM - 740) / 1200) * clamp01((worldY - 140) / 380);
+    var orographicLift = (inThermal === null || radialM === null)
+      ? null
+      : (inThermal > 0.5 && radialM >= 740 ? 1 : 0);
     var bankPan = rollDeg === null ? 0 : Math.max(-1, Math.min(1, rollDeg / 45));
 
     return {
       altitude_air: ch('altitude_air', altitudeAir),
       above_cloud_thinness: ch('above_cloud_thinness', aboveCloudThinness),
       ridge_proximity: ch('ridge_proximity', ridgeProximity),
+      orographic_lift: ch('orographic_lift', orographicLift),
       bank_pan: bankPan,
       airspeed_rush: ch('airspeed_rush', airspeedRush),
       dive_whistle: ch('dive_whistle', diveFactor),
