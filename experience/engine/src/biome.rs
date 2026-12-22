@@ -1,17 +1,21 @@
-//! Multi-biome continuous world system (`BiomeId`, `BiomeUniform`, and
+//! Multi-biome continuous world system (`BiomeId`, `BiomeUniform`, continuous
+//! latitude auto-blending across the 8-biome Afro-Palearctic flyway, and
 //! deterministic ecological-zone prop scattering).
 //!
 //! All colours, atmospheric parameters, and procedural placements here are
-//! VISUAL / ECOLOGICAL PARAMETERS grounded in flyway habitat references
+//! VISUAL / ECOLOGICAL PARAMETERS grounded in real flyway habitat references
 //! (01 Finland boreal wetland, 02 Kolguev Arctic tundra, 03 Adriatic karst
-//! coast, 04 Levant Rift Valley, 05 Egypt Nile Delta & desert). Real DEM
-//! elevations, shoreline geometry, and 3104 Movebank GPS data are never modified.
+//! coast, 04 Levant Rift Valley, 05 Egypt Nile Delta & desert, 06 Wadden Sea
+//! tidal mudflats, 07 European Alpine migration pass, 08 Sahel Inner Niger
+//! Delta floodplain). Real DEM elevations, shoreline geometry, and 3104
+//! Movebank GPS data are never modified.
 
 use bytemuck::{Pod, Zeroable};
 use crate::render::srgb_to_linear;
 use crate::terrain::Terrain;
 
-/// Five primary flyway biomes matching `docs/ART_DIRECTION.md` (01-05).
+/// Eight flyway biomes covering the full Afro-Palearctic migration corridor
+/// (`70°N → 15°N`), matching `docs/ART_DIRECTION.md` and `docs/WORLD_STATE.md`.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BiomeId {
@@ -20,18 +24,39 @@ pub enum BiomeId {
     Adriatic = 2,
     Levant = 3,
     Egypt = 4,
+    Wadden = 5,
+    Alpine = 6,
+    Sahel = 7,
 }
 
 impl BiomeId {
-    pub const COUNT: usize = 5;
+    pub const COUNT: usize = 8;
 
-    pub const fn all() -> [BiomeId; 5] {
+    pub const fn all() -> [BiomeId; Self::COUNT] {
         [
             BiomeId::Finland,
             BiomeId::Tundra,
             BiomeId::Adriatic,
             BiomeId::Levant,
             BiomeId::Egypt,
+            BiomeId::Wadden,
+            BiomeId::Alpine,
+            BiomeId::Sahel,
+        ]
+    }
+
+    /// North-to-south geographic flyway order (`69.1°N → 15.2°N`) for continuous
+    /// latitudinal morphing during flight or latitude scrubbing.
+    pub const fn flyway_north_to_south() -> [BiomeId; Self::COUNT] {
+        [
+            BiomeId::Tundra,   // 69.1°N Kolguev Island
+            BiomeId::Finland,  // 62.3°N North Karelia / Liminka Bay
+            BiomeId::Wadden,   // 53.4°N Wadden Sea Tidal Mudflats
+            BiomeId::Alpine,   // 46.5°N European Alpine Pass
+            BiomeId::Adriatic, // 43.0°N Dalmatian Karst Coast
+            BiomeId::Levant,   // 33.1°N Hula Rift Valley
+            BiomeId::Egypt,    // 31.0°N Nile Delta & Desert
+            BiomeId::Sahel,    // 15.2°N Inner Niger Delta (Sahel)
         ]
     }
 
@@ -45,6 +70,9 @@ impl BiomeId {
             2 => BiomeId::Adriatic,
             3 => BiomeId::Levant,
             4 => BiomeId::Egypt,
+            5 => BiomeId::Wadden,
+            6 => BiomeId::Alpine,
+            7 => BiomeId::Sahel,
             _ => BiomeId::Finland,
         }
     }
@@ -56,6 +84,9 @@ impl BiomeId {
             "2" | "03" | "adriatic" | "dalmatia" | "karst" | "mediterranean" => Some(BiomeId::Adriatic),
             "3" | "04" | "levant" | "hula" | "rift" => Some(BiomeId::Levant),
             "4" | "05" | "egypt" | "nile" | "desert" | "manzala" => Some(BiomeId::Egypt),
+            "5" | "06" | "wadden" | "mudflats" | "northsea" | "tidal" => Some(BiomeId::Wadden),
+            "6" | "07" | "alpine" | "alps" | "pass" | "mountain" => Some(BiomeId::Alpine),
+            "7" | "08" | "sahel" | "savanna" | "niger" | "mali" => Some(BiomeId::Sahel),
             _ => None,
         }
     }
@@ -67,6 +98,22 @@ impl BiomeId {
             BiomeId::Adriatic => "adriatic",
             BiomeId::Levant => "levant",
             BiomeId::Egypt => "egypt",
+            BiomeId::Wadden => "wadden",
+            BiomeId::Alpine => "alpine",
+            BiomeId::Sahel => "sahel",
+        }
+    }
+
+    pub const fn latitude_deg(self) -> f32 {
+        match self {
+            BiomeId::Tundra => 69.08,
+            BiomeId::Finland => 62.32,
+            BiomeId::Wadden => 53.40,
+            BiomeId::Alpine => 46.50,
+            BiomeId::Adriatic => 43.02,
+            BiomeId::Levant => 33.10,
+            BiomeId::Egypt => 31.03,
+            BiomeId::Sahel => 15.20,
         }
     }
 
@@ -77,6 +124,9 @@ impl BiomeId {
             BiomeId::Adriatic => "03 亚得里亚海",
             BiomeId::Levant => "04 黎凡特裂谷",
             BiomeId::Egypt => "05 埃及绿洲",
+            BiomeId::Wadden => "06 瓦登海滩涂",
+            BiomeId::Alpine => "07 阿尔卑斯山口",
+            BiomeId::Sahel => "08 萨赫勒洪泛湿地",
         }
     }
 
@@ -87,6 +137,9 @@ impl BiomeId {
             BiomeId::Adriatic => "Dalmatian Coast · Karst & Sea",
             BiomeId::Levant => "Hula Rift Valley · Wadi & Marsh",
             BiomeId::Egypt => "Nile Delta · Oasis & Dunes",
+            BiomeId::Wadden => "Wadden Sea · Tidal Mudflats",
+            BiomeId::Alpine => "European Alps · Migration Pass",
+            BiomeId::Sahel => "Inner Niger Delta · Sahel Savanna",
         }
     }
 
@@ -97,6 +150,9 @@ impl BiomeId {
             BiomeId::Adriatic => "43°01′ N · 17°28′ E",
             BiomeId::Levant => "33°06′ N · 35°36′ E",
             BiomeId::Egypt => "31°02′ N · 32°10′ E",
+            BiomeId::Wadden => "53°24′ N · 5°48′ E",
+            BiomeId::Alpine => "46°30′ N · 9°48′ E",
+            BiomeId::Sahel => "15°12′ N · 4°06′ W",
         }
     }
 
@@ -108,6 +164,9 @@ impl BiomeId {
             BiomeId::Adriatic => [1.28, 1.25, 1.18],
             BiomeId::Levant => [1.14, 0.98, 0.78],
             BiomeId::Egypt => [1.22, 1.02, 0.72],
+            BiomeId::Wadden => [0.76, 0.78, 0.75],
+            BiomeId::Alpine => [0.92, 0.96, 1.04],
+            BiomeId::Sahel => [1.20, 0.94, 0.68],
         }
     }
 }
@@ -225,6 +284,42 @@ impl BiomeUniform {
                 sky_zenith: lin4([0.22, 0.44, 0.70], 1.42),
                 bounce_and_tint: [0.72, 0.58, 0.38, 0.24],
             },
+            // 06 Wadden Sea: UNESCO intertidal mudflats, saltmarsh cordgrass & North Sea mist
+            BiomeId::Wadden => Self {
+                ground_low: [0.165, 0.145, 0.118, 1.00],
+                ground_main: [0.285, 0.305, 0.185, 1.12],
+                ground_slope: [0.290, 0.285, 0.265, 0.14],
+                ground_high: [0.455, 0.440, 0.365, 0.68],
+                water_shallow: lin4([0.20, 0.33, 0.32], 1.32),
+                water_deep: lin4([0.05, 0.11, 0.16], 0.30),
+                sky_horizon: lin4([0.72, 0.79, 0.85], -0.06),
+                sky_zenith: lin4([0.16, 0.32, 0.56], 1.18),
+                bounce_and_tint: [0.50, 0.52, 0.46, -0.04],
+            },
+            // 07 European Alps: high-altitude autumn larch treeline, granite scree & glacial tarn
+            BiomeId::Alpine => Self {
+                ground_low: [0.175, 0.200, 0.155, 0.85],
+                ground_main: [0.355, 0.330, 0.175, 1.08],
+                ground_slope: [0.465, 0.480, 0.510, 0.42],
+                ground_high: [0.760, 0.790, 0.830, 0.48],
+                water_shallow: lin4([0.14, 0.44, 0.48], 1.15),
+                water_deep: lin4([0.03, 0.12, 0.24], 0.38),
+                sky_horizon: lin4([0.74, 0.84, 0.94], 0.08),
+                sky_zenith: lin4([0.09, 0.24, 0.62], 0.62),
+                bounce_and_tint: [0.54, 0.58, 0.58, -0.06],
+            },
+            // 08 Sahel Savanna Wetland: Inner Niger Delta seasonal floodplain, ochre savanna & Harmattan haze
+            BiomeId::Sahel => Self {
+                ground_low: [0.245, 0.255, 0.140, 0.76],
+                ground_main: [0.575, 0.425, 0.235, 1.24],
+                ground_slope: [0.580, 0.390, 0.245, 0.28],
+                ground_high: [0.705, 0.560, 0.355, 0.28],
+                water_shallow: lin4([0.32, 0.38, 0.26], 0.72),
+                water_deep: lin4([0.10, 0.16, 0.14], 0.26),
+                sky_horizon: lin4([0.92, 0.80, 0.64], 0.22),
+                sky_zenith: lin4([0.24, 0.44, 0.68], 1.50),
+                bounce_and_tint: [0.70, 0.54, 0.34, 0.26],
+            },
         }
     }
 
@@ -242,6 +337,34 @@ impl BiomeUniform {
             sky_zenith: lerp4(a.sky_zenith, b.sky_zenith, t),
             bounce_and_tint: lerp4(a.bounce_and_tint, b.bounce_and_tint, t),
         }
+    }
+
+    /// Continuous latitude-driven biome auto-blending across the 8-biome flyway
+    /// (`69.1°N Tundra → 15.2°N Sahel`). Returns `(north_biome, south_biome, blend_t, uniform)`.
+    pub fn from_latitude_deg(lat_deg: f64) -> (BiomeId, BiomeId, f32, Self) {
+        let order = BiomeId::flyway_north_to_south();
+        let lat = lat_deg as f32;
+        if lat >= order[0].latitude_deg() {
+            let b = order[0];
+            return (b, b, 0.0, Self::for_biome(b));
+        }
+        let last = order[order.len() - 1];
+        if lat <= last.latitude_deg() {
+            return (last, last, 0.0, Self::for_biome(last));
+        }
+        for pair in order.windows(2) {
+            let north = pair[0];
+            let south = pair[1];
+            let hi = north.latitude_deg();
+            let lo = south.latitude_deg();
+            if lat <= hi && lat >= lo {
+                let span = (hi - lo).max(1e-4);
+                let t = ((hi - lat) / span).clamp(0.0, 1.0);
+                let u = Self::lerp(Self::for_biome(north), Self::for_biome(south), t);
+                return (north, south, t, u);
+            }
+        }
+        (BiomeId::Finland, BiomeId::Finland, 0.0, Self::for_biome(BiomeId::Finland))
     }
 }
 
@@ -323,7 +446,12 @@ pub fn scatter_biome_props(
         let yaw = rand01(s) * 360.0;
         match biome {
             BiomeId::Tundra => {
-                let part = if i % 2 == 0 { "B02_TundraPermafrostPool" } else { "B01_TundraDwarfBirchLichen" };
+                let part = match i {
+                    0 => "B02_TundraPermafrostPool",
+                    1 => "B14_ArcticDriftwoodIce",
+                    2 => "B01_TundraDwarfBirchLichen",
+                    _ => "B02_TundraPermafrostPool",
+                };
                 out.push(BiomePlacement {
                     source: BiomeAssetSource::HeroKit,
                     part,
@@ -336,29 +464,21 @@ pub fn scatter_biome_props(
                 });
             }
             BiomeId::Adriatic => {
-                if i < 2 {
-                    out.push(BiomePlacement {
-                        source: BiomeAssetSource::HeroKit,
-                        part: "B05_AdriaticStoneVilla",
-                        x: ax,
-                        z: az,
-                        yaw_deg: if i == 0 { 22.0 } else { -35.0 },
-                        scale: 0.95 + 0.12 * rand01(s + 1),
-                        y_off: -0.05,
-                        tint: [1.0, 1.0, 1.0],
-                    });
+                let (part, yaw_use, y_off) = if i < 2 {
+                    ("B05_AdriaticStoneVilla", if i == 0 { 22.0 } else { -35.0 }, -0.05)
                 } else {
-                    out.push(BiomePlacement {
-                        source: BiomeAssetSource::HeroKit,
-                        part: "B04_AdriaticOliveTerrace",
-                        x: ax,
-                        z: az,
-                        yaw_deg: yaw,
-                        scale: 1.05 + 0.2 * rand01(s + 1),
-                        y_off: 0.0,
-                        tint: [1.0, 1.0, 1.0],
-                    });
-                }
+                    ("B04_AdriaticOliveTerrace", yaw, 0.0)
+                };
+                out.push(BiomePlacement {
+                    source: BiomeAssetSource::HeroKit,
+                    part,
+                    x: ax,
+                    z: az,
+                    yaw_deg: yaw_use,
+                    scale: 0.98 + 0.16 * rand01(s + 1),
+                    y_off,
+                    tint: [1.0, 1.0, 1.0],
+                });
             }
             BiomeId::Levant => {
                 out.push(BiomePlacement {
@@ -373,29 +493,68 @@ pub fn scatter_biome_props(
                 });
             }
             BiomeId::Egypt => {
-                if i < 2 {
-                    out.push(BiomePlacement {
-                        source: BiomeAssetSource::HeroKit,
-                        part: "B08_EgyptMudbrickHouse",
-                        x: ax,
-                        z: az,
-                        yaw_deg: if i == 0 { 16.0 } else { -28.0 },
-                        scale: 0.98 + 0.14 * rand01(s + 1),
-                        y_off: -0.04,
-                        tint: [1.0, 1.0, 1.0],
-                    });
+                let (part, yaw_use, y_off) = match i {
+                    0 => ("B08_EgyptMudbrickHouse", 16.0, -0.04),
+                    1 => ("B13_NileFeluccaBoat", -28.0, 0.02),
+                    2 => ("B07_EgyptDatePalm", yaw, 0.0),
+                    _ => ("B08_EgyptMudbrickHouse", -22.0, -0.04),
+                };
+                out.push(BiomePlacement {
+                    source: BiomeAssetSource::HeroKit,
+                    part,
+                    x: ax,
+                    z: az,
+                    yaw_deg: yaw_use,
+                    scale: 0.98 + 0.16 * rand01(s + 1),
+                    y_off,
+                    tint: [1.0, 1.0, 1.0],
+                });
+            }
+            BiomeId::Wadden => {
+                let (part, yaw_use, y_off) = if i < 2 {
+                    ("B10_WaddenWindmillShed", if i == 0 { 18.0 } else { -32.0 }, -0.04)
                 } else {
-                    out.push(BiomePlacement {
-                        source: BiomeAssetSource::HeroKit,
-                        part: "B07_EgyptDatePalm",
-                        x: ax,
-                        z: az,
-                        yaw_deg: yaw,
-                        scale: 1.05 + 0.25 * rand01(s + 1),
-                        y_off: 0.0,
-                        tint: [1.0, 1.0, 1.0],
-                    });
-                }
+                    ("B09_WaddenGroynesDike", yaw, 0.0)
+                };
+                out.push(BiomePlacement {
+                    source: BiomeAssetSource::HeroKit,
+                    part,
+                    x: ax,
+                    z: az,
+                    yaw_deg: yaw_use,
+                    scale: 0.98 + 0.18 * rand01(s + 1),
+                    y_off,
+                    tint: [1.0, 1.0, 1.0],
+                });
+            }
+            BiomeId::Alpine => {
+                out.push(BiomePlacement {
+                    source: BiomeAssetSource::HeroKit,
+                    part: "B11_AlpineCragLarch",
+                    x: ax,
+                    z: az,
+                    yaw_deg: yaw,
+                    scale: 1.05 + 0.25 * rand01(s + 1),
+                    y_off: -0.03,
+                    tint: [1.0, 1.0, 1.0],
+                });
+            }
+            BiomeId::Sahel => {
+                let part = match i {
+                    0 | 2 => "B12_SahelBaobab",
+                    1 => "B13_NileFeluccaBoat",
+                    _ => "B06_LevantAcaciaWadi",
+                };
+                out.push(BiomePlacement {
+                    source: BiomeAssetSource::HeroKit,
+                    part,
+                    x: ax,
+                    z: az,
+                    yaw_deg: yaw,
+                    scale: 1.04 + 0.22 * rand01(s + 1),
+                    y_off: 0.0,
+                    tint: [1.0, 1.0, 1.0],
+                });
             }
             BiomeId::Finland => {}
         }
@@ -445,29 +604,29 @@ pub fn scatter_biome_props(
 
             let placement = match biome {
                 BiomeId::Tundra => {
-                    if haw < 2.2 && r_pick < 0.24 {
+                    if haw < 2.2 && r_pick < 0.22 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B02_TundraPermafrostPool",
                             x, z, yaw_deg, scale: sc_var * 0.95, y_off: 0.03, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if slope > 0.0022 || r_pick > 0.48 {
+                    } else if haw < 3.5 && r_pick < 0.34 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B14_ArcticDriftwoodIce",
+                            x, z, yaw_deg, scale: sc_var * 0.96, y_off: 0.0, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if slope > 0.0022 || r_pick > 0.50 {
                         BiomePlacement {
                             source: BiomeAssetSource::ReusedBoulders,
                             part: rock_part,
                             x, z, yaw_deg, scale: sc_var * 1.15, y_off: -0.05, tint: rock_tint,
                         }
-                    } else if r_pick < 0.40 {
+                    } else {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B01_TundraDwarfBirchLichen",
                             x, z, yaw_deg, scale: sc_var * 1.10, y_off: 0.0, tint: [1.0, 1.0, 1.0],
-                        }
-                    } else {
-                        BiomePlacement {
-                            source: BiomeAssetSource::ReusedDeadSnag,
-                            part: "M30_V3_FallenLog",
-                            x, z, yaw_deg, scale: sc_var * 0.85, y_off: 0.0, tint: [0.88, 0.90, 0.92],
                         }
                     }
                 }
@@ -520,7 +679,7 @@ pub fn scatter_biome_props(
                     } else {
                         BiomePlacement {
                             source: BiomeAssetSource::ReusedFernShrub,
-                            part: "M35_V2_BlueberryShrub",
+                            part: "M35_V3_BlueberryShrub",
                             x, z, yaw_deg, scale: sc_var * 1.05, y_off: 0.0, tint: [1.15, 0.95, 0.65],
                         }
                     }
@@ -532,13 +691,19 @@ pub fn scatter_biome_props(
                             part: "B07_EgyptDatePalm",
                             x, z, yaw_deg, scale: sc_var * 1.12, y_off: 0.0, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if haw >= 3.0 && r_pick < 0.44 && (gx + gz).rem_euclid(4) == 0 {
+                    } else if haw < 2.6 && r_pick < 0.42 && (gx + gz).rem_euclid(5) == 0 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B13_NileFeluccaBoat",
+                            x, z, yaw_deg, scale: 0.92 + 0.16 * rand01(cell_seed + 41), y_off: 0.02, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if haw >= 3.0 && r_pick < 0.48 && (gx + gz).rem_euclid(4) == 0 {
                         BiomePlacement {
                             source: BiomeAssetSource::HeroKit,
                             part: "B08_EgyptMudbrickHouse",
                             x, z, yaw_deg, scale: 0.88 + 0.18 * rand01(cell_seed + 41), y_off: -0.04, tint: [1.0, 1.0, 1.0],
                         }
-                    } else if r_pick < 0.56 {
+                    } else if r_pick < 0.58 {
                         BiomePlacement {
                             source: BiomeAssetSource::ReusedBoulders,
                             part: rock_part,
@@ -547,8 +712,89 @@ pub fn scatter_biome_props(
                     } else {
                         BiomePlacement {
                             source: BiomeAssetSource::ReusedFernShrub,
-                            part: "M35_V1_BrackenFern",
+                            part: "M35_V1_FernRosette",
                             x, z, yaw_deg, scale: sc_var * 0.92, y_off: 0.0, tint: [1.18, 1.00, 0.62],
+                        }
+                    }
+                }
+                BiomeId::Wadden => {
+                    if haw < 2.6 && r_pick < 0.28 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B09_WaddenGroynesDike",
+                            x, z, yaw_deg: (gx as f32 * 12.0).rem_euclid(360.0), scale: sc_var * 1.04, y_off: 0.0, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if haw < 3.2 && r_pick < 0.46 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedMarshPools,
+                            part: "M22_V2_FenChain",
+                            x, z, yaw_deg, scale: sc_var * 0.95, y_off: 0.02, tint: [0.84, 0.88, 0.84],
+                        }
+                    } else if r_pick < 0.58 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedBoulders,
+                            part: rock_part,
+                            x, z, yaw_deg, scale: sc_var * 0.98, y_off: -0.05, tint: rock_tint,
+                        }
+                    } else {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedFernShrub,
+                            part: "M35_V2_FernClump",
+                            x, z, yaw_deg, scale: sc_var * 0.95, y_off: 0.0, tint: [0.85, 0.92, 0.72],
+                        }
+                    }
+                }
+                BiomeId::Alpine => {
+                    if r_pick < 0.34 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B11_AlpineCragLarch",
+                            x, z, yaw_deg, scale: sc_var * 1.08, y_off: -0.04, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if slope > 0.0020 || r_pick < 0.52 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedBoulders,
+                            part: rock_part,
+                            x, z, yaw_deg, scale: sc_var * 1.22, y_off: -0.05, tint: rock_tint,
+                        }
+                    } else if r_pick < 0.60 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedDeadSnag,
+                            part: "M30_V1_StandingSnag",
+                            x, z, yaw_deg, scale: sc_var * 0.90, y_off: -0.08, tint: [0.90, 0.92, 0.95],
+                        }
+                    } else {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedFernShrub,
+                            part: "M35_V3_BlueberryShrub",
+                            x, z, yaw_deg, scale: sc_var * 1.05, y_off: 0.0, tint: [1.10, 0.88, 0.52],
+                        }
+                    }
+                }
+                BiomeId::Sahel => {
+                    if r_pick < 0.24 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B12_SahelBaobab",
+                            x, z, yaw_deg, scale: sc_var * 1.06, y_off: 0.0, tint: [1.0, 1.0, 1.0],
+                        }
+                    } else if r_pick < 0.42 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::HeroKit,
+                            part: "B06_LevantAcaciaWadi",
+                            x, z, yaw_deg, scale: sc_var * 1.04, y_off: 0.0, tint: [1.06, 0.96, 0.84],
+                        }
+                    } else if haw < 2.6 && r_pick < 0.54 {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedMarshPools,
+                            part: "M22_V3_PoolCluster",
+                            x, z, yaw_deg, scale: sc_var * 0.95, y_off: 0.02, tint: [1.16, 1.00, 0.72],
+                        }
+                    } else {
+                        BiomePlacement {
+                            source: BiomeAssetSource::ReusedBoulders,
+                            part: rock_part,
+                            x, z, yaw_deg, scale: sc_var * 1.05, y_off: -0.05, tint: rock_tint,
                         }
                     }
                 }
@@ -577,6 +823,7 @@ mod tests {
 
     #[test]
     fn biome_slugs_and_indices_roundtrip() {
+        assert_eq!(BiomeId::all().len(), 8);
         for b in BiomeId::all() {
             assert_eq!(BiomeId::from_index(b.index() as u32), b);
             assert_eq!(BiomeId::from_slug(b.slug()), Some(b));
@@ -585,6 +832,30 @@ mod tests {
         assert_eq!(BiomeId::from_slug("dalmatia"), Some(BiomeId::Adriatic));
         assert_eq!(BiomeId::from_slug("hula"), Some(BiomeId::Levant));
         assert_eq!(BiomeId::from_slug("nile"), Some(BiomeId::Egypt));
+        assert_eq!(BiomeId::from_slug("mudflats"), Some(BiomeId::Wadden));
+        assert_eq!(BiomeId::from_slug("alps"), Some(BiomeId::Alpine));
+        assert_eq!(BiomeId::from_slug("savanna"), Some(BiomeId::Sahel));
+    }
+
+    #[test]
+    fn latitude_blending_is_monotonic_north_to_south() {
+        let order = BiomeId::flyway_north_to_south();
+        for w in order.windows(2) {
+            assert!(w[0].latitude_deg() > w[1].latitude_deg(), "flyway latitudes must strictly descend north-to-south");
+        }
+        let (n1, s1, t1, _) = BiomeUniform::from_latitude_deg(72.0);
+        assert_eq!((n1, s1), (BiomeId::Tundra, BiomeId::Tundra));
+        assert_eq!(t1, 0.0);
+
+        let (n2, s2, t2, u2) = BiomeUniform::from_latitude_deg(50.0);
+        assert_eq!((n2, s2), (BiomeId::Wadden, BiomeId::Alpine));
+        assert!(t2 > 0.4 && t2 < 0.6);
+        assert!(u2.ground_high[0] > BiomeUniform::for_biome(BiomeId::Wadden).ground_high[0]);
+        assert!(u2.ground_high[0] < BiomeUniform::for_biome(BiomeId::Alpine).ground_high[0]);
+
+        let (n3, s3, t3, _) = BiomeUniform::from_latitude_deg(12.0);
+        assert_eq!((n3, s3), (BiomeId::Sahel, BiomeId::Sahel));
+        assert_eq!(t3, 0.0);
     }
 
     #[test]
@@ -594,7 +865,7 @@ mod tests {
             crate::terrain::HeightGrid::new(9, vec![82.0; 81]).unwrap(),
         ).unwrap();
         let water_y = 79.3;
-        for b in [BiomeId::Tundra, BiomeId::Adriatic, BiomeId::Levant, BiomeId::Egypt] {
+        for b in BiomeId::all().into_iter().filter(|&b| b != BiomeId::Finland) {
             let p1 = scatter_biome_props(b, &terrain, water_y);
             let p2 = scatter_biome_props(b, &terrain, water_y);
             assert_eq!(p1.len(), p2.len());

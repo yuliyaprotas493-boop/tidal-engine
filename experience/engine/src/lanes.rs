@@ -33,7 +33,7 @@ pub struct Placement {
 
 pub struct LaneMeshes {
     pub day: Vec<Vertex>,
-    pub biome_day: [Vec<Vertex>; 5],
+    pub biome_day: [Vec<Vertex>; crate::biome::BiomeId::COUNT],
     pub mist: Vec<Vertex>,
     pub night_dome: Vec<Vertex>,
     pub night_props: Vec<Vertex>,
@@ -297,7 +297,7 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
             Err(e) => errors.push(format!("{model}: {e}")),
         }
     }
-    let mut out = LaneMeshes { day: Vec::new(), biome_day: [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()], mist: Vec::new(), night_dome: Vec::new(), night_props: Vec::new(), report: String::new() };
+    let mut out = LaneMeshes { day: Vec::new(), biome_day: std::array::from_fn(|_| Vec::new()), mist: Vec::new(), night_dome: Vec::new(), night_props: Vec::new(), report: String::new() };
     let mut used: Vec<usize> = Vec::new();
     let mut missing_parts: Vec<String> = Vec::new();
     let mut lane_tris = [0usize; 13];
@@ -331,13 +331,8 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
         lane_tris[p.lane as usize] += tris;
         used.push(tris);
     }
-    // V18: Bake deterministic ecological-zone meshes for biomes 1..=4 (Tundra, Adriatic, Levant, Egypt)
-    for b in [
-        crate::biome::BiomeId::Tundra,
-        crate::biome::BiomeId::Adriatic,
-        crate::biome::BiomeId::Levant,
-        crate::biome::BiomeId::Egypt,
-    ] {
+    // V19: Bake deterministic ecological-zone meshes for all non-Finland flyway biomes (1..=7)
+    for b in crate::biome::BiomeId::all().into_iter().filter(|&b| b != crate::biome::BiomeId::Finland) {
         let placements = crate::biome::scatter_biome_props(b, terrain, 79.30);
         let dst = &mut out.biome_day[b.index()];
         for bp in placements {

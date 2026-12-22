@@ -70,10 +70,12 @@ struct Engine {
     water_mesh: Option<SceneMesh>,
     grass_mesh: Option<SceneMesh>,
     prop_meshes: Vec<SceneMesh>,
-    biome_meshes: [Option<SceneMesh>; 5],
+    biome_meshes: [Option<SceneMesh>; crate::biome::BiomeId::COUNT],
     active_biome: crate::biome::BiomeId,
     biome_from: crate::biome::BiomeId,
     biome_blend_t: f32,
+    biome_auto_advance: bool,
+    flyway_lat_deg: f32,
     // m24 lanes 7-12 (Doubao): GLB rough-model meshes fetched in start().
     lane_night_meshes: Vec<SceneMesh>,
     lane_dome_mesh: Option<SceneMesh>,
@@ -342,8 +344,8 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         prop_meshes.push(SceneMesh::new(&device, &lane_meshes.day)
             .map_err(|e| JsValue::from_str(&format!("lanes.day ({} verts): {e}", lane_meshes.day.len())))?);
     }
-    let mut biome_meshes: [Option<SceneMesh>; 5] = [None, None, None, None, None];
-    for bi in 1..5 {
+    let mut biome_meshes: [Option<SceneMesh>; crate::biome::BiomeId::COUNT] = std::array::from_fn(|_| None);
+    for bi in 1..crate::biome::BiomeId::COUNT {
         let verts = &mut lane_meshes.biome_day[bi];
         if !verts.is_empty() {
             apply_ground_aux(verts, &terrain);
@@ -387,6 +389,8 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         active_biome: crate::biome::BiomeId::Finland,
         biome_from: crate::biome::BiomeId::Finland,
         biome_blend_t: 1.0,
+        biome_auto_advance: true,
+        flyway_lat_deg: crate::biome::BiomeId::Finland.latitude_deg(),
         lane_night_meshes,
         lane_dome_mesh,
         lane_mist_mesh,
@@ -496,10 +500,12 @@ pub fn set_sun_phase(phase: f32) {
 pub fn set_biome(index: u32) {
     let target = crate::biome::BiomeId::from_index(index);
     ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
-        if e.active_biome != target {
+        if e.active_biome != target || !e.biome_auto_advance {
             e.biome_from = e.active_biome;
             e.active_biome = target;
             e.biome_blend_t = 0.0;
+            e.biome_auto_advance = true;
+            e.flyway_lat_deg = target.latitude_deg();
         }
     });
 }
@@ -520,17 +526,38 @@ pub fn set_biome_blend(a: u32, b: u32, t: f32) {
         e.biome_from = crate::biome::BiomeId::from_index(a);
         e.active_biome = crate::biome::BiomeId::from_index(b);
         e.biome_blend_t = t.clamp(0.0, 1.0);
+        e.biome_auto_advance = false;
     });
+}
+
+/// Continuously morph terrain, water, sky, grass, atmosphere, and ecological props
+/// along the Afro-Palearctic flyway latitude (`70.0°N → 15.0°N`).
+#[wasm_bindgen]
+pub fn set_flyway_latitude(lat_deg: f32) -> String {
+    let lat = lat_deg.clamp(14.0, 72.0);
+    let (north, south, t, _) = crate::biome::BiomeUniform::from_latitude_deg(lat as f64);
+    ENGINE.with(|slot| if let Some(e) = slot.borrow_mut().as_mut() {
+        e.biome_from = north;
+        e.active_biome = south;
+        e.biome_blend_t = t;
+        e.biome_auto_advance = false;
+        e.flyway_lat_deg = lat;
+    });
+    let dom = if t < 0.5 { north } else { south };
+    format!(
+        "{{\"lat_deg\":{:.2},\"north_id\":{},\"south_id\":{},\"north_zh\":\"{}\",\"south_zh\":\"{}\",\"dominant_id\":{},\"blend_t\":{:.3}}}",
+        lat, north.index(), south.index(), north.label_zh(), south.label_zh(), dom.index(), t
+    )
 }
 
 #[wasm_bindgen]
 pub fn active_biome_json() -> String {
     ENGINE.with(|slot| {
         if let Some(e) = slot.borrow().as_ref() {
-            let b = e.active_biome;
+            let b = if e.biome_auto_advance || e.biome_blend_t >= 0.5 { e.active_biome } else { e.biome_from };
             format!(
-                "{{\"id\":{},\"slug\":\"{}\",\"label_zh\":\"{}\",\"label_en\":\"{}\",\"coord\":\"{}\",\"blend_t\":{:.3}}}",
-                b.index(), b.slug(), b.label_zh(), b.label_en(), b.coord_label(), e.biome_blend_t
+                "{{\"id\":{},\"slug\":\"{}\",\"label_zh\":\"{}\",\"label_en\":\"{}\",\"coord\":\"{}\",\"lat_deg\":{:.2},\"blend_t\":{:.3}}}",
+                b.index(), b.slug(), b.label_zh(), b.label_en(), b.coord_label(), e.flyway_lat_deg, e.biome_blend_t
             )
         } else {
             "{}".into()
@@ -1049,7 +1076,7 @@ impl Engine {
             light_view_proj: light_view_proj(self.position, sun_dir),
             clear_color: SCENE_CLEAR,
             biome: {
-                if self.biome_blend_t < 1.0 {
+                if self.biome_auto_advance && self.biome_blend_t < 1.0 {
                     self.biome_blend_t = (self.biome_blend_t + 0.06).min(1.0);
                 }
                 crate::biome::BiomeUniform::lerp(
@@ -1071,7 +1098,7 @@ impl Engine {
             if self.replay_bird_visible {
                 if let Some(bird) = &self.replay_bird { props.push(&bird.mesh); }
             }
-        } else if self.active_biome == crate::biome::BiomeId::Finland {
+        } else if (if self.biome_auto_advance || self.biome_blend_t >= 0.5 { self.active_biome } else { self.biome_from }) == crate::biome::BiomeId::Finland {
             for m in &self.prop_meshes { props.push(m); }
             // m25: M01-M10 GLB models, per-placement near=LOD0 / far=LOD1.
             for m in &self.model_lods {
@@ -1083,7 +1110,8 @@ impl Engine {
             // m24 lane 11: night-flight goose silhouettes only after dark.
             if self.night > 0.5 { for m in &self.lane_night_meshes { props.push(m); } }
         } else {
-            if let Some(bm) = &self.biome_meshes[self.active_biome.index()] {
+            let dom_biome = if self.biome_auto_advance || self.biome_blend_t >= 0.5 { self.active_biome } else { self.biome_from };
+            if let Some(bm) = &self.biome_meshes[dom_biome.index()] {
                 props.push(bm);
             }
         }
