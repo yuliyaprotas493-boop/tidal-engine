@@ -813,7 +813,7 @@ export async function makeWorld(canvas,alpine=false){
    }
    // Brake only when continuing on this bearing would outrun feasible climb.
    // The player keeps the controls; level water, high flight and playback are unaffected.
-   if(safeSpeed<speed-.1)p.terrainSpeed=Math.max(8,speed-18*Math.max(0,dt),safeSpeed)
+   p.terrainSpeed=safeSpeed<speed-.1?Math.max(8,speed-18*Math.max(0,dt),safeSpeed):null
    const near=floor+6
    localFloor=dt&&wasHand?Math.max(near,T.MathUtils.damp(localFloor,target,6,dt)):target
    const safe=Math.max(near,localFloor)
@@ -873,7 +873,8 @@ export async function makeWorld(canvas,alpine=false){
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
-  disposed=true;contact.dispose();nearby.dispose()
+  disposed=true;probes.clear();if(probe)probe.width=probe.height=1
+  contact.dispose();nearby.dispose()
   layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
