@@ -2,6 +2,23 @@ import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
+// Optional near detail never blocks the first scene: the old far flock
+// is used until both the optional module and compact index table are ready.
+const companionDither='fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))'
+function lazyWingmates(layer){
+ let near=null,pending=false,dead=false,retryAfter=0
+ return {
+  draw(q,point,attitude,time,dt,pixels,inView){
+   if(near)return near.draw(q,point,attitude,time,dt,pixels,inView)
+   if(!dead&&!pending&&inView&&pixels>16&&(!retryAfter||performance.now()>=retryAfter)){
+    pending=true
+    Promise.all([import('./wingmates.js'),fetch(new URL('./wingmate.idx',import.meta.url)).then(r=>{if(!r.ok)throw Error('wingmate index unavailable');return r.arrayBuffer()})])
+     .then(([m,b])=>{if(!dead)near=m.nearWingmates(layer,b,companionDither)}).catch(()=>{retryAfter=performance.now()+30000}).finally(()=>{pending=false})
+   }return 0
+  },
+  hide(){near?.hide()},dispose(){dead=true;near?.dispose()}
+ }
+}
 const common=`
 uniform vec2 origin,scaleUV,heading;
 uniform vec4 detailBounds,detailWeights;
@@ -329,7 +346,8 @@ void main(){
  #include <colorspace_fragment>
 }`
 // 一个网格绘制七只远景雁。翼根和腕关节分段弯曲，不复制主鸟骨架。
-function escortMesh(scene,un){
+function escortMesh(scene,un,detail){
+ const fades=new Float32Array(7)
  const vertices=[],ids=[],tones=[],slots=Array.from({length:7},()=>new T.Vector4())
  for(let i=0;i<slots.length;i++){
   function tri(a,b,c,t){
@@ -365,10 +383,12 @@ function escortMesh(scene,un){
  const angle={value:0},bank={value:0},worldFrame={value:false}
  const orient=Array.from({length:7},()=>new T.Vector3(1,0,0))
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
+ const nearPoint=new T.Vector3()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
+  side:T.DoubleSide,uniforms:{nearFade:{value:fades},slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
   vertexShader:`
    attribute float slotId,tone;
+   varying float mateFade; uniform float nearFade[7];
    uniform vec4 slots[7];
    uniform float angle,bank;
    uniform bool worldFrame;
@@ -376,6 +396,8 @@ function escortMesh(scene,un){
    uniform vec3 anchor;
    varying float ink;
    void main(){
+    mateFade=nearFade[int(slotId)];
+    if(mateFade>=.99999){ink=0.;gl_Position=vec4(2.,2.,2.,1.);return;}
     vec4 s=slots[int(slotId)];
     vec3 v=position;
     float span=abs(v.x);
@@ -400,17 +422,19 @@ function escortMesh(scene,un){
    }`,
   fragmentShader:`
    uniform float daylight,twilight;
-   varying float ink;
+   varying float ink,mateFade;
    void main(){
+    if(mateFade>0.&&${companionDither}<mateFade)discard;
     gl_FragColor=vec4(ink*(vec3(.028,.039,.055)+twilight*.026+daylight*.18),1.);
     #include <colorspace_fragment>
    }`
  }))
  mesh.frustumCulled=false
  scene.add(mesh)
- return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect)=>{
+ return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect,frameHeight,dt)=>{
   worldFrame.value=!!wild
   mesh.visible=!!wild||enabled
+  if(!wild){fades.fill(0);detail.hide()}
   if(!mesh.visible)return
   if(wild){
    // Same eye, focal length and hero camera anchor as FlightLayer.draw.
@@ -432,7 +456,10 @@ function escortMesh(scene,un){
     q.screenY=depth>.08?screenPoint.y/(depth*f):null
     q.visible=depth>.08&&depth<90000&&Math.abs(q.screenX)<=1&&Math.abs(q.screenY)<=1
     q.screenRadius=q.visible?.91/(depth*f):0
-    visible ||= depth>-.95&&depth<90000
+    const diameter=depth>.08 ? .91*frameHeight/(depth*f) : 0
+    const inView=depth>.08&&Math.abs(q.screenX)<1+.95/(depth*f*aspect)&&Math.abs(q.screenY)<1+.95/(depth*f)
+    fades[i]=detail.draw(q,nearPoint.set(x,q.up,z).add(anchor),attitude,time,dt,diameter,inView)
+    visible ||= fades[i]<.99999&&depth>-.95&&depth<90000
    }
    mesh.visible=visible
    return
@@ -580,7 +607,7 @@ export async function makeWorld(canvas,alpine=false){
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
- const escort=escortMesh(layer.scene,un)
+ const detail=lazyWingmates(layer),escort=escortMesh(layer.scene,un,detail)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
@@ -839,7 +866,7 @@ export async function makeWorld(canvas,alpine=false){
   const wind=passageWind(hours,p.yaw)
   un.wind.value.set(wind.x,wind.y)
   const turn=steady?0:lag
-  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h)
+  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt)
   canvas.dataset.escort=p.wildFlock||p.escort?'7':'0'
   canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
@@ -879,7 +906,7 @@ export async function makeWorld(canvas,alpine=false){
  return {render,coverAt,codes,width,height,dispose(){
   disposed=true;probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();nearby.dispose()
-  layer.clear()
+  detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
   layer.r.dispose()
