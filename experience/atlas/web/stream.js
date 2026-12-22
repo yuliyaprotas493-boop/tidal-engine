@@ -1,5 +1,7 @@
 // 只保留当前纹理槽号和一批待上传块，所有数据就绪后才切换原点。
-function decodeB64(text) {
+export function decodeB64(text) {
+ // Browsers with the native typed-array decoder avoid an intermediate binary string and byte-by-byte copy.
+ if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(text);
  const raw = atob(text.replace(/\s/g, ''));
  const bytes = new Uint8Array(raw.length);
  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
