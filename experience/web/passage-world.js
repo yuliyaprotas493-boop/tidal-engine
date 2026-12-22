@@ -1,12 +1,15 @@
 import {groundPathExtinction,cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
+import {terrainRoofBound} from './eye-broadphase.mjs'
+import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
+import {makeChaseArm,projectWorldOffset} from './passage-camera.js'
 import {FlightLayer} from '../flight-studio/flock.js'
 // Optional near detail never blocks the first scene: the old far flock
 // is used until both the optional module and compact index table are ready.
@@ -534,7 +537,7 @@ function escortMesh(scene,un,detail){
  }))
  mesh.frustumCulled=false
  scene.add(mesh)
- return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect,frameHeight,dt)=>{
+ return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect,frameHeight,dt,chase)=>{
   worldFrame.value=!!wild
   mesh.visible=!!wild||enabled
   if(!wild){fades.fill(0);detail.hide()}
@@ -542,18 +545,19 @@ function escortMesh(scene,un,detail){
   if(wild){
    // Same eye, focal length and hero camera anchor as FlightLayer.draw.
    // Rotate world offsets once into camera-heading space, not with the player.
-   const sn=Math.sin(heading),cs=Math.cos(heading),f=Math.tan(.66/2)
-   const range=.83*(rangeScale??1)*5.6*Math.max(1,1.24/aspect)
+   const f=Math.tan(.66/2)
    viewRotation.setFromEuler(viewAngles.set(pitch,-look,roll,'YXZ'));viewInverse.copy(viewRotation).invert()
-   anchor.set(0,-range*.058,-range).applyQuaternion(viewRotation)
+   anchor.copy(chase.anchor)
    bank.value=wild.slots[0].bank;let visible=false
    for(const q of wild.slots){
     const i=q.id,attitude=heading-q.heading
     orient[i].set(Math.cos(attitude),Math.sin(attitude),q.bank)
-    const x=q.east*cs-q.north*sn,z=-(q.east*sn+q.north*cs)
+    projectWorldOffset(screenPoint,q.east,q.up,q.north,chase)
+    const x=screenPoint.x-anchor.x,z=screenPoint.z-anchor.z
     const phase=escortSlot(i,time,wind,0,0)
     slots[i].set(x,q.up,z,phase.beat)
-    screenPoint.set(x,q.up,z).add(anchor).applyQuaternion(viewInverse)
+    nearPoint.copy(screenPoint)
+    screenPoint.applyQuaternion(viewInverse)
     const depth=-screenPoint.z
     q.screenX=depth>.08?screenPoint.x/(depth*f*aspect):null
     q.screenY=depth>.08?screenPoint.y/(depth*f):null
@@ -561,7 +565,7 @@ function escortMesh(scene,un,detail){
     q.screenRadius=q.visible?.91/(depth*f):0
     const diameter=depth>.08 ? .91*frameHeight/(depth*f) : 0
     const inView=depth>.08&&Math.abs(q.screenX)<1+.95/(depth*f*aspect)&&Math.abs(q.screenY)<1+.95/(depth*f)
-    fades[i]=detail.draw(q,nearPoint.set(x,q.up,z).add(anchor),attitude,time,dt,diameter,inView)
+    fades[i]=detail.draw(q,nearPoint,attitude,time,dt,diameter,inView)
     visible ||= fades[i]<.99999&&depth>-.95&&depth<90000
    }
    mesh.visible=visible
@@ -735,6 +739,14 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  un.siteRoad={value:contact};un.roadRect={value:new T.Vector4()};
  const street=roadDetail(T,un,canvas,publicTeaching&&!alpine);
  const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
+ // Reuse the very same public roof geometry and terrain raster as the rendered scene.
+ const extent=alpine?[18.8,48.4,2.4,1.8]:[15,51,18,9]
+ const solidAt=(lon,lat)=>{
+  const u=(lon-extent[0])/extent[2],v=(lat-extent[1])/extent[3]
+  return Math.max(sampleFloor(u,v),village.roofAt(u,v,sampleFloor)??-Infinity)
+ }
+ solidAt.upperBound=terrainRoofBound({alpine,width:dem.image.width,height:dem.image.height,sampleFloor,roofCeiling:village.roofCeiling})
+
  const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
  const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
  const detail=lazyWingmates(layer,wingStart),escort=escortMesh(layer.scene,un,detail)
@@ -859,7 +871,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const x=Math.floor((p.lon-15)/18*width),y=Math.floor((60-p.lat)/9*height)
   return names[codes[y*width+x]]||'地表未知'
  }
- const budget=flightBudget(),rescue=flightPixelRelief()
+ const budget=flightBudget(),rescue=flightPixelRelief(),arm=makeChaseArm(T)
+ let previousEyeAt=null
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
@@ -937,7 +950,18 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
   }else{localFloor=0;un.eye.value=altitude}
   wasHand=!!p.manual
-  if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Number.isFinite(p.clearance)?p.clearance:Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
+  const subjectHeight=un.eye.value,now=performance.now(),armDt=previousEyeAt===null?0:(now-previousEyeAt)/1000;previousEyeAt=now
+  const birdU=un.origin.value.x,birdV=un.origin.value.y
+  // The player's/recorded bird remains immutable. Generated tree geometry can
+  // block the camera only in public teaching flight, never in a historical recording.
+  const bird={lon:p.lon,lat:p.lat,heightM:subjectHeight}
+  const timber=publicTeaching&&p.manual?trees.sweep?.(bird,true):null
+  const probe=geographicEyeSweep(bird,solidAt,timber)
+  const chase=arm.step({heading,pitch,look,roll,rangeScale:p.range??1,aspect:w/h,dt:armDt},probe)
+  un.origin.value.set(birdU+chase.eye.east*.001*un.scaleUV.value.x,birdV+chase.eye.north*.001*un.scaleUV.value.y)
+  un.eye.value=subjectHeight+chase.eye.up
+  p.renderEye=chase // reusable render-only receipt; not a measured point, never serialized
+  if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
   if(updateDome(up,un.eye.value))dome.needsUpdate=true
   canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
@@ -955,7 +979,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
 
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
-  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt)
+  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt,chase)
   canvas.dataset.escort=p.wildFlock||p.escort?'7':'0'
   canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
@@ -989,7 +1013,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     contact.needsUpdate=true
    }
   }else un.lowPass.value=0
-  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range})
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){

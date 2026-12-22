@@ -29,7 +29,7 @@ if __name__=='__main__':
    const take=(lat,lon,al,speed,yaw,raw,dt,scenario)=>{
      const w=al?hi:lo,can=al?a:c,info={ms,lat,lon,manual:true,altitude:raw,speed,cameraHeight:580,yaw,side:0,range:1,bank:0,escort:false,sun:solar(ms,lat,lon)};
      w.render(info,dt,0,-.17,1/60);
-     results.push({lat,lon,al,speed,scenario,alt:info.altitude,clear:info.clearance,eye:Number(can.dataset.eye),avoid:info.avoid,brake:info.terrainSpeed});
+     results.push({lat,lon,al,speed,scenario,alt:info.altitude,clear:info.clearance,eye:Number(can.dataset.eye),eyeOffset:info.renderEye.eye.up,avoid:info.avoid,brake:info.terrainSpeed});
 
      return info;
    };
@@ -49,7 +49,7 @@ if __name__=='__main__':
   for z in ans:
    ground=true(z['lat'],z['lon'],z['al']);err=z['alt']-z['clear']-ground
    assert abs(err)<.1,(z,round(ground,2),round(err,2))
-   assert z['clear']>=5.999 and abs(z['eye']-z['alt'])<=.501,z
+   assert z['clear']>=5.999 and abs(z['eye']-z['alt']-z['eyeOffset'])<=.501,z
    vals.append(z['clear'])
   assert ans[0]['alt']<=8 and ans[0]['clear']<=8,ans[0]
   assert abs(ans[3]['alt']-1665)<22,ans[3]

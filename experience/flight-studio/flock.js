@@ -75,13 +75,13 @@ export class FlightLayer{
   }
   this.canvas.dataset.ready=id;this.canvas.hidden=false
  }
- draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,sunTransmission=1,drift=0,follow=0,roll=0,side=0,rangeScale=1}){
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,sunTransmission=1,drift=0,follow=0,roll=0,side=0,rangeScale=1,chase=null}){
   const flock=this.flock;if(!flock)return
   if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
   const cam=this.camera
   cam.aspect=w/h;cam.fov=(.66+.10*clamp((950-alt)/650,0,1))*180/Math.PI
   cam.updateProjectionMatrix();cam.rotation.set(pitch,-look,roll,'YXZ')
-  const range=(solar ? .83 : 1)*rangeScale*(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
+  const range=chase?.range??((solar ? .83 : 1)*rangeScale*(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect))
   const sunHour=(hour-12)*Math.PI/12
   this.sun.position.set(-Math.sin(sunHour),.15+.46*Math.cos(sunHour),.86*Math.cos(sunHour)-.08).applyAxisAngle(new T.Vector3(0,1,0),yaw)
   if(solar){
@@ -127,8 +127,9 @@ export class FlightLayer{
     const correction=.014*Math.sin(flock.time*2.34+.6)*Math.abs(drift)*8
     p.trim=correction+.022*Math.sin(flock.time*1.14)*glide
     p.root.position.set(p.x*Math.cos(a)+p.z*Math.sin(a)+range*follow,
-     p.y+bob+settle-range*.058,p.z*Math.cos(a)-p.x*Math.sin(a)-range)
+     p.y+bob+settle-(chase?0:range*.058),p.z*Math.cos(a)-p.x*Math.sin(a)-(chase?0:range))
     p.root.position.applyQuaternion(cam.quaternion)
+    if(chase)p.root.position.add(chase.anchor)
     p.beat.timeScale=1+.16*Math.max(0,lift)+.06*Math.abs(flock.bank)
    }
    p.root.rotation.set(lift*.14-(coast?.08:0)-(solar ? .038*glide:0),side-follow+drift-p.vx*.12,-flock.bank*.47-p.vx*.09+(p.trim||0),'YXZ')

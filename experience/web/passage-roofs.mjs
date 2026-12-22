@@ -26,7 +26,7 @@ export function roofIndex(xyz,anchors,index,groups){
   }
   if(cache.size>=120)cache.delete(cache.keys().next().value);cache.set(id,ls);return ls
  }
- return function roofAt(u,v,sampleGround){
+ function roofAt(u,v,sampleGround){
   const x=(15+u*18-W)/(E-W)*qm,z=(N-51-v*9)/(N-S)*qm;
   if(x<0||x>qm||z<0||z>qm)return null;
   let top=-Infinity;const ls=get(Math.floor(x/sizes[0]),Math.floor(z/sizes[1]));
@@ -40,5 +40,29 @@ export function roofIndex(xyz,anchors,index,groups){
   }
   return Number.isFinite(top)?top:null
  }
+ // Conservative tile maximum, derived from the very same source triangle
+ // heights and absolute DEM anchor as rendering. Do not traverse per frame.
+ const tops=new WeakMap();
+ roofAt.upperBound=(u0,v0,u1,v1,sampleGround)=>{
+  const ax=(15+u0*18-W)/(E-W)*qm,bx=(15+u1*18-W)/(E-W)*qm,
+     az=(N-51-v1*9)/(N-S)*qm,bz=(N-51-v0*9)/(N-S)*qm;
+  if(bx<0||ax>qm||bz<0||az>qm)return -Infinity;
+  let result=-Infinity;
+  for(const [x0,z0,x1,z1,g] of limits){
+   if(ax>x1||bx<x0||az>z1||bz<z0)continue;
+   if(!tops.has(g)){
+    let high=-Infinity;const anchorsSeen=new Map();
+    for(let i=g.start;i<g.start+g.count;i++){
+     const v=index[i],hx=anchors[v*2],hz=anchors[v*2+1],key=hx*65536+hz;
+     let floor=anchorsSeen.get(key);if(floor===undefined){floor=sampleGround((W+hx/qm*(E-W)-15)/18,(N-hz/qm*(N-S)-51)/9);anchorsSeen.set(key,floor)}
+     high=Math.max(high,floor+xyz[3*v+1]*128/qm-3);
+    }
+    tops.set(g,high);
+   }
+   result=Math.max(result,tops.get(g));
+  }
+  return result;
+ };
+ return roofAt;
 }
 

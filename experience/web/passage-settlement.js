@@ -206,6 +206,6 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   if(model){scene.remove(model);model.geometry.dispose();model=null}
   delete canvas.dataset.village;delete canvas.dataset.siteTriangles;
  }
- return {update,solarFootprint,objectAt,unload,roofAt:(u,v,ground)=>collision?.(u,v,ground)??null,hasRoofs:()=>collision!==null,dispose(){disposed=true;unload();material.dispose()}}
+ return {update,solarFootprint,objectAt,unload,roofAt:(u,v,ground)=>collision?.(u,v,ground)??null,roofCeiling:(u0,v0,u1,v1,ground)=>collision?.upperBound(u0,v0,u1,v1,ground)??-Infinity,hasRoofs:()=>collision!==null,dispose(){disposed=true;unload();material.dispose()}}
 }
 

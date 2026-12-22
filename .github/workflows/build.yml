@@ -123,6 +123,8 @@ jobs:
             experience/web/koeru-streets.bin.gz
             experience/web/tutorial-villages.glb.gz
             experience/web/passage-roofs.mjs
+            experience/web/eye-broadphase.mjs
+            experience/web/passage-eye-sweep.mjs
             experience/web/passage-weather.mjs
             experience/web/landcover/*.png
             experience/flight-studio/flock.js
