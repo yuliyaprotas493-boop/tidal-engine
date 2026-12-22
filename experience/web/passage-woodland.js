@@ -1,4 +1,4 @@
-import {standSeed,treeField,canopyGrain,treeFrustum,treeInView} from './tree-sites.mjs'
+import {standSeed,treeField,canopyGrain,treeFrustum,treeInView,woodlandTemplate} from './tree-sites.mjs'
 // Stable surveyed-region terrain, illustrative woodland. The distant optical
 // silhouette, middle individual plants and physical near tree share stem seeds.
 export function drawWoodland(T,surface,capacity,wide=false,inputs){
@@ -223,88 +223,9 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  const bedSlope=new T.InstancedBufferAttribute(new Float32Array(26*64*2),2);bedSlope.setUsage(T.DynamicDrawUsage);
  const slopeCache=new WeakMap();const dims=[],cameraPlanes=new Float64Array(16)
  function youngWood(){
-  const geo=new T.InstancedBufferGeometry(),shape=[[],[],[]],normal=[[],[],[]],part=[],I=[]
-  const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,k)=>a.map(v=>v*k)
-  const lerp=(a,b,u)=>add(a,mul(sub(b,a),u)), cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],norm=a=>mul(a,1/(Math.hypot(...a)||1))
-  const g=(j)=>{let n=Math.sin(j*129.441+17.4)*4738.9;return n-Math.floor(n)}
-  let branchID=-1;const emit=(args,u,v,kind,N)=>{for(let k=0;k<3;k++){shape[k].push(...args[k]);const n=N?N[k]:[0,1,0],d=Math.abs(n[0])+Math.abs(n[1])+Math.abs(n[2])||1,x=n[0]/d,y=n[1]/d;normal[k].push(...(n[2]>=0?[x,y]:[(1-Math.abs(y))*(x>=0?1:-1),(1-Math.abs(x))*(y>=0?1:-1)]).map(z=>Math.round(127*z)))}part.push(u,v,kind,branchID)}
-  function rod(a,b,r0,r1,num){
-   const base=part.length/4
-   for(let end=0;end<2;end++)for(let i=0;i<num;i++){
-    const th=6.283185*i/num,cs=Math.cos(th),sn=Math.sin(th),r=end?r1:r0
-    const N=[];const p=[0,1,2].map(k=>{const axis=sub(b[k],a[k]);axis[1]*=5.8;const d=norm(axis),v=norm(cross(d,Math.abs(d[1])>.78?[1,0,0]:[0,1,0])),w=norm(cross(d,v));const around=add(mul(v,cs),mul(w,sn));N.push(around);const ring=mul(around,r);ring[1]/=5.8;return add(end?b[k]:a[k],ring)});emit(p,i/num,end,-1,N)
-   }
-   for(let i=0;i<num;i++){let j=(i+1)%num;I.push(base+i,base+j,base+num+i,base+j,base+num+j,base+num+i)}
-  }
-  function spray(a,b,w,v){
-   const s=part.length/4
-   for (const [u,z] of [[0,0],[1,0],[1,1],[0,1]])emit([0,1,2].map(k=>add(lerp(a[k],b[k],u),mul(w[k],z-.5))),u,z,v)
-   I.push(s,s+1,s+2,s,s+2,s+3)
-  }
-  const arr=f=>[0,1,2].map(f),p=(r,th,h)=>[r*Math.cos(th),h,r*Math.sin(th)]
-  function birchSpine(h){return [.085*Math.sin(h*3.8)*h+.090*h*h, h*.82-.043, -.061*Math.sin(4.7*h)*h+.045*h*h]}
-  function leader(i,t){
-   const anchor=.23+.30*g(18+i),ang=i*2.39996+.70*(g(49+i)-.5),a=birchSpine(anchor)
-   const h=(.85+.13*g(72+i)-a[1])*t
-   const r=(.56+.37*g(115+i))*(t*.69+t*t*.31)
-   return add(a,p(r,ang+.25*(g(i+29)-.5)*t*t,h))
-  }
-  // Flares grow from each live basal trunk. Root tips follow its actual DEM tangent.
-  // Mostly underground on birch; short plates on spruce, low roots on pine.
-  for(let j=0;j<7;j++){
-   const p0=part.length/4,th=j*.8976+.41*(g(j+318)-.5),curl=(g(j+978)-.5)*.79;
-   // Local root y is expressed in radii rather than tree heights. Old 2m
-   // buttress had been sized against the entire height of a 20m conifer.
-   for(let t=0;t<5;t++)for(let j2=0;j2<3;j2++){
-    const u=t/4,side=j2-1,ang=th+curl*u*u;
-    const pos=arr(k=>{const L=[.32,.26,.21][k]*(.64+.68*g(j+241)),r=.033+L*u;
-     const halfWidth=(.039*(1-u)**1.4+.003*(1-u))*side;
-     const h=[.116,.102,.070][k]*(1-u)**2+(.037-.034*u)*(side===0?1:0)-.050*u-.042*u*u;
-     return [Math.cos(ang)*r-Math.sin(ang)*halfWidth,h,Math.sin(ang)*r+Math.cos(ang)*halfWidth]});
-    const n=arr(k=>norm([-.12*Math.cos(ang)-side*.76*Math.sin(ang),.86*(1-u)+.33,.12*Math.sin(ang)+side*.76*Math.cos(ang)]));
-    emit(pos,u,(side+1)/2,-2,n)
-   }
-   for(let a=0;a<4;a++)for(let q=0;q<2;q++){const n=p0+3*a+q;I.push(n,n+1,n+3,n+1,n+4,n+3)}
-  }
-  for(let q=0;q<4;q++){
-   const a=arr(k=>p(.035*k*q/4,q*.4,q*.25)),b=arr(k=>p(.035*k*(q+1)/4,(q+1)*.4,(q+1)*.25))
-   a[2]=birchSpine(q/4);b[2]=birchSpine((q+1)/4); if(q===0){a[0][1]-=.070;a[1][1]-=.070}
-   rod(a,b,.057*(1-q*.23),.057*(1-(q+1)*.23),9)
-  }
-  for(let tier=0;tier<8;tier++)for(let j=0;j<5;j++){
-   let id=5*tier+j;branchID=id;let t=(tier+.22)/8,th=j*1.25664+tier*1.94+.83*(g(id)-.5)
-   const h=[.10+.85*t,.47+.43*t,.24+.65*t],height=[-.045+.08*t,.12-.04*t,.20-.12*t],len=[.97*(1-t)**.68,1.30*Math.sin(Math.PI*(.20+.74*t))**.62,1.03*Math.sin(Math.PI*(.16+.77*t))**.72].map(x=>x*(.75+.43*g(id*2)))
-   const a=arr(k=>p(.035*k*h[k],h[k]*1.6,h[k])),b=arr(k=>p(len[k]*.49,th+.11*(g(id+2)-.5),h[k]+height[k]*.36)),c=arr(k=>p(len[k],th+.23*(g(id+9)-.5),h[k]+height[k]))
-   // A spruce's primary bough sweeps through a depressed middle then rises
-   // toward daylight; long pendent secondary shoots do not share that axis.
-   // Pine lower branches are less regular, with needle-bearing terminal pads.
-   const variation=g(id*11+2),drop=(.036+.055*variation)*(1-.7*t);
-   for(const k of [0,1]){const yr=(g(id*17+6)-.5)*(k?.042:.032),L=len[k];a[k][1]+=yr;b[k][1]+=yr;c[k][1]+=yr
-    if(k===0){const phase=th+.24*(variation-.5);b[k]=p(.52*L,phase,h[k]+yr-drop);c[k]=p(L,phase+.28*(g(id+9)-.5),h[k]+yr-drop*.25+.026*t);}
-    else{b[k]=p(.51*L,th+.27*(g(id+71)-.5),h[k]+yr-.009+.08*t);c[k]=p(L,th+.42*(g(id+41)-.5),h[k]+yr+.038+.118*t);}
-   }
-   // Birch leaders rise from staggered forks. Secondary limbs originate from
-   // these axes, not from forty conifer whorls all glued onto a central pipe.
-   const rr=tier/8, l0=leader(j,rr),l1=leader(j,(tier+1)/8), mid=leader(j,(tier+.40)/8)
-   const rad=j*2.39996+.70*(g(49+j)-.5), ang2=rad+(tier%2?1:-1)*(.55+.41*g(id+44))
-   a[2]=mid;b[2]=add(mid,p(.15+.18*(1-rr),ang2,.055+.031*g(id+35)))
-   c[2]=add(mid,p(.33+.33*(1-rr),ang2+.2*(g(id+21)-.5),.092+.072*g(id+62)))
-   const join0=[a[0],a[1],l0],join1=[a[0],a[1],l1]
-   rod(join0,join1,.039*(1-.88*rr),.039*(1-.88*(tier+1)/8),5)
-   const ab=arr(k=>lerp(a[k],b[k],.56)),bc=arr(k=>lerp(b[k],c[k],.43)),joint=arr(k=>lerp(ab[k],bc[k],.5))
-   rod(a,ab,.019*(1-.62*t),.013*(1-.50*t),5);rod(ab,joint,.013*(1-.50*t),.011,5);rod(joint,bc,.011,.008,5);rod(bc,c,.008,.0035,4)
-   for(let j2=0;j2<4;j2++){const u=(j2+.40)/4,sg=j2%2?1:-1,az=th+sg*(.31+.23*g(id+j2))
-    const start=arr(k=>lerp(b[k],c[k],u)),end=arr(k=>add(start[k],p(len[k]*(.30+.27*(1-u)),az,[-.048,.009,-.070][k]*(1-.5*t))))
-    end[2]=add(start[2],p(.17+.15*(1-u),ang2+sg*.65,-.046-.042*u));const w=arr(k=>p((.19+.22*(1-u))*(.28+len[k]),az+1.5708,.014*sg));w[2]=p(.18+.04*(1-u),ang2+sg*.65+1.5708,.010)
-    spray(start,end,w,Math.floor(4*g(id*7+j2)))
-   }
-  }
+  const geo=new T.InstancedBufferGeometry(), data=woodlandTemplate(),{shape,normal,part,indices:I}=data
+  dims.push(...data.dims)
   for(let i=0;i<3;i++)geo.setAttribute(['nSpruce','nPine','nBirch'][i],new T.Int8BufferAttribute(normal[i],2,true));
-  for(const points of shape){
-   let r=0,lo=Infinity,hi=-Infinity
-   for(let j=0;j<points.length;j+=3){r=Math.max(r,Math.hypot(points[j],points[j+2]));lo=Math.min(lo,points[j+1]);hi=Math.max(hi,points[j+1])}
-   dims.push({radius:r,centre:(lo+hi)/2,halfHeight:(hi-lo)/2})
-  }
   geo.setAttribute('position',new T.Float32BufferAttribute(shape[0],3));geo.setAttribute('pinePos',new T.Float32BufferAttribute(shape[1],3));geo.setAttribute('birchPos',new T.Float32BufferAttribute(shape[2],3));geo.setAttribute('partData',new T.Float32BufferAttribute(part,4));geo.setIndex(I);geo.setAttribute('grove',nearStem);geo.setAttribute('profile',profile);geo.setAttribute('stemArc',coverArc);geo.setAttribute('groundTangent',bedSlope);geo.instanceCount=0;return geo
  }
  const closeGeom=youngWood()
