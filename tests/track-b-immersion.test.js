@@ -632,3 +632,63 @@ test('R10: index.html preserves safe non-game-mode boot (0f22305), adds #immBoot
   assert.ok(html.includes("new URLSearchParams(location.search).get('panel') === '1'"));
   assert.ok(html.includes("document.body.classList.remove('game-mode');syncGameModeLabel();"));
 });
+
+test('R11: createWorldDirector orchestrates biome-native season & gentle solar drift automatically, stays inactive in 3104 replay', () => {
+  const wd = hud.createWorldDirector({ cycleSeconds: 100 });
+  const a1 = wd.update({ biomeSlug: 'alpine', replayActive: false }, 0);
+  assert.equal(a1.season.id, 'winter');
+  assert.equal(a1.biomeChanged, true);
+  assert.equal(a1.mist, true);
+  const a2 = wd.update({ biomeSlug: 'alpine', replayActive: false }, 25000);
+  assert.equal(a2.biomeChanged, false);
+  assert.ok(a2.sunPhase !== a1.sunPhase, 'sunPhase should gently drift over time');
+  const f1 = wd.update({ biomeSlug: 'finland', replayActive: false }, 30000);
+  assert.equal(f1.season.id, 'autumn');
+  assert.equal(f1.biomeChanged, true);
+  assert.equal(wd.update({ biomeSlug: 'finland', replayActive: true }, 40000), null);
+});
+
+test('R11: computeFlightKinematics boosts slipstream on low-altitude skim & index.html keeps secondary chrome collapsed by default', () => {
+  const high = hud.computeFlightKinematics({ agl_m: 140, airspeed_mps: 20 }, { y: 220, yaw: 0, pitch: 0 }, { dive_whistle: 0 }, { soaring: true });
+  const skim = hud.computeFlightKinematics({ agl_m: 10, airspeed_mps: 20 }, { y: 90, yaw: 0, pitch: 0 }, { dive_whistle: 0 }, { soaring: true });
+  assert.ok(skim.fx.streakIntensity > high.fx.streakIntensity, 'low-altitude skim should amplify speed sensation');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('#immDockSecondary{display:none}'));
+  assert.ok(html.includes('createWorldDirector'));
+  assert.ok(html.includes('按 F 展翅升空 · WASD 飞翔'));
+});
+
+test('R12: createExpeditionTracker unlocks cloud_pierce, water_skim, glacial_pass, flyway_voyager once each and ignores 3104 replay', () => {
+  const tr = hud.createExpeditionTracker();
+  assert.equal(tr.check({ replayActive: true, aboveClouds: true }), null);
+  const c1 = tr.check({ biomeSlug: 'finland', airborne: true, aboveClouds: true, worldY: 760 });
+  assert.equal(c1.id, 'cloud_pierce');
+  assert.equal(tr.check({ biomeSlug: 'finland', airborne: true, aboveClouds: true, worldY: 760 }), null, 'should not re-trigger unlocked moment');
+  const c2 = tr.check({ biomeSlug: 'finland', airborne: true, aglM: 12, speedMps: 22 });
+  assert.equal(c2.id, 'water_skim');
+  const c3 = tr.check({ biomeSlug: 'alpine', airborne: true, camX: -260, camZ: -2450, worldY: 600 });
+  assert.equal(c3.id, 'glacial_pass');
+  const c4 = tr.check({ biomeSlug: 'egypt', airborne: true, worldY: 200 });
+  assert.equal(c4.id, 'flyway_voyager');
+  assert.equal(tr.count, 4);
+});
+
+test('R12: drawRectMinimap renders live golden flight trail and index.html wires discovery_chime + flightTrail', () => {
+  const strokes = [];
+  const mockCtx = {
+    clearRect() {}, fillRect() {}, strokeRect() {}, beginPath() {}, closePath() {},
+    moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() { strokes.push(this.strokeStyle); },
+    save() {}, restore() {}, translate() {}, rotate() {}, fillText() {}, setLineDash() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; }
+  };
+  const res = hud.drawRectMinimap(mockCtx, 196, 118, { player: [10, 10], yaw: 0, birds: [] }, null, {
+    trail: [[0, 0], [5, 5], [10, 10]]
+  });
+  assert.equal(res.mode, 'radar');
+  assert.ok(strokes.some(s => String(s).includes('242,202,132')), 'should render fading golden flight breadcrumb trail');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('createExpeditionTracker'));
+  assert.ok(html.includes("soundscape?.emit?.('discovery_chime'"));
+  assert.ok(html.includes('trail: flightTrail'));
+});
