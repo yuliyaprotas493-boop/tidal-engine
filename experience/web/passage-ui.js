@@ -1,18 +1,17 @@
 import {voyageLog,mapView} from './passage-log.js'
 import {passage,readPassage,fieldNotes,teachingRoute,flightProfile} from './passage.mjs'
-export function startPassage({parseTrack,greatCircle,GAP,boot,localFile}){
+export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,last=0,frame=0,pitch=-.18,drag,loading=false
  const status=$('passageStatus'),slider=$('passageRange'),toggle=$('passageToggle')
- box.showModal()
+ let record=null,world=null
  function leave(){
   if(loading)return
-  cancelAnimationFrame(frame);box.close()
+  cancelAnimationFrame(frame);play(false);box.close()
   if(localFile)return location.reload()
-  if(render)location.replace('?field=1')
-  else boot()
+  boot(render?record:null,Math.round(ms))
  }
  $('passageExit').onclick=leave
  box.oncancel=e=>{e.preventDefault();leave()}
@@ -61,20 +60,37 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile}){
   $('passageIntro').querySelector('small').textContent='个人离线版 · 内含原始定位，请勿公开转发'
   $('passageIntro').querySelector('p').textContent='从暮色追到清晨。沿着真实定位飞过 860 公里。定位之间为推算，终点不代表已降落。'
  }
- async function launch(file){
+ function open(data,at){
+  if(box.open)return
+  box.showModal()
+  if(render&&record===data){
+   if(data&&Number.isFinite(at))ms=Math.max(start,Math.min(end,at))
+   play(ms<end);view.focus();redraw()
+  }else if(data)launch(null,data,at)
+  else if(render){
+   render=null;record=null;screen.hidden=view.hidden=true
+   $('passageIntro').hidden=false;$('passageControls').hidden=true
+   $('journeyReport').hidden=true
+   status.textContent='白额雁 · 请选择航程'
+  }
+ }
+ open(initial??null,position)
+ return open
+ async function launch(file,data=null,at){
   if(loading)return
   input.value='';loading=true;input.disabled=true;$('passageDemo').disabled=true
   try{
    status.textContent='正在本机核验定位…'
-   demo=!file
-   const arr=demo?teachingRoute():(await readPassage(file,parseTrack)).arr
+   demo=!file&&!data
+   record=demo?null:data??await readPassage(file,parseTrack)
+   const arr=demo?teachingRoute():record.arr
    points=arr
    $('passageID').textContent=demo?'教学模拟 · 非实测':'白额雁　/　3104'
    status.textContent='正在加载沿途地形…'
    route=passage(arr,greatCircle,GAP)
    start=ms=+arr[0].time;end=+arr.at(-1).time;slider.max=end-start
-   let world
-   if(!$('mapOnly').checked){
+   if(Number.isFinite(at))ms=Math.max(start,Math.min(end,at))
+   if(!world&&!$('mapOnly').checked){
     try{
      const {makeWorld}=await import('./passage-world.js')
      world=await makeWorld(screen)
@@ -83,13 +99,15 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile}){
    if(!world){
     view=$('mapCanvas')
     world=await mapView(view,points)
+   }
+   if(view!==screen){
     $('passageID').textContent+=' · 航图'
     $('passageCredits').textContent='航图模式 · 线条为定位之间的估算路径 · ESA WorldCover 2021 © ESA'
    }
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false
-   screen.hidden=view!==screen;view.hidden=false;play(true);view.focus();redraw()
+   screen.hidden=view!==screen;view.hidden=false;play(ms<end);view.focus();redraw()
   }catch(error){status.textContent=error.message;screen.hidden=true}
   finally{loading=false;input.disabled=false;$('passageDemo').disabled=false}
  }

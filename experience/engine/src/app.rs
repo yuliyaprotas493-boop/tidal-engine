@@ -1299,7 +1299,14 @@ pub fn metrics_json() -> String {
 
 fn install_frame_loop() {
     let callback = Closure::wrap(Box::new(move |now: f64| {
-        ENGINE.with(|slot| if let Some(engine) = slot.borrow_mut().as_mut() { engine.frame(now); });
+        // 伴飞覆盖观测站时，保留场景并暂停绘制。
+        let covered = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("journey"))
+            .is_some_and(|dialog| dialog.has_attribute("open"));
+        ENGINE.with(|slot| if let Some(engine) = slot.borrow_mut().as_mut() {
+            if covered { engine.last_time = 0.0; } else { engine.frame(now); }
+        });
         schedule_frame();
     }) as Box<dyn FnMut(f64)>);
     RAF.with(|slot| *slot.borrow_mut() = Some(callback));

@@ -463,7 +463,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <body>
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · RESEARCH LAB</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>TRACK B</span></div></header>
 <main class="wrap">
-<div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">北卡累利阿 · 草甸</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">芬兰观测点</button><button id="scope" class="mode-btn" disabled aria-pressed="false">望远镜 3×</button><a class="mode-btn" href="../atlas/web/" style="text-decoration:none">区域航览</a><button id="soarMode" class="mode-btn" disabled aria-pressed="false">自由飞翔 (F)</button><button id="cruiseMode" class="mode-btn" disabled aria-pressed="false">自动迁徙巡航</button><button id="ambientAudio" class="mode-btn" aria-pressed="false" title="合成声景 · 非真实录音：随高度、俯冲空速、积云层与八大生态区连续变化">自然声景(合成)</button><button id="flockPhase" class="mode-btn" disabled title="点击切到下一生态阶段">雁群：巡航结队</button><button id="flockDisturb" class="mode-btn" disabled title="触发群体警戒与集体起飞">惊扰起飞</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">伴飞 3104</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
+<div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">北卡累利阿 · 草甸</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">芬兰观测点</button><button id="scope" class="mode-btn" disabled aria-pressed="false">望远镜 3×</button><a class="mode-btn" href="../atlas/web/" style="text-decoration:none">区域航览</a><button id="soarMode" class="mode-btn" disabled aria-pressed="false">自由飞翔 (F)</button><button id="cruiseMode" class="mode-btn" disabled aria-pressed="false">自动迁徙巡航</button><button id="ambientAudio" class="mode-btn" aria-pressed="false" title="合成声景 · 非真实录音：随高度、俯冲空速、积云层与八大生态区连续变化">自然声景(合成)</button><button id="flockPhase" class="mode-btn" disabled title="点击切到下一生态阶段">雁群：巡航结队</button><button id="flockDisturb" class="mode-btn" disabled title="触发群体警戒与集体起飞">惊扰起飞</button><button class="mode-btn" id="panelJourney">连续伴飞</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">伴飞 3104</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
 
 <div class="workspace">
 <section class="visual">
@@ -570,6 +570,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
         <button class="role-btn" data-role="1">白额雁</button>
         <button class="role-btn" data-role="2">毛脚鵟</button>
       </div>
+      <button id="followJourney" class="hud-pill">连续伴飞</button>
       <button id="openEarthArchive" class="hud-pill" title="打开地球档案与 3104 科研对照">地球档案</button>
       <button id="toggleChapterRibbon" class="hud-pill" title="展开 110 秒 S1–S6 纪录片章节">章节 110s</button>
       <button id="hudAudioBtn" class="hud-pill" aria-pressed="false" title="合成声景 · 非真实录音">声景 · 合成</button>
@@ -650,7 +651,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 
 <section class="replay">
   <div><div class="eyebrow">INDEPENDENT HISTORY · S04 / 3104</div><div class="replay-title">One night, a goose.</div><div class="replay-sub">2014-09-30 → 2014-10-01 UTC · 3104</div>
-  <label for="trackFile" class="note">加载本地 3104 文件（23 点；文件不会上传）</label>
+  <label for="trackFile" class="note">加载本地 front.csv 或 3104 摘录（不上传）</label>
   <input id="trackFile" type="file" accept=".csv,.json,text/csv,application/json"></div>
   <div class="routebox"><canvas id="route" aria-label="3104 号白额雁实测轨迹"></canvas></div>
   <div class="route-meta"><span class="timevalue" id="timeText">--:--:-- UTC</span><div><button id="play" class="btn primary" disabled aria-pressed="false">播放</button>
@@ -1075,12 +1076,9 @@ $('trackFile').addEventListener('change',async e=>{
   for(const id of ['flightMode','timeline','play','reverse','playbackRate'])$(id).disabled=true;
   $('timeText').textContent='--:--:-- UTC';$('timeline').value='0';renderRoute();
   try{
-    if(file.size>250000)throw Error('请仅选择 3104 的 23 点本地文件，不选择全量数据库');
-    const result=parseTrack(await file.text());
-    if(!globalThis.crypto?.subtle)throw Error('请用 localhost 或 HTTPS 打开，以验证原始 23 点的校验值。');
-    const encoded=new TextEncoder().encode(JSON.stringify(result.rows));
-    const checksum=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoded)),b=>b.toString(16).padStart(2,'0')).join('');
-    if(checksum!=='c173eaa69ce7991a3228418802cf18547174cbba301bce58661f25f990cf53ef')throw Error('数据与已核实的 3104 原始 23 点不一致，不启用伴飞。');
+    if(file.size>20000000)throw Error('文件过大，请选择原始 front.csv 或 23 点摘录')
+    const {readPassage}=await import('./passage.mjs')
+    const result=await readPassage(file,parseTrack)
     if(gen!==loadGeneration)return;pending=result;
     $('fixReadout').textContent='已读本地 23 点，等待 Rust 引擎确认。';
     installTrack();
@@ -1253,6 +1251,7 @@ $('earthArchiveModal')?.addEventListener('click', e => { if (e.target === $('ear
 
 // Main Frame Loop: Replay + Telemetry + Spatial Soundscape + Compass + Whispers + Chapter Player
 function tick(now){
+  if($('journey').open){lastChapterTickMs=now;raf=requestAnimationFrame(tick);return}
   let replaySnap = null;
   if(playing&&points.length){
     if(!last)last=now;
@@ -1856,6 +1855,7 @@ function drawEcoMinimap(r){
   }));
   function frame(now){
     requestAnimationFrame(frame);
+    if($('journey').open)return;
     const cw = c.clientWidth | 0, ch = c.clientHeight | 0;
     if (cw < 10 || ch < 10) return;
     if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; fxCleared = false; }
@@ -2505,9 +2505,35 @@ async function boot(){
   }
   if(!raf)raf=requestAnimationFrame(tick);
 }
-if(!location.search||new URLSearchParams(location.search).has('journey')){
- const {startPassage}=await import('./passage-ui.js')
- startPassage({parseTrack,greatCircle,GAP,boot})
-}else boot();
+// 观测站只启动一次，历史时间轴在两种视图间同步。模拟航线不写回科研面板。
+let station,openPassage
+async function returnToStation(record,at){
+  if(record){
+    loadGeneration++
+    pending=record
+  }
+  station??=boot()
+  await station
+  if(!record||pending!==record||!engine)return
+  try{
+    if(!validated||points!==record.arr)installTrack()
+    utc=at
+    engine.seek_replay_time?.(utc)
+    drawTime()
+  }catch(error){$('fixReadout').textContent=error.message}
+}
+async function enterPassage(){
+  if($('journey').open)return
+  pauseReplay()
+  document.exitPointerLock?.()
+  engine?.set_input?.(0,0,0)
+  if(openPassage)return openPassage(pending,validated?utc:undefined)
+  const {startPassage}=await import('./passage-ui.js')
+  if($('journey').open)return
+  openPassage=startPassage({parseTrack,greatCircle,GAP,boot:returnToStation,initial:pending,position:validated?utc:undefined})
+}
+$('panelJourney').onclick=$('followJourney').onclick=enterPassage
+if(!location.search||new URLSearchParams(location.search).has('journey'))enterPassage()
+else returnToStation()
 </script>
 </body></html>

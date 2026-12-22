@@ -1194,7 +1194,12 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbg_requestAnimationFrame_9ba49d36a19ca83c: function() { return handleError(function (arg0, arg1) {
-            const ret = arg0.requestAnimationFrame(arg1);
+            // 当前预构建引擎的观测站帧暂停。下次构建由 Rust 帧循环处理。
+            const step = now => {
+                if (arg0.document?.getElementById('journey')?.open) arg0.requestAnimationFrame(step);
+                else arg1(now);
+            };
+            const ret = arg0.requestAnimationFrame(step);
             return ret;
         }, arguments); },
         __wbg_requestDevice_e45d8656c8ce010d: function(arg0, arg1) {
