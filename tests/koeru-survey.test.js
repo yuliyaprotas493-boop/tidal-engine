@@ -33,5 +33,6 @@ test('private modes do not issue location-dependent WorldCover or public teachin
  assert.match(s,/if\(publicTeaching&&!alpine\)nearby\.update/)
  assert.match(s,/if\(!publicTeaching\|\|alpine\)return/)
  assert.match(s,/settlements\(layer.scene,un,common,canvas,publicTeaching&&!alpine\)/)
- assert.match(u,/world&&demo!==!file/);assert.match(u,/makeWorld\(screen,alpine,demo\)/)
+ assert.match(s,/publicTeaching&&startInFlock\?wingmatePacket\(\):null/)
+ assert.match(u,/world&&demo!==!file/);assert.match(u,/makeWorld\(screen,alpine,demo,playingGame\)/)
 })

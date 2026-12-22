@@ -18,15 +18,19 @@ async function wingmateIndices(){
  if(!r.ok)throw Error('wingmate index unavailable')
  return r.arrayBuffer()
 }
-function lazyWingmates(layer){
+// Cross network latency beside the hero when the launch already needs a flock.
+function wingmatePacket(){return Promise.all([import('./wingmates.js'),wingmateIndices()]).catch(()=>null)}
+function lazyWingmates(layer,early){
  let near=null,pending=false,dead=false,retryAfter=0
  return {
   draw(q,point,attitude,time,dt,pixels,inView){
    if(near)return near.draw(q,point,attitude,time,dt,pixels,inView)
    if(!dead&&!pending&&inView&&pixels>16&&(!retryAfter||performance.now()>=retryAfter)){
     pending=true
-    Promise.all([import('./wingmates.js'),wingmateIndices()])
-     .then(([m,b])=>{if(!dead)near=m.nearWingmates(layer,b,companionDither)}).catch(()=>{retryAfter=performance.now()+30000}).finally(()=>{pending=false})
+    const packet=early||wingmatePacket();early=null
+    // Build only after this first visible frame yields; do not put another
+    // skeleton/shader batch on the critical first world draw.
+    packet.then(pair=>{if(!pair)throw Error('wingmate detail unavailable');if(!dead)near=pair[0].nearWingmates(layer,pair[1],companionDither)}).catch(()=>{retryAfter=performance.now()+30000}).finally(()=>{pending=false})
    }return 0
   },
   hide(){near?.hide()},dispose(){dead=true;near?.dispose()}
@@ -573,7 +577,7 @@ function escortMesh(scene,un,detail){
  }
 }
 
-export async function makeWorld(canvas,alpine=false,publicTeaching=false){
+export async function makeWorld(canvas,alpine=false,publicTeaching=false,startInFlock=false){
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
@@ -582,6 +586,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  // land or high-altitude play if a shoreline module is absent or late.
  let seaReady=null,disposed=false
  const sea=alpine?null:import('./passage-sea.js').then(m=>seaReady=m,()=>null)
+ const wingStart=publicTeaching&&startInFlock?wingmatePacket():null
  const [,maps]=await Promise.all([
   layer.load('white-fronted-goose',true,1),
   Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href))),
@@ -744,7 +749,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
  const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
  const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
- const detail=lazyWingmates(layer),escort=escortMesh(layer.scene,un,detail)
+ const detail=lazyWingmates(layer,wingStart),escort=escortMesh(layer.scene,un,detail)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
