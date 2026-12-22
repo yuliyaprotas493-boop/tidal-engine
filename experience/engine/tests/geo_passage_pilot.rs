@@ -42,3 +42,32 @@ fn conservative_crop_covers_all_inside_vertices_and_no_sector_when_camera_faces_
         assert_eq!(visible::rect(&p, &clip, grid[0], grid[1]), None);
     }
 }
+
+#[test]
+fn skip_background_only_when_all_four_frustum_edges_are_inside_the_native_terrain() {
+    let poses: serde_json::Value =
+        serde_json::from_str(include_str!("../../web/geo-pilot-poses.json")).unwrap();
+    let mut gated = Vec::new();
+    for pose in poses.as_array().unwrap() {
+        let p: Vec<f64> = pose["camera"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_f64().unwrap())
+            .collect();
+        let mx = 111195. * p[6].to_radians().cos();
+        let mut a = [
+            (p[0] - 24.947) * mx,
+            p[2],
+            (p[1] - 58.459) * 111195.,
+            p[3].sin(),
+            0.078 * mx,
+            0.040 * 111195.,
+            p[3].cos(),
+        ];
+        gated.push(visible::hides_sky(&a, &p[9..], 896, 896));
+        a[0] = -5000.;
+        assert!(!visible::hides_sky(&a, &p[9..], 896, 896));
+    }
+    assert_eq!(gated, [false, true, true]);
+}
