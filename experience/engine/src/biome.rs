@@ -864,6 +864,71 @@ pub fn scatter_biome_props(
             out.push(placement);
         }
     }
+
+    // 3. V23: Outer Horizon Landform Ring (78-155 m) for dramatic bird's-eye soaring depth
+    let ring_count = 20u32;
+    for ri in 0..ring_count {
+        let rs = base_seed.wrapping_add(ri.wrapping_mul(104_729).wrapping_add(55_109));
+        let ang = (ri as f32 / ring_count as f32) * std::f32::consts::TAU + (rand01(rs + 1) - 0.5) * 0.24;
+        let rad = 78.0 + rand01(rs + 2) * 76.0;
+        let x = ang.cos() * rad;
+        let z = ang.sin() * rad - 18.0;
+        let y = terrain.sample_height(x, z);
+        if y < water_level_m + 0.25 {
+            continue;
+        }
+        let yaw_deg = rand01(rs + 3) * 360.0;
+        let scale = 1.25 + rand01(rs + 4) * 0.55;
+        let pick = ri % 4;
+        let part = match biome {
+            BiomeId::Tundra => match pick {
+                0 | 2 => "B32_TundraPingosIceLedge",
+                1 => "B27_AlpineGlacialMoraineRidge",
+                _ => "B14_ArcticDriftwoodIce",
+            },
+            BiomeId::Wadden => match pick {
+                0 | 2 => "B29_WaddenTidalCreekSluice",
+                1 => "B10_WaddenWindmillShed",
+                _ => "B21_FinlandBoardwalkWatchtower",
+            },
+            BiomeId::Alpine => match pick {
+                0 | 2 => "B27_AlpineGlacialMoraineRidge",
+                1 => "B25_AlpineValaisStadelBarn",
+                _ => "B11_AlpineCragLarch",
+            },
+            BiomeId::Adriatic => match pick {
+                0 | 2 => "B28_AdriaticKarstSeaCliffArch",
+                1 => "B03_AdriaticCypress",
+                _ => "B23_AdriaticLimestoneChapelArch",
+            },
+            BiomeId::Levant => match pick {
+                0 | 2 => "B30_EgyptRedSeaCoralHeadland",
+                1 => "B28_AdriaticKarstSeaCliffArch",
+                _ => "B06_LevantAcaciaWadi",
+            },
+            BiomeId::Egypt => match pick {
+                0 | 2 => "B30_EgyptRedSeaCoralHeadland",
+                1 => "B20_EgyptDesertDuneShrubs",
+                _ => "B07_EgyptDatePalm",
+            },
+            BiomeId::Sahel => match pick {
+                0 | 2 => "B31_SahelInselbergGraniteKopje",
+                1 => "B12_SahelBaobab",
+                _ => "B19_SahelTermiteMoundGrass",
+            },
+            BiomeId::Finland => continue,
+        };
+        out.push(BiomePlacement {
+            source: BiomeAssetSource::HeroKit,
+            part,
+            x,
+            z,
+            yaw_deg,
+            scale,
+            y_off: -0.06,
+            tint: [1.0, 1.0, 1.0],
+        });
+    }
     out
 }
 
