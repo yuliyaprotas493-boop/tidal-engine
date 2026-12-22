@@ -400,6 +400,356 @@ def build_b08_egypt_mudbrick_house():
     return mb
 
 
+
+
+def build_b09_wadden_groynes_dike():
+    """06 Wadden Sea: intertidal timber brushwood groyne (Lahnungen), basalt armor & saltmarsh."""
+    mb = MeshBuilder()
+    rng = random.Random(909)
+    # Wet intertidal mudflat bar
+    add_organic_mound(
+        mb, 0.0, 0.0, 3.6, 1.85, 0.28,
+        lin(0.16, 0.14, 0.11), lin(0.26, 0.23, 0.18),
+        uv_tile=TILE_GRANITE, segs=18, rings=4, seed=91,
+    )
+    # Double row of weathered oak timber pilings + packed brushwood faggots between rows
+    c_post = lin(0.28, 0.23, 0.18)
+    c_brush = lin(0.34, 0.27, 0.17)
+    for row_z in (-0.32, 0.32):
+        for i in range(9):
+            px = -2.8 + i * 0.70 + rng.uniform(-0.04, 0.04)
+            ph = 1.15 + 0.22 * math.sin(i * 0.8) + rng.uniform(-0.08, 0.08)
+            tilt_x = rng.uniform(-0.06, 0.06)
+            tilt_z = rng.uniform(-0.06, 0.06)
+            mb.add_tube(
+                [np.array([px, 0.05, row_z]), np.array([px + tilt_x, ph, row_z + tilt_z])],
+                [0.085, 0.072],
+                [c_post * 0.72, c_post * 1.05],
+                segs=7,
+                uv_tile=TILE_CONIFER_BARK,
+            )
+    # Horizontal timber waling rails + packed brushwood bundles
+    for row_z in (-0.36, 0.36):
+        mb.add_beam(np.array([-2.85, 0.78, row_z]), np.array([2.85, 0.78, row_z]), 0.08, 0.10, c_post * 0.92, uv_tile=TILE_WOOD_PLANKS)
+    for bi in range(6):
+        bx = -2.35 + bi * 0.94
+        for layer_y in (0.34, 0.56, 0.74):
+            mb.add_tube(
+                [np.array([bx - 0.44, layer_y, rng.uniform(-0.14, 0.14)]),
+                 np.array([bx + 0.44, layer_y + rng.uniform(-0.04, 0.04), rng.uniform(-0.14, 0.14)])],
+                [0.14, 0.13],
+                [c_brush * 0.85, c_brush * 1.05],
+                segs=7,
+                uv_tile=TILE_CONIFER_BARK,
+            )
+    # Dark basalt dike armor boulders along front toe
+    c_basalt = lin(0.24, 0.26, 0.27)
+    for ri in range(7):
+        rx = -2.4 + ri * 0.80 + rng.uniform(-0.15, 0.15)
+        rz = rng.choice([-0.82, 0.82]) + rng.uniform(-0.15, 0.15)
+        add_icosphere_rock(
+            mb, (rx, 0.18, rz),
+            (0.32 + rng.uniform(0, 0.14), 0.22 + rng.uniform(0, 0.09), 0.28 + rng.uniform(0, 0.12)),
+            950 + ri,
+            c_basalt * rng.uniform(0.85, 1.15),
+            lin(0.24, 0.30, 0.18),
+            lin(0.14, 0.15, 0.14),
+            subdiv=2,
+        )
+    # Saltmarsh cordgrass & reddish-olive glasswort clumps
+    for gi in range(24):
+        gx = rng.uniform(-2.9, 2.9)
+        gz = rng.uniform(-1.25, 1.25)
+        if abs(gz) < 0.42:
+            continue
+        ang = rng.uniform(0.0, math.tau)
+        fwd = np.array([math.cos(ang), 0.0, math.sin(ang)], dtype=np.float32)
+        is_glasswort = gi % 3 == 0
+        add_foliage_blade_card(
+            mb, np.array([gx, 0.14, gz], dtype=np.float32), fwd,
+            width=0.07, height=rng.uniform(0.32, 0.62), droop=0.14,
+            color_base=lin(0.24, 0.30, 0.16) if not is_glasswort else lin(0.34, 0.22, 0.16),
+            color_tip=lin(0.42, 0.48, 0.24) if not is_glasswort else lin(0.56, 0.30, 0.20),
+            uv_tile=TILE_ALDER_LEAF,
+        )
+    return mb
+
+
+def build_b10_wadden_windmill_shed():
+    """06 Wadden Sea: North Sea coastal Frisian polder drainage mill + timber dike shed."""
+    mb = MeshBuilder()
+    c_brick = lin(0.50, 0.26, 0.18)
+    c_timber = lin(0.20, 0.24, 0.20)
+    c_trim = lin(0.86, 0.85, 0.80)
+    c_cap = lin(0.24, 0.27, 0.30)
+    c_sail_wood = lin(0.38, 0.27, 0.18)
+    c_canvas = lin(0.84, 0.78, 0.66)
+    # Octagonal brick base + tapered dark-green timber smock tower
+    mb.add_tube(
+        [np.array([0.0, 0.0, 0.0]), np.array([0.0, 1.55, 0.0])],
+        [2.25, 2.08], [c_brick * 0.85, c_brick], segs=8, uv_tile=TILE_GRANITE,
+    )
+    mb.add_tube(
+        [np.array([0.0, 1.50, 0.0]), np.array([0.0, 6.20, 0.0])],
+        [2.05, 1.28], [c_timber * 0.88, c_timber * 1.08], segs=8, uv_tile=TILE_WOOD_PLANKS,
+    )
+    # Domed cap + rear tailpole brace
+    mb.add_tube(
+        [np.array([0.0, 6.15, 0.0]), np.array([0.0, 7.05, 0.0]), np.array([0.0, 7.65, 0.0])],
+        [1.36, 1.05, 0.12], [c_cap * 0.90, c_cap, c_cap * 1.12], segs=8, uv_tile=TILE_WOOD_PLANKS,
+    )
+    mb.add_beam(np.array([0.0, 6.65, -1.15]), np.array([0.0, 0.90, -3.55]), 0.14, 0.14, c_trim, uv_tile=TILE_WOOD_PLANKS)
+    # Wooden hub + 4 lattice windmill sails on +Z face
+    hub = np.array([0.0, 6.45, 1.48], dtype=np.float32)
+    mb.add_tube([np.array([0.0, 6.45, 0.95]), hub + np.array([0.0, 0.0, 0.25])], [0.22, 0.18], [c_sail_wood, c_trim], segs=8, uv_tile=TILE_WOOD_PLANKS)
+    for si in range(4):
+        ang = math.radians(32.0 + si * 90.0)
+        dx, dy = math.cos(ang), math.sin(ang)
+        px, py = -dy, dx
+        tip = hub + np.array([dx * 4.45, dy * 4.45, 0.14], dtype=np.float32)
+        mb.add_beam(hub + np.array([0.0, 0.0, 0.14]), tip, 0.11, 0.11, c_sail_wood, uv_tile=TILE_WOOD_PLANKS)
+        # Sail cloth strip + lattice crossbars
+        p0 = hub + np.array([dx * 0.95, dy * 0.95, 0.16], dtype=np.float32)
+        p1 = hub + np.array([dx * 4.30, dy * 4.30, 0.16], dtype=np.float32)
+        p2 = p1 + np.array([px * 0.78, py * 0.78, -0.06], dtype=np.float32)
+        p3 = p0 + np.array([px * 0.78, py * 0.78, -0.06], dtype=np.float32)
+        mb.add_quad(p0, p1, p2, p3, c_canvas * 0.92, c_canvas, c_canvas * 1.04, c_canvas * 0.95, double_sided=True, uv_tile=TILE_WOOD_PLANKS)
+        for ri in range(5):
+            rf = 1.0 + ri * 0.80
+            a0 = hub + np.array([dx * rf, dy * rf, 0.15], dtype=np.float32)
+            a1 = a0 + np.array([px * 0.82, py * 0.82, -0.05], dtype=np.float32)
+            mb.add_beam(a0, a1, 0.045, 0.045, c_trim * 0.9, uv_tile=TILE_WOOD_PLANKS)
+    # Attached timber dike shed with white-trimmed doorway
+    mb.add_box((2.95, 1.25, -0.20), (2.80, 2.50, 2.90), c_timber * 0.95, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_quad(
+        np.array([1.45, 2.48, 1.42]), np.array([4.50, 2.48, 1.42]),
+        np.array([4.50, 3.45, -0.20]), np.array([1.45, 3.45, -0.20]),
+        c_cap * 0.9, c_cap * 0.9, c_cap * 1.08, c_cap * 1.08, double_sided=True, uv_tile=TILE_GRANITE,
+    )
+    mb.add_quad(
+        np.array([4.50, 2.48, -1.82]), np.array([1.45, 2.48, -1.82]),
+        np.array([1.45, 3.45, -0.20]), np.array([4.50, 3.45, -0.20]),
+        c_cap * 0.9, c_cap * 0.9, c_cap * 1.08, c_cap * 1.08, double_sided=True, uv_tile=TILE_GRANITE,
+    )
+    mb.add_box((0.0, 0.90, 2.15), (0.85, 1.65, 0.14), c_trim, uv_tile=TILE_WOOD_PLANKS)
+    return mb
+
+
+def build_b11_alpine_crag_larch():
+    """07 European Alps: snow-dusted granite crag + autumn golden European larch & Swiss pine."""
+    mb = MeshBuilder()
+    rng = random.Random(1111)
+    c_granite = lin(0.48, 0.50, 0.54)
+    c_snow = lin(0.88, 0.91, 0.95)
+    # Layered jagged Alpine granite crag with natural snow-dusted ledges
+    c_crag_base = lin(0.32, 0.34, 0.37)
+    add_icosphere_rock(mb, (0.0, 0.72, 0.0), (2.25, 1.15, 1.85), 1101, c_granite, c_snow * 0.92, c_crag_base, subdiv=2)
+    add_icosphere_rock(mb, (-1.15, 1.15, -0.45), (1.35, 1.55, 1.20), 1102, c_granite * 1.06, c_snow, c_crag_base, subdiv=2)
+    add_icosphere_rock(mb, (1.20, 0.55, 0.65), (1.15, 0.72, 1.05), 1103, c_granite * 0.92, c_snow * 0.85, c_crag_base, subdiv=2)
+    # Autumn golden European larch (Larix decidua) rising from crag shelf
+    c_bark = lin(0.34, 0.25, 0.19)
+    larch_base = np.array([0.45, 1.25, -0.10], dtype=np.float32)
+    h = 7.4
+    t_pts = [
+        larch_base,
+        larch_base + np.array([0.12, h * 0.35, 0.05]),
+        larch_base + np.array([-0.05, h * 0.72, -0.04]),
+        larch_base + np.array([0.02, h, 0.0]),
+    ]
+    mb.add_tube(t_pts, [0.22, 0.15, 0.08, 0.025], [c_bark * 0.85, c_bark, c_bark, c_bark], segs=8, uv_tile=TILE_CONIFER_BARK)
+    crown_c = larch_base + np.array([0.0, h * 0.55, 0.0], dtype=np.float32)
+    for ti in range(9):
+        frac = ti / 8.0
+        y = larch_base[1] + 1.35 + frac * (h - 1.55)
+        rad = 1.65 * (1.0 - 0.74 * frac)
+        n_b = 5 if frac < 0.6 else 4
+        for bi in range(n_b):
+            ang = (bi / n_b) * math.tau + ti * 0.65
+            p0 = np.array([larch_base[0], y, larch_base[2]], dtype=np.float32)
+            p1 = p0 + np.array([math.cos(ang) * rad, -0.22 * (1.0 - frac), math.sin(ang) * rad], dtype=np.float32)
+            mb.add_tube([p0, p1], [0.05 * (1.0 - 0.5 * frac), 0.018], [c_bark, c_bark], segs=5, uv_tile=TILE_CONIFER_BARK)
+            mb.add_foliage_tuft(
+                p1, (0.82 * (1.0 - 0.35 * frac), 0.40, 0.82 * (1.0 - 0.35 * frac)), crown_c,
+                lin(0.82, 0.50, 0.08), lin(0.96, 0.68, 0.12), lin(1.00, 0.84, 0.22),
+                rng, n_cards=4, uv_tile=TILE_BIRCH_LEAF,
+            )
+    # Compact deep-green Swiss stone pine (Pinus cembra) beside crag
+    pine_base = np.array([1.55, 0.85, 0.55], dtype=np.float32)
+    mb.add_tube([pine_base, pine_base + np.array([0.18, 2.35, 0.10])], [0.13, 0.04], [c_bark, c_bark], segs=6, uv_tile=TILE_CONIFER_BARK)
+    mb.add_foliage_tuft(
+        pine_base + np.array([0.20, 2.15, 0.12]), (1.15, 0.95, 1.15), pine_base + np.array([0.20, 1.90, 0.12]),
+        lin(0.10, 0.22, 0.14), lin(0.16, 0.32, 0.20), lin(0.24, 0.42, 0.26),
+        rng, n_cards=8, uv_tile=TILE_PINE_NEEDLE,
+    )
+    return mb
+
+
+def build_b12_sahel_baobab():
+    """08 Sahel Savanna Wetland: ancient African baobab (Adansonia digitata) with fluted bottle trunk."""
+    mb = MeshBuilder()
+    rng = random.Random(1212)
+    # Warm laterite earth mound
+    add_organic_mound(
+        mb, 0.0, 0.0, 2.45, 2.25, 0.38,
+        lin(0.56, 0.38, 0.22), lin(0.66, 0.46, 0.27),
+        uv_tile=TILE_GRANITE, segs=16, rings=3, seed=1201,
+    )
+    # Swollen silvery-pinkish-gray fluted bottle trunk
+    c_bark_lo = lin(0.48, 0.42, 0.38)
+    c_bark_hi = lin(0.62, 0.56, 0.50)
+    trunk_pts = [
+        np.array([0.0, 0.10, 0.0]),
+        np.array([0.05, 1.45, -0.04]),
+        np.array([-0.04, 3.10, 0.05]),
+        np.array([0.02, 4.75, 0.0]),
+        np.array([0.0, 5.45, 0.0]),
+    ]
+    mb.add_tube(
+        trunk_pts, [1.55, 1.48, 1.56, 1.28, 0.96],
+        [c_bark_lo, c_bark_hi * 0.94, c_bark_hi, c_bark_hi * 0.98, c_bark_lo * 1.05],
+        segs=12, uv_tile=TILE_BIRCH_BARK,
+    )
+    # 5 buttress flutes around base
+    for fi in range(5):
+        ang = (fi / 5.0) * math.tau + 0.25
+        mb.add_tube(
+            [np.array([math.cos(ang) * 1.65, 0.05, math.sin(ang) * 1.65]),
+             np.array([math.cos(ang) * 1.15, 2.45, math.sin(ang) * 1.15])],
+            [0.52, 0.24], [c_bark_lo, c_bark_hi], segs=6, uv_tile=TILE_BIRCH_BARK,
+        )
+    # 7 thick upturned root-like crown limbs + sparse sunlit savanna foliage
+    top = np.array([0.0, 5.15, 0.0], dtype=np.float32)
+    crown_c = np.array([0.0, 7.8, 0.0], dtype=np.float32)
+    for bi in range(7):
+        ang = (bi / 7.0) * math.tau + rng.uniform(-0.14, 0.14)
+        reach = rng.uniform(2.8, 3.9)
+        h_tip = rng.uniform(2.4, 3.6)
+        p1 = top + np.array([math.cos(ang) * reach * 0.45, h_tip * 0.48, math.sin(ang) * reach * 0.45])
+        p2 = top + np.array([math.cos(ang) * reach * 0.82, h_tip * 0.84, math.sin(ang) * reach * 0.82])
+        p3 = top + np.array([math.cos(ang) * reach, h_tip, math.sin(ang) * reach])
+        mb.add_tube([top, p1, p2, p3], [0.46, 0.30, 0.18, 0.07], [c_bark_hi, c_bark_hi, c_bark_lo * 1.1, c_bark_lo], segs=7, uv_tile=TILE_BIRCH_BARK)
+        # Secondary fork
+        ang2 = ang + rng.choice([-0.48, 0.48])
+        pf = p1 + np.array([math.cos(ang2) * reach * 0.52, h_tip * 0.46, math.sin(ang2) * reach * 0.52])
+        mb.add_tube([p1, pf], [0.22, 0.06], [c_bark_hi, c_bark_lo], segs=6, uv_tile=TILE_BIRCH_BARK)
+        for tip_pt in (p3, pf):
+            mb.add_foliage_tuft(
+                tip_pt + np.array([0.0, 0.15, 0.0], dtype=np.float32),
+                (1.25, 0.55, 1.25), crown_c,
+                lin(0.24, 0.34, 0.15), lin(0.36, 0.46, 0.20), lin(0.48, 0.56, 0.26),
+                rng, n_cards=5, uv_tile=TILE_ALDER_LEAF,
+            )
+    return mb
+
+
+def build_b13_nile_felucca_boat():
+    """05 Egypt / 08 Sahel: traditional wooden Nile felucca sailboat with billowing lateen sail."""
+    mb = MeshBuilder()
+    c_hull = lin(0.46, 0.30, 0.18)
+    c_trim = lin(0.16, 0.44, 0.46)
+    c_deck = lin(0.58, 0.44, 0.29)
+    c_mast = lin(0.40, 0.28, 0.18)
+    c_sail = lin(0.92, 0.87, 0.76)
+    # Contoured wooden hull from 7 longitudinal stations (bow +Z to stern -Z)
+    stations = [
+        (-2.90, 0.18, 0.58, 0.24),
+        (-2.20, 0.72, 0.52, 0.10),
+        (-1.10, 1.05, 0.48, 0.04),
+        (0.00,  1.15, 0.46, 0.02),
+        (1.20,  1.02, 0.50, 0.05),
+        (2.35,  0.56, 0.58, 0.14),
+        (3.25,  0.06, 0.74, 0.34),
+    ]
+    for i in range(len(stations) - 1):
+        z0, w0, g0, k0 = stations[i]
+        z1, w1, g1, k1 = stations[i + 1]
+        for side in (-1.0, 1.0):
+            # Lower hull planking
+            a = np.array([side * w0 * 0.55, k0 + 0.14, z0], dtype=np.float32)
+            b = np.array([side * w1 * 0.55, k1 + 0.14, z1], dtype=np.float32)
+            c = np.array([side * w1, g1, z1], dtype=np.float32)
+            d = np.array([side * w0, g0, z0], dtype=np.float32)
+            mb.add_quad(a, b, c, d, c_hull * 0.84, c_hull * 0.84, c_hull * 1.04, c_hull * 1.04, double_sided=True, uv_tile=TILE_WOOD_PLANKS)
+            # Bottom hull to keel
+            e = np.array([0.0, k0, z0], dtype=np.float32)
+            f = np.array([0.0, k1, z1], dtype=np.float32)
+            mb.add_quad(e, f, b, a, c_hull * 0.72, c_hull * 0.72, c_hull * 0.84, c_hull * 0.84, double_sided=True, uv_tile=TILE_WOOD_PLANKS)
+            # Painted Nile-teal gunwale stripe
+            mb.add_beam(d, c, 0.08, 0.10, c_trim, uv_tile=TILE_WOOD_PLANKS)
+    # Interior wooden benches + stern tiller
+    for bz, bw in ((-1.6, 1.40), (-0.4, 1.98), (0.9, 1.80)):
+        mb.add_box((0.0, 0.42, bz), (bw, 0.08, 0.38), c_deck, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_beam(np.array([0.0, 0.55, -2.85]), np.array([0.0, 0.72, -1.95]), 0.06, 0.06, c_mast, uv_tile=TILE_WOOD_PLANKS)
+    # Forward-raked mast + long diagonal lateen yard
+    mast_base = np.array([0.0, 0.12, 0.45], dtype=np.float32)
+    mast_top = np.array([0.0, 5.10, 0.85], dtype=np.float32)
+    mb.add_tube([mast_base, mast_top], [0.09, 0.055], [c_mast, c_mast * 1.05], segs=7, uv_tile=TILE_CONIFER_BARK)
+    yard_lo = np.array([0.08, 1.45, 2.55], dtype=np.float32)
+    yard_hi = np.array([0.12, 7.65, -2.15], dtype=np.float32)
+    mb.add_tube([yard_lo, yard_hi], [0.06, 0.035], [c_mast, c_mast * 1.08], segs=6, uv_tile=TILE_CONIFER_BARK)
+    # Billowing triangular cream lateen sail (curved multi-strip quad mesh)
+    clew = np.array([0.22, 1.25, -2.25], dtype=np.float32)
+    n_u, n_v = 5, 4
+    grid = []
+    for iu in range(n_u + 1):
+        u = iu / n_u
+        row = []
+        edge_yard = yard_lo * (1.0 - u) + yard_hi * u
+        edge_foot = yard_lo * (1.0 - u) + clew * u
+        for iv in range(n_v + 1):
+            v = iv / n_v
+            pt = edge_yard * (1.0 - v) + edge_foot * v
+            # Graceful wind belly bulging toward +X
+            belly = math.sin(u * math.pi) * math.sin(v * math.pi) * 0.72
+            pt = pt + np.array([belly, 0.0, 0.0], dtype=np.float32)
+            shade = 0.90 + 0.14 * (1.0 - v) + 0.06 * math.sin(u * math.pi)
+            row.append((pt, c_sail * shade))
+        grid.append(row)
+    for iu in range(n_u):
+        for iv in range(n_v):
+            p00, c00 = grid[iu][iv]
+            p10, c10 = grid[iu + 1][iv]
+            p11, c11 = grid[iu + 1][iv + 1]
+            p01, c01 = grid[iu][iv + 1]
+            mb.add_quad(p00, p10, p11, p01, c00, c10, c11, c01, double_sided=True, uv_tile=TILE_WOOD_PLANKS)
+    return mb
+
+
+def build_b14_arctic_driftwood_ice():
+    """02 Arctic Tundra: frost-rimmed sea-ice floe slabs + bleached Siberian driftwood logs."""
+    mb = MeshBuilder()
+    rng = random.Random(1414)
+    c_ice_top = lin(0.84, 0.92, 0.97)
+    c_ice_side = lin(0.56, 0.76, 0.88)
+    c_shingle = lin(0.28, 0.30, 0.32)
+    c_drift = lin(0.68, 0.66, 0.62)
+    # Dark Arctic wet gravel beach pad
+    add_organic_mound(
+        mb, 0.0, 0.0, 2.65, 2.05, 0.18,
+        c_shingle * 0.8, c_shingle * 1.05, uv_tile=TILE_GRANITE, segs=16, rings=3, seed=1401,
+    )
+    # Layered translucent-blue-white sea-ice floe slabs
+    for cx, cz, rx, ry, rz, sd in [
+        (-0.85, 0.25, 1.35, 0.26, 1.05, 1402),
+        (0.95, -0.35, 1.15, 0.22, 0.92, 1403),
+        (-0.20, -0.75, 0.82, 0.36, 0.65, 1404),
+    ]:
+        add_icosphere_rock(mb, (cx, ry * 0.85, cz), (rx, ry, rz), sd, c_ice_side, c_ice_top, lin(0.34, 0.52, 0.66), subdiv=2)
+        add_icosphere_rock(mb, (cx + 0.15, ry * 0.45, cz + 0.12), (rx * 0.85, ry * 0.7, rz * 0.82), sd + 10, c_ice_side * 0.92, c_ice_top * 0.96, lin(0.28, 0.44, 0.58), subdiv=2)
+    # Bleached silver Siberian driftwood logs resting across ice & shingle
+    logs = [
+        ([np.array([-2.1, 0.22, -0.15]), np.array([-0.4, 0.38, 0.15]), np.array([1.75, 0.26, 0.42])], [0.18, 0.14, 0.09]),
+        ([np.array([-0.6, 0.18, 1.10]), np.array([0.85, 0.32, 0.25]), np.array([2.05, 0.20, -0.55])], [0.14, 0.11, 0.06]),
+        ([np.array([-1.6, 0.24, -0.95]), np.array([-0.1, 0.36, -0.60]), np.array([1.15, 0.22, -0.90])], [0.12, 0.09, 0.05]),
+    ]
+    for pts, rads in logs:
+        mb.add_tube(pts, rads, [c_drift * 0.88, c_drift * 1.04, c_drift * 0.94], segs=7, uv_tile=TILE_BIRCH_BARK)
+    # Root stub forks on main log
+    mb.add_tube([np.array([-1.95, 0.24, -0.10]), np.array([-2.45, 0.56, -0.45])], [0.10, 0.03], [c_drift, c_drift * 1.06], segs=5, uv_tile=TILE_BIRCH_BARK)
+    mb.add_tube([np.array([-1.85, 0.24, -0.10]), np.array([-2.30, 0.42, 0.35])], [0.09, 0.03], [c_drift, c_drift * 1.04], segs=5, uv_tile=TILE_BIRCH_BARK)
+    return mb
+
+
 def main():
     parts = [
         ("B01_TundraDwarfBirchLichen", build_b01_tundra_dwarf_birch()),
@@ -410,6 +760,12 @@ def main():
         ("B06_LevantAcaciaWadi", build_b06_levant_acacia_wadi()),
         ("B07_EgyptDatePalm", build_b07_egypt_date_palm()),
         ("B08_EgyptMudbrickHouse", build_b08_egypt_mudbrick_house()),
+        ("B09_WaddenGroynesDike", build_b09_wadden_groynes_dike()),
+        ("B10_WaddenWindmillShed", build_b10_wadden_windmill_shed()),
+        ("B11_AlpineCragLarch", build_b11_alpine_crag_larch()),
+        ("B12_SahelBaobab", build_b12_sahel_baobab()),
+        ("B13_NileFeluccaBoat", build_b13_nile_felucca_boat()),
+        ("B14_ArcticDriftwoodIce", build_b14_arctic_driftwood_ice()),
     ]
     out_path = MODELS_DIR / "biome_hero_kit_LOD0.glb"
     write_glb(out_path, parts)
