@@ -45,13 +45,23 @@ body.game-mode .visual{position:fixed;inset:0;width:100vw;height:100vh;aspect-ra
   <button class="role-btn" data-role="2">🦅 毛脚鵟</button>
  </div>
  <div class="stamina-wrap"><span id="roleTip">地面潜行</span><div class="stamina-bar"><div class="stamina-fill" id="staminaFill"></div></div><span id="energyTxt">雁群 72%</span></div>
+ <div class="stamina-wrap" id="questBox" style="flex-direction:column;align-items:flex-start;gap:3px;font-size:11px;line-height:1.35">
+  <div style="color:#7dd3fc;font-weight:700">自然探索环 <span id="questCount">0/4</span></div>
+  <div id="q1">○ 观测湿地觅食雁群</div>
+  <div id="q2">○ 化身白额雁乘气流升空</div>
+  <div id="q3">○ 化身毛脚鵟俯冲惊飞雁群</div>
+  <div id="q4">○ 跨越迁徙带生态群系</div>
+ </div>
 </div>
 <div class="minimap-box">
  <canvas id="ecoMinimap" width="164" height="164" aria-label="实时生态雷达小地图"></canvas>
  <div class="minimap-meta" id="minimapMeta">生态初始化…</div>
+ <div class="minimap-meta" id="flightTel" style="font-size:10px;opacity:.9">AGL 1.6 m · 0.0 m/s</div>
 </div>
 <div class="game-hud-bl">
  <button id="hudTogglePanel" class="hud-pill" title="快捷键 Tab 切换科研与3104面板">⚙ 面板 (Tab)</button>
+ <button id="hudPointerLock" class="hud-pill" title="快捷键 L 锁定鼠标自由视角 (Esc 退出)">🎯 自由视角 (L)</button>
+ <button id="hudWeather" class="hud-pill">⛅ 晴空微风</button>
  <button id="hudNextPhase" class="hud-pill">⏩ 下一生态阶段</button>
  <button id="hudDisturb" class="hud-pill">⚡ 惊扰起飞</button>
  <button id="hudNextBiome" class="hud-pill">🌍 切换群系</button>
@@ -326,6 +336,7 @@ function drawEcoMinimap(r){
  }
  if($('questCount'))$('questCount').textContent=done+'/4';
  if(engine?.weather_json&&$('hudWeather')){try{const w=JSON.parse(engine.weather_json());window.__weatherState=w;$('hudWeather').textContent='⛅ '+w.label_zh+(w.auto?' · 自动':'');}catch(_){}}
+ if(engine?.flight_telemetry_json&&$('flightTel')){try{const ft=JSON.parse(engine.flight_telemetry_json());$('flightTel').textContent='AGL '+ft.agl_m.toFixed(1)+' m · '+ft.airspeed_mps.toFixed(1)+' m/s'+(ft.in_thermal?' · 🔥热气流':ft.wading?' · 💧涉水':'');}catch(_){}}
 }
 // Altitude-continuous atmospheric precipitation overlay (wind-slanted rain, 3D snow, floating dust).
 (function initWeatherFx(){
@@ -388,6 +399,9 @@ async function boot(){
   const __b64=async u=>{const t=await (await fetch(u)).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};const m=await import('./pkg/tidal_engine.js');await m.default(await __b64('./pkg/tidal_engine_bg.wasm.b64'));await m.start($('scene'));engine=m;window.__tidal=m;$('scope').disabled=false;$('soarMode').disabled=false;$('cruiseMode').disabled=false;$('flockPhase').disabled=false;$('flockDisturb').disabled=false;$('soarMode').onclick=()=>setSoar(!soaring);$('cruiseMode').onclick=()=>setCruise(!cruising);$('flockPhase').onclick=()=>engine?.flock_next_phase?.();$('flockDisturb').onclick=()=>engine?.flock_disturb?.();
   document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.onclick=()=>setRole(+b.dataset.role));
   $('hudTogglePanel').onclick=()=>document.body.classList.toggle('game-mode');
+  if($('hudPointerLock'))$('hudPointerLock').onclick=()=>{if(document.pointerLockElement===sceneCanvas)document.exitPointerLock?.();else sceneCanvas.requestPointerLock?.();};
+  document.addEventListener('mousemove',e=>{if(document.pointerLockElement!==sceneCanvas||!engine||flightMode)return;const sens=0.0026/(document.getElementById('scope').classList.contains('active')?3:1);lookYaw-=e.movementX*sens;lookPitch=Math.max(-1.4,Math.min(1.4,lookPitch-e.movementY*sens));engine.set_look?.(lookYaw,lookPitch);});
+  window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;if(e.key.toLowerCase()==='l'&&!flightMode){e.preventDefault();$('hudPointerLock')?.click();}});
   if($('hudWeather'))$('hudWeather').onclick=()=>engine?.cycle_weather?.();
   $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
   $('hudDisturb').onclick=()=>engine?.flock_disturb?.();

@@ -265,10 +265,35 @@ fn build_specs() -> Vec<Spec> {
         v.push(Spec::ground("M01", part, x, z, yaw, scale, 0.0));
     }
 
-    // 草甸只用白颊黑雁，夜航白额雁独立加载。
+    // 草甸只用白颊黑雁（动态6阶段活雁群独立驱动），同时复用已建模的观鸟棚/塔与北欧松云杉林。
     if STAGE == 3 {
         v.push(Spec::ground("M04", "RedBarn_V1_Intact", 17.0, -62.0, 0.0, 1.0, -0.25));
+        v.push(Spec::ground("M05", "ObservationShedScope_LOD0", -24.0, -39.5, 29.5, 1.0, -0.05));
+        v.push(Spec::ground("M06", "BirdwatchingTower_LOD0", -33.0, -51.0, 25.0, 1.0, -0.10));
         push_m07_specs(&mut v);
+        // Curated reusable Scots pines (right mixed belt) & Norway spruces (left conifer wall)
+        let m08_curated: [(&'static str, f32, f32, f32, f32); 6] = [
+            ("ScotsPine_V1_YoungStraight", 28.5, -68.5, 10.0, 0.95),
+            ("ScotsPine_V4_OldBroad", 35.0, -72.0, 130.0, 0.92),
+            ("ScotsPine_V2_LeaningWindswept", 42.2, -69.2, 220.0, 0.96),
+            ("ScotsPine_V5_TallFlatTop", 49.5, -73.5, 45.0, 0.90),
+            ("ScotsPine_V3_ForkedCrown", 31.5, -80.0, 150.0, 0.90),
+            ("ScotsPine_V4_OldBroad", 56.0, -78.0, 280.0, 0.88),
+        ];
+        for (part, x, z, yaw, scale) in m08_curated {
+            v.push(Spec::ground("M08", part, x, z, yaw, scale, -0.10));
+        }
+        let m09_curated: [(&'static str, f32, f32, f32, f32); 6] = [
+            ("NorwaySpruce_V1_ClassicCone", -22.0, -67.5, 0.0, 0.88),
+            ("NorwaySpruce_V2_TallDense", -29.5, -70.0, 70.0, 0.86),
+            ("NorwaySpruce_V5_GiantSpire", -37.0, -67.0, 120.0, 0.84),
+            ("NorwaySpruce_V4_OldWide", -45.5, -71.5, 30.0, 0.86),
+            ("NorwaySpruce_V3_NarrowSparse", -32.5, -79.0, 15.0, 0.86),
+            ("NorwaySpruce_V5_GiantSpire", -48.0, -81.0, 55.0, 0.82),
+        ];
+        for (part, x, z, yaw, scale) in m09_curated {
+            v.push(Spec::ground("M09", part, x, z, yaw, scale, -0.12));
+        }
         return v;
     }
 

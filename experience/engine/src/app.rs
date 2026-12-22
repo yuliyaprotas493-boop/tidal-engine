@@ -138,6 +138,7 @@ struct Engine {
     player_role: u8, // 0=observer, 1=goose, 2=hawk
     player_stamina: f32,
     microclimate: crate::microclimate::Microclimate,
+    spatial: crate::spatial_physics::SpatialBody,
 }
 
 /// Existing M02 LOD1 and six-joint glTF clips, independent of GPS sampling.
@@ -542,6 +543,11 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         player_role: 0,
         player_stamina: 1.0,
         microclimate: crate::microclimate::Microclimate::new(),
+        spatial: crate::spatial_physics::SpatialBody::new(
+            Vec3::new(0.0, ground + EYE_HEIGHT_M, 3.0),
+            0.0,
+            DEFAULT_PITCH_RAD,
+        ),
     };
     ENGINE.with(|slot| *slot.borrow_mut() = Some(engine));
     wasm_bindgen_futures::spawn_local(async {
@@ -555,6 +561,23 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
     });
     install_frame_loop();
     Ok(())
+}
+
+#[wasm_bindgen]
+pub fn flight_telemetry_json() -> String {
+    ENGINE.with(|slot| {
+        let binding = slot.borrow();
+        let Some(e) = binding.as_ref() else { return "{}".into(); };
+        format!(
+            "{{\"airspeed_mps\":{:.1},\"agl_m\":{:.1},\"roll_deg\":{:.1},\"in_thermal\":{},\"wading\":{},\"soaring\":{}}}",
+            e.spatial.airspeed_mps,
+            e.spatial.agl_m,
+            e.spatial.roll.to_degrees(),
+            e.spatial.in_thermal,
+            e.spatial.wading,
+            e.soaring_mode,
+        )
+    })
 }
 
 #[wasm_bindgen]
@@ -1336,9 +1359,8 @@ impl Engine {
                 self.last_replay_frame_utc_ms = None;
                 self.follow_cam.reset();
             }
-        } else if self.soaring_mode {
-            self.yaw += self.turn * dt * 1.45;
-            if self.flyway_cruise {
+        } else {
+            if self.soaring_mode && self.flyway_cruise {
                 // Auto-glide latitude smoothly north-to-south across all 8 biomes (69.1°N -> 15.2°N)
                 let mut next_lat = self.flyway_lat_deg - dt * 1.35;
                 if next_lat < 15.2 { next_lat = 69.08; }
@@ -1349,43 +1371,37 @@ impl Engine {
                 self.biome_auto_advance = false;
                 self.flyway_lat_deg = next_lat;
             }
-            let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
-            let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
-            let fwd_input = if self.flyway_cruise && self.forward.abs() < 0.05 { 0.35 } else { self.forward };
-            // Glider aerodynamics: diving converts potential energy into airspeed; role sets cruise speed.
-            let dive_boost = (-self.pitch - 0.12).max(0.0) * 18.0;
-            let base_speed = if self.player_role == 2 { 25.0 } else { 20.0 };
-            let airspeed = (base_speed + dive_boost).clamp(14.0, 42.0);
-            let displacement = (forward * fwd_input + right * self.strafe) * (airspeed * dt);
-            let mut nx = (self.position.x + displacement.x).clamp(-TILE_HALF_M * 0.42, TILE_HALF_M * 0.42);
-            let mut nz = (self.position.z + displacement.z).clamp(-TILE_HALF_M * 0.42, TILE_HALF_M * 0.42);
-            if self.flyway_cruise && (nx.abs() > 140.0 || nz < -150.0 || nz > 90.0) {
-                nx = 0.0;
-                nz = 24.0;
-            }
-            // Thermal updraft pockets over warm meadow ridges grant free climb + stamina regen.
-            let thermal_wave = ((nx * 0.035).sin() * (nz * 0.035).cos()).max(0.0);
-            let thermal_lift = if thermal_wave > 0.62 { (thermal_wave - 0.62) * 14.0 } else { 0.0 };
-            if thermal_lift > 0.1 {
-                self.player_stamina = (self.player_stamina + dt * 0.18).min(1.0);
-            }
-            let glide_sink = if self.fly_vertical.abs() < 0.05 && thermal_lift <= 0.1 { -0.85 } else { 0.0 };
-            self.soaring_alt_m = (self.soaring_alt_m + (self.fly_vertical * 16.0 + thermal_lift + glide_sink) * dt).clamp(4.0, 120.0);
-            let ground = self.terrain.sample_height(nx, nz).max(WATER_LEVEL_M);
-            let target_y = ground + self.soaring_alt_m;
-            let smooth_y = self.position.y + (target_y - self.position.y) * (1.0 - (-dt * 5.0).exp());
-            self.position = Vec3::new(nx, smooth_y.max(ground + 3.0), nz);
-        } else {
-            self.yaw += self.turn * dt * 1.55;
-            let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
-            let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
-            let displacement = (forward * self.forward + right * self.strafe) * (6.0 * dt);
-            if displacement.length_squared() > 0.0 {
-                let contact = self.terrain.constrain_walk(
-                    [self.position.x, self.position.y, self.position.z],
-                    [displacement.x, 0.0, displacement.z],
-                );
-                self.position = Vec3::from_array(contact.position) + Vec3::Y * EYE_HEIGHT_M;
+            // Keep spatial body synced with external look/teleport/role setters
+            self.spatial.position = self.position;
+            self.spatial.yaw = self.yaw;
+            self.spatial.pitch = self.pitch;
+            self.spatial.soaring_alt_m = self.soaring_alt_m;
+            let barn_obstacles = [
+                crate::spatial_physics::StructureBox { cx: 17.0, cz: -62.0, half_x: 7.4, half_z: 3.2, top_y: 92.0 },
+                crate::spatial_physics::StructureBox { cx: -24.0, cz: -39.5, half_x: 2.2, half_z: 2.0, top_y: 88.0 },
+                crate::spatial_physics::StructureBox { cx: -33.0, cz: -51.0, half_x: 2.4, half_z: 2.4, top_y: 94.0 },
+            ];
+            let inp = crate::spatial_physics::SpatialInput {
+                forward: self.forward,
+                strafe: self.strafe,
+                turn: self.turn,
+                vertical: self.fly_vertical,
+                wind_xz: WIND_DIR,
+                wind_strength: self.wind_strength,
+                role: self.player_role,
+                soaring: self.soaring_mode,
+                flyway_cruise: self.flyway_cruise,
+                water_level_m: WATER_LEVEL_M,
+                eye_height_m: EYE_HEIGHT_M,
+                world_half_m: TILE_HALF_M,
+            };
+            let terrain = &self.terrain;
+            self.spatial.step(dt, inp, &barn_obstacles, |x, z| terrain.sample_height(x, z));
+            self.position = self.spatial.position;
+            self.yaw = self.spatial.yaw;
+            self.soaring_alt_m = self.spatial.soaring_alt_m;
+            if self.spatial.in_thermal {
+                self.player_stamina = (self.player_stamina + dt * 0.22).min(1.0);
             }
         }
 
@@ -1466,9 +1482,10 @@ impl Engine {
         }
         let sun_dir = Vec3::from_array(env.sun_direction).normalize_or_zero();
         let target = self.position + Vec3::new(-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos());
+        let cam_up = if self.soaring_mode { self.spatial.camera_up() } else { Vec3::Y };
         let view = match self.follow_pose {
             Some(pose) if self.replay_follow => Mat4::look_at_rh(pose.position, pose.target, Vec3::Y),
-            _ => Mat4::look_at_rh(self.position, target, Vec3::Y),
+            _ => Mat4::look_at_rh(self.position, target, cam_up),
         };
         let zoom = if self.scope && !self.replay_follow { 3.0 } else { 1.0 };
         let fov = 2.0 * (34f32.to_radians().tan() / zoom).atan();
