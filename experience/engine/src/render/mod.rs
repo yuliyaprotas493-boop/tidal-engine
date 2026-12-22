@@ -279,6 +279,7 @@ pub struct FrameParams {
     pub occlusion_enabled: bool,
     pub light_view_proj: glam::Mat4,
     pub clear_color: Color,
+    pub biome: crate::biome::BiomeUniform,
 }
 
 /// Meshes drawn in one pass, grouped by pipeline. All meshes are in world space.
@@ -315,6 +316,7 @@ pub struct SceneRenderer {
     shadow_view: TextureView,
     camera_buffer: Buffer,
     scene_buffer: Buffer,
+    biome_buffer: Buffer,
     camera_bind_group: BindGroup,
     shadow_bind_group: BindGroup,
     atlas_layout: BindGroupLayout,
@@ -351,6 +353,16 @@ impl SceneRenderer {
                     },
                     count: None,
                 },
+                BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: ShaderStages::VERTEX | ShaderStages::FRAGMENT,
+                    ty: BindingType::Buffer {
+                        ty: BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -362,6 +374,12 @@ impl SceneRenderer {
         let scene_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tidal-scene-uniform"),
             size: SCENE_UNIFORM_BYTES as u64,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let biome_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("tidal-biome-uniform"),
+            size: crate::biome::BIOME_UNIFORM_BYTES as u64,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -390,6 +408,7 @@ impl SceneRenderer {
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: camera_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: scene_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: biome_buffer.as_entire_binding() },
             ],
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -529,6 +548,7 @@ impl SceneRenderer {
             shadow_view,
             camera_buffer,
             scene_buffer,
+            biome_buffer,
             camera_bind_group,
             shadow_bind_group,
             atlas_layout,
@@ -648,6 +668,7 @@ impl SceneRenderer {
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
         queue.write_buffer(&self.scene_buffer, 0, bytemuck::bytes_of(&scene));
+        queue.write_buffer(&self.biome_buffer, 0, bytemuck::bytes_of(&params.biome));
 
         if params.occlusion_enabled {
             let mut shadow_pass = encoder.begin_render_pass(&RenderPassDescriptor {
