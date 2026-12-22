@@ -105,7 +105,8 @@ doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewp
 <style>body{margin:0;background:#081323}button,select{font:inherit}*{box-sizing:border-box}</style>'''
 doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
 if public:doc+='<!-- '+(web/'vendor/fflate-LICENSE.txt').read_text()+' -->'
-doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+ui
+if public:from offline_modules import portable_importmap
+doc+=(portable_importmap(imports) if public else '<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>')+ui
 doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'
 if public:
     doc+='import {packedBirdBytes} from "tidal-offline-bird";globalThis.tidalBirdBytes=packedBirdBytes(globalThis.maps,'+str(len(bird))+');'

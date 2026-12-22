@@ -35,4 +35,8 @@ test('detail tile recovery stays local, bounded and offline-safe',async t=>{
  now+=60000;update(.85,.85);assert.equal(calls.length,moved)
  ground.dispose();const closed=calls.length;active.onerror();update(.65,.55)
  assert.equal(calls.length,closed)
+ // Embedded packs stay offline regardless of the module URL scheme. No coordinate-based URL.
+ replace('maps',{})
+ const embedded=localGround({DataTexture:class{dispose(){}},Vector2:V,Vector4:V},{dataset:{}})
+ embedded.update(.36,.5,.1);embedded.update(.85,.85,.1);assert.equal(calls.length,closed);embedded.dispose()
 })
