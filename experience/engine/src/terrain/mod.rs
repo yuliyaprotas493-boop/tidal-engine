@@ -88,6 +88,7 @@ pub struct Terrain {
     bounds: TileBounds,
     rtin: Option<MartiniRtin>,
     surface: Vec<Vec<[[f32;3];3]>>,
+    regular: Option<(usize, Vec<[f32;3]>)>,
 }
 
 impl Terrain {
@@ -98,6 +99,7 @@ impl Terrain {
             bounds: TileBounds::FINLAND_SAMPLE,
             rtin: None,
             surface: Vec::new(),
+            regular: None,
         }
     }
 
@@ -127,6 +129,7 @@ impl Terrain {
             bounds,
             rtin: Some(MartiniRtin::new(grid)),
             surface: Vec::new(),
+            regular: None,
         })
     }
 
@@ -208,6 +211,7 @@ impl Terrain {
     }
 
     pub fn bind_surface(&mut self, tris: impl Iterator<Item=[[f32;3];3]>) {
+        self.regular = None;
         self.surface = vec![Vec::new();4096];
         for tri in tris {
             let cells = tri.map(|v| self.cell(v[0],v[2]));
@@ -221,20 +225,50 @@ impl Terrain {
         }
     }
 
-    pub fn mesh_y(&self, x:f32,z:f32) -> Option<f32> {
-        let (i,j) = self.cell(x,z);
-        for &[a,b,c] in self.surface.get(j*64+i)? {
-            let ux=b[0]-a[0]; let uz=b[2]-a[2];
-            let vx=c[0]-a[0]; let vz=c[2]-a[2];
-            let det=ux*vz-uz*vx;
-            if det.abs()<1e-7 {continue;}
-            let s=((x-a[0])*vz-(z-a[2])*vx)/det;
-            let t=((z-a[2])*ux-(x-a[0])*uz)/det;
-            if s>=-1e-6 && t>=-1e-6 && s+t<=1.000001 {
-                return Some(a[1]+s*(b[1]-a[1])+t*(c[1]-a[1]));
+    /// Bind an unmodified mesh produced by mesh(self.tile_bounds(), segments).
+    /// Keep its original row-major grid instead of duplicating faces in 4,096 bins.
+    pub(crate) fn bind_regular_grid(&mut self, grid: TerrainMesh) {
+        debug_assert_eq!(grid.vertices.len(), (grid.side_vertices as usize).pow(2));
+        self.surface.clear();
+        self.regular = Some((grid.side_vertices as usize, grid.vertices));
+    }
+
+    pub fn mesh_y(&self, x: f32, z: f32) -> Option<f32> {
+        if let Some((side, grid)) = &self.regular {
+            let n = *side - 1;
+            let at = |v: f32, a: f32, b: f32| (((v-a)*n as f32/(b-a)) as usize).min(n-1);
+            let i = at(x,self.bounds.min_x,self.bounds.max_x);
+            let j = at(z,self.bounds.min_z,self.bounds.max_z);
+            let face = |i: usize, j: usize| {
+                let k=j*side+i;
+                let (a,b,c,d)=(grid[k],grid[k+1],grid[k+side],grid[k+side+1]);
+                sample_face(a,c,b,x,z).or_else(|| sample_face(b,c,d,x,z))
+            };
+            let k = j*side+i;
+            let (a,d) = (grid[k],grid[k+side+1]);
+            // Away from cell boundaries, the original barycentric tolerance cannot
+            // select a neighbour. Both diagonals are still tested in authored order.
+            let mx=(d[0]-a[0])*0.001; let mz=(d[2]-a[2])*0.001;
+            if x>a[0]+mx && x<d[0]-mx && z>a[2]+mz && z<d[2]-mz {
+                return face(i,j);
             }
+            // At edges reproduce the original coarse-bin candidate list and
+            // insertion order, including its epsilon and out-of-bounds behaviour.
+            let (cx,cz)=self.cell(x,z);
+            for row in j.saturating_sub(1)..=(j+1).min(n-1) {
+                for col in i.saturating_sub(1)..=(i+1).min(n-1) {
+                    let k=row*side+col;
+                    let (a,d)=(grid[k],grid[k+side+1]);
+                    let (x0,z0)=self.cell(a[0],a[2]);
+                    let (x1,z1)=self.cell(d[0],d[2]);
+                    if cx<x0 || cx>x1 || cz<z0 || cz>z1 {continue;}
+                    if let Some(y)=face(col,row) {return Some(y);}
+                }
+            }
+            return None;
         }
-        None
+        let (i,j) = self.cell(x,z);
+        self.surface.get(j*64+i)?.iter().find_map(|&[a,b,c]| sample_face(a,b,c,x,z))
     }
 
     pub fn source_height(&self, x: f32, z: f32) -> f32 {
@@ -300,6 +334,19 @@ impl Terrain {
     }
 }
 
+#[inline]
+fn sample_face(a:[f32;3],b:[f32;3],c:[f32;3],x:f32,z:f32) -> Option<f32> {
+    let ux=b[0]-a[0]; let uz=b[2]-a[2];
+    let vx=c[0]-a[0]; let vz=c[2]-a[2];
+    let det=ux*vz-uz*vx;
+    if det.abs()<1e-7 {return None;}
+    let s=((x-a[0])*vz-(z-a[2])*vx)/det;
+    let t=((z-a[2])*ux-(x-a[0])*uz)/det;
+    if s>=-1e-6 && t>=-1e-6 && s+t<=1.000001 {
+        Some(a[1]+s*(b[1]-a[1])+t*(c[1]-a[1]))
+    } else {None}
+}
+
 fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
@@ -311,6 +358,30 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regular_surface_matches_original_at_interiors_diagonals_edges_and_outside() {
+        let bounds=TileBounds{min_x:-4550.0,max_x:4550.0,min_z:-4550.0,max_z:4550.0};
+        let heights:Vec<f32>=(0..129*129).map(|i| ((i*37%889) as f32)*0.125).collect();
+        let field=Terrain::from_height_grid(bounds,HeightGrid::new(129,heights).unwrap()).unwrap();
+        let grid=field.mesh(bounds,192);
+        let mut exact=field.clone();
+        exact.bind_surface(grid.indices.chunks_exact(3).map(|t| [
+            grid.vertices[t[0] as usize],grid.vertices[t[1] as usize],grid.vertices[t[2] as usize]
+        ]));
+        let mut fast=field; fast.bind_regular_grid(grid);
+        let check=|x:f32,z:f32| assert_eq!(exact.mesh_y(x,z).map(f32::to_bits),
+            fast.mesh_y(x,z).map(f32::to_bits),"at {x:?}, {z:?}");
+        let mut r=0x12345678u32;
+        let mut rand=||{r=r.wrapping_mul(1664525).wrapping_add(1013904223);r as f32/u32::MAX as f32};
+        for _ in 0..120_000 {check(rand()*10100.-5050.,rand()*10100.-5050.)}
+        let (_,verts)=fast.regular.as_ref().unwrap();
+        for j in (0..=192).step_by(2) {for i in (0..=192).step_by(2) {
+            let [x,_,z]=verts[j*193+i];
+            for dx in [-0.00049_f32,-0.00003,0.0,0.00003,0.00049] {for dz in [-0.00003,0.0,0.00003] {check(x+dx,z+dz);}}
+            if i<192 && j<192 {let [x1,_,z1]=verts[(j+1)*193+i+1];check((x+x1)*0.5,(z+z1)*0.5);}
+        }}
+    }
 
     #[test]
     fn mesh_height_interpolates_and_preserves_source() {
