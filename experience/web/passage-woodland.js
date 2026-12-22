@@ -390,3 +390,77 @@ if(sp>.78){
  }
  return {positions,update,field,closeGeom}
 }
+
+// Cached ground irradiance from this forest's actual rendered stem sites and
+// species projections. Not an observation of sunlight or the 2014 route.
+// 84 m square, 0.328125 m/texel. The center advances in whole 64-pixel
+// steps on a single fixed WGS84 lattice, not in camera-latitude-dependent meters.
+const woodL=84, woodStep=woodL/4, woodSy=1/1000755;
+
+export function woodSunGrid(u,v,woodSx){
+ const ix=Math.round(u/woodSx/woodStep),iy=Math.round(v/woodSy/woodStep);
+ return [ix,iy,ix*woodStep*woodSx,iy*woodStep*woodSy]
+}
+export function forestSun(T,U,tex,rootField,floor,canopy,renderer,{region:STAND,direct:cloudDirectRatio}){
+ const woodSx=1/(2001510*Math.cos((STAND.south+STAND.north)*Math.PI/360));
+ const N=256,L=woodL;U.woodSunRect={value:new T.Vector4()};U.woodSunGain={value:0};
+ let owned=null,last='',count=0,prior=null;
+ function release(){if(prior){if(U.siteCast.value===owned?.target.texture)U.siteCast.value=prior;prior=null;}U.woodSunGain.value=0;}
+ function init(){
+  const target=new T.WebGLRenderTarget(N,N,{format:T.RedFormat,type:T.UnsignedByteType,depthBuffer:false,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+  target.texture.generateMipmaps=false;
+  const geo=new T.InstancedBufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0,-1,-1,1,1,-1,1,1,1,1,-1,1,1],3));geo.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
+  const un={atlas:{value:tex},axis:{value:new T.Vector2()}};
+  const mat=new T.ShaderMaterial({uniforms:un,transparent:true,side:T.DoubleSide,forceSinglePass:true,depthTest:false,depthWrite:false,vertexShader:`
+   attribute vec4 crown,detail,root;uniform vec2 axis;uniform sampler2D atlas;varying vec2 tile;varying float kind;void main(){
+    vec2 a=vec2(axis.y,-axis.x),b=axis;
+    vec2 p;kind=position.z;
+    if(kind<.5){
+      float i=detail.x;vec4 hull=texelFetch(atlas,ivec2(120+int(i),833),0);
+      // Cap only empty corners. The far/small branches must retain their widest mip footprint.
+      vec2 spare=vec2(.48*84./256.)/max(crown.zw,vec2(.003));
+      vec2 uv=mix(max(vec2(0.),hull.xy-spare),min(vec2(1.),hull.zw+spare),position.xy*.5+.5);
+      p=crown.xy+(uv.x*2.-1.)*crown.z*a+(uv.y*2.-1.)*crown.w*b;
+      tile=(vec2(mod(i,12.),1.-floor(i/12.))*64.+uv*63.+vec2(.5,64.5))/vec2(768.,834.);
+    }else{
+      float t=.5+.5*position.y; p=root.xy+axis*(t*root.z)+a*(position.x*mix(root.w,root.w*.62,t));tile=position.xy;
+    }gl_Position=vec4(p*(2./84.),0.,1.);
+   }`,fragmentShader:`uniform sampler2D atlas;varying vec2 tile;varying float kind;void main(){
+    float t=kind<.5?.76*texture2D(atlas,tile).a:.94*(1.-smoothstep(.52,1.,abs(tile.x)));
+    gl_FragColor=vec4(1.,1.,1.,t);
+   }`});
+  const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;const scene=new T.Scene();scene.add(mesh);owned={un,target,geo,mat,scene,cam:new T.Camera(),saved:new T.Color(),cap:0};return owned;
+ }
+ function reserve(z,n){if(n<=z.cap)return;let cap=64;while(cap<n)cap*=2;if(z.cap)z.geo.dispose();z.cap=cap;for(const name of ['crown','detail','root']){const a=new T.InstancedBufferAttribute(new Float32Array(4*cap),4);a.setUsage(T.DynamicDrawUsage);z.geo.setAttribute(name,a);z[name]=a;}}
+ function update(u,v,h,solar,weather,version){
+ if(!canopy?.active||U.siteCastPower.value>.001||weather?.source!=='teaching-simulation'||!Number.isFinite(weather.cloudBaseM)||!Number.isFinite(weather.cloudCover)||!Number.isFinite(weather.rainMmH)||!Number.isFinite(solar?.az)||!Number.isFinite(solar?.up)||!Number.isFinite(h)||h>60||solar.up<.19)return;
+ const lon=15+18*u,lat=51+9*v,bd=Math.min((lon-STAND.west)*111200*Math.cos(lat*Math.PI/180),(STAND.east-lon)*111200*Math.cos(lat*Math.PI/180),(lat-STAND.south)*111200,(STAND.north-lat)*111200);
+ const direct=cloudDirectRatio(weather,U.eye.value),gain=Math.max(0,Math.min(1,bd/110))*Math.max(0,Math.min(1,(direct-.12)/.88))*Math.min(1,(solar.up-.19)*5)*Math.min(1,(60-h)/20);if(gain<.035)return;
+ const [ix,iy,cu,cv]=woodSunGrid(u,v,woodSx),Sx=woodSx,Sy=woodSy;
+ const k=180/Math.PI,iaz=Math.round(solar.az*k*2),iel=Math.round(Math.asin(solar.up)*k*2);
+ const az=iaz*.5/k,el=iel*.5/k;
+ const key=ix+'/'+iy+'/'+iaz+'/'+iel+'/'+version;
+ if(key!==last){count=0;const rt=1/Math.tan(el),dx=-Math.sin(az),dy=-Math.cos(az),cand=rootField.around(cu,cv,Math.min(180,L*.72+34*rt+12));
+  if(cand.length){const z=owned||init();reserve(z,cand.length);const M=L/2;
+   for(const {s} of cand){const x=(s.u-cu)/Sx,y=(s.v-cv)/Sy,hs=s.R/10,vs=s.H/52,halfA=32*hs,halfB=32*Math.hypot(hs,rt*vs);
+    if(halfA<.15||halfB<.15)continue;const ex=Math.abs(dy)*halfA+Math.abs(dx)*halfB,ey=Math.abs(dx)*halfA+Math.abs(dy)*halfB;
+    let shift=rt*s.H*.5,cx=x+dx*shift,cy=y+dy*shift;
+    if(Math.abs(cx)>M+ex+3||Math.abs(cy)>M+ey+3)continue;
+    shift=rt*(s.g+.37+.5*s.H-floor(cu+cx*Sx,cv+cy*Sy));if(shift<0)continue;cx=x+dx*shift;cy=y+dy*shift;
+    if(Math.abs(cx)>M+ex||Math.abs(cy)>M+ey)continue;
+    const idx=(s.sp*2+(s.colour>=.5?1:0))*4+Math.min(3,Math.round(Math.atan2(hs,rt*vs)*6/Math.PI));z.crown.setXYZW(count,cx,cy,halfA,halfB);z.detail.setXYZW(count,idx,0,0,0);
+    // The basal bole of the existing tree template begins below the ground.
+    z.root.setXYZW(count,x,y,Math.max(0,.38*s.H)*rt,.057*s.R);count++;
+   }
+   if(count){for(const a of [z.crown,z.detail,z.root]){a.clearUpdateRanges();a.addUpdateRange(0,count*4);a.needsUpdate=true}
+    z.geo.instanceCount=count;z.un.axis.value.set(dx,dy);const old=renderer.getRenderTarget(),alpha=renderer.getClearAlpha(),auto=renderer.autoClear;renderer.getClearColor(z.saved);
+    try{renderer.autoClear=false;renderer.setRenderTarget(z.target);renderer.setClearColor(0,0);renderer.clear(true,false,false);renderer.render(z.scene,z.cam)}
+    finally{renderer.setRenderTarget(old);renderer.setClearColor(z.saved,alpha);renderer.autoClear=auto}
+    U.woodSunRect.value.set(cu,cv,1/(Sx*L),1/(Sy*L));
+   }
+  }
+ }
+ last=key;U.woodSunGain.value=count?gain:0;if(count){prior=U.siteCast.value;U.siteCast.value=owned.target.texture;}
+ }
+ return {update,release,dispose(){release();if(owned){owned.target.dispose();owned.geo.dispose();owned.mat.dispose()}}}
+}
