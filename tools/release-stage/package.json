@@ -1,0 +1,11 @@
+{
+  "name": "tidal-release-stage",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test rewrite.test.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.14.1"
+  }
+}
