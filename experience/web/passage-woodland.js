@@ -42,7 +42,8 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
   vec3 dir=normalize(eyeRay);return vec4((horizon(dir)+airglow(dir))*(1.-tr),tr);
  }
 `:'vec4 woodlandAir(vec3 eyeRay){return vec4(0.,0.,0.,1.);}'
- const vertex=`${weatherDecl}
+ const vertex=`${inputs.habitatShader||''}
+ ${weatherDecl}
  ${canopyPass}
  #ifdef VOLUME
  attribute vec4 grove,genome;
@@ -75,6 +76,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   vec4 edge=textureLod(biomes,st,0.);
   vec4 detailCover=textureLod(detailMap,(st-detailBounds.xy)*detailBounds.zw,0.);
   if(detailCover.a>.1)edge=mix(edge,detailCover,tileBlend(st));
+  ${inputs.habitatShader?'nativeGrove(st,edge);':''}
   float extent=smoothstep(.24,.87,edge.r)*(1.-smoothstep(.08,.38,edge.g));
   extent*=1.-smoothstep(.62+.68*density,1.12+1.45*density,length(offset));
   if(vertical>600.)extent*=1.-smoothstep(1270.,1480.,altitude+stand*72.);
@@ -370,7 +372,7 @@ if(sp>.78){
     // Opaque grove impostors cannot faithfully erase a single off-limits
     // stem. Only actually conflicting stands use masked individual trees,
     // including the distant LOD. Neighbouring unconflicted forests stay cheap.
-    const blocked=footprints?field.excluded(a,b):0
+    const blocked=(footprints?field.excluded(a,b):0)|(d2<r1*r1&&inputs.habitat?field.habitatMask(a,b):0)
     if(!blocked&&(d2>=r1*r1||ordinary>=max)){i++;continue}
     if(used>=reserve)grow()
     if(!blocked)ordinary++

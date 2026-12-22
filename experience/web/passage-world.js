@@ -9,6 +9,8 @@ import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
+import {riisaStudyCover} from './study-cover.mjs'
+import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {makeChaseArm,projectWorldOffset} from './passage-camera.js'
@@ -231,6 +233,7 @@ void main(){
 }`
 
 const ground=`
+${studyHabitatGLSL}
 uniform sampler2D landmarks,siteRoad;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
 void main(){
@@ -254,6 +257,7 @@ void main(){
   (1.-smoothstep(4.4,5.1,dist))*smoothstep(.02,.24,patchData.a);
  layers=mix(layers,vec4(patchData.rgb,smoothstep(.52,.91,patchData.a)),blend);
  wet=mix(wet,1.-smoothstep(.26,.49,patchData.a),blend);
+ float observedBog;float habitatMix=studyHabitat(uv0,dist,layers,wet,observedBog);
  // A small public vector survey, not an aerial photograph or a flight record.
  // Attribute only the categories covered by the source; outside it preserve
  // the regional teaching palette and all real land-cover observations.
@@ -469,7 +473,13 @@ void main(){
   c=mix(c,lake,water);
   // 积水与草甸交错，避免把一整格湿地画成水塘。
   float pools=smoothstep(.35,.75,.48*textureFine+.36*grove+.16*coarse);
-  c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83);
+  c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83*(1.-observedBog));
+  // Sphagnum / graminoid colour is illustrative; only the habitat polygon is data.
+  // It is not a 2014 observation, a species inventory or a record of a pool.
+  vec3 bog=mix(vec3(.073,.072,.030),vec3(.170,.132,.060),.55*grove+.45*textureFine);
+  bog*=.80+.25*coarse+.13*textureFine;
+  c=mix(c,bog,observedBog*(1.-water));
+
  }
  c=mix(vec3(.027,.045,.064)*(.45+daylight),c,smoothstep(.01,.19,mask));
  // Shared, periodically rebuilt footprint from the actual local roof and wall triangles.
@@ -744,14 +754,17 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  grainMap.wrapS=grainMap.wrapT=T.RepeatWrapping
  grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
- const nearby=localGround(T,canvas)
+ const nearby=localGround(T,canvas);
+ const study=riisaStudyCover(T,publicTeaching&&!alpine);
+ const studyAt=(u,v)=>study.sample(15+18*u,51+9*v);
+ const mappedCover=(u,v)=>studyAt(u,v)||nearby.objectAt(u,v);
  const marks=new Uint8Array(512*512)
  const contact=new T.DataTexture(marks,512,512,T.RedFormat)
  contact.minFilter=contact.magFilter=T.LinearFilter
  contact.needsUpdate=true
  const contactOrigin=new T.Vector2()
  const updateContact=contactShadows(marks)
- const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
+ const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
@@ -844,8 +857,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
  const stemMetadata=readStemRows(woodland.image)
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,footprints:()=>village.woodFootprints(stemMetadata),floor:sampleFloor,eye:()=>un.eye.value,
-    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&nearby.objectAt(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints:()=>village.woodFootprints(stemMetadata),floor:sampleFloor,eye:()=>un.eye.value,
+    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&mappedCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
  const forest=forestSafety(trees.field,sampleFloor,alpine)
  trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
@@ -1064,8 +1077,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
   if(publicTeaching&&!alpine)nearby.update(u,v,dt)
+  if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:nearby.objectAt,alpine)
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:mappedCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
   const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h)
   if(nearCount!==lastNear){
@@ -1091,7 +1105,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    }
   }else un.lowPass.value=0
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
-  return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
+  return (!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
@@ -1099,7 +1113,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   treeSweep:trees.sweep,
   dispose(){
   disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  contact.dispose();street.dispose();nearby.dispose()
+  contact.dispose();street.dispose();nearby.dispose();study.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
