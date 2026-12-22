@@ -14,6 +14,7 @@ float tileBlend(vec2 st){
  return detailWeights[int(clamp(d.x+2.*d.y,0.,3.))];
 }
 uniform sampler2D detailMap,cover,relief,biomes,grainMap,materials,woodland;
+uniform float handNear;
 uniform vec2 wind;
 uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
 uniform float sidereal,vertical;
@@ -361,13 +362,18 @@ function escortMesh(scene,un){
  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
  g.setAttribute('slotId',new T.Float32BufferAttribute(ids,1))
  g.setAttribute('tone',new T.Float32BufferAttribute(tones,1))
- const angle={value:0},bank={value:0}
+ const angle={value:0},bank={value:0},worldFrame={value:false}
+ const orient=Array.from({length:7},()=>new T.Vector2(1,0))
+ const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{slots:{value:slots},angle,bank,daylight:un.daylight,twilight:un.twilight},
+  side:T.DoubleSide,uniforms:{slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
   vertexShader:`
    attribute float slotId,tone;
    uniform vec4 slots[7];
    uniform float angle,bank;
+   uniform bool worldFrame;
+   uniform vec2 orient[7];
+   uniform vec3 anchor;
    varying float ink;
    void main(){
     vec4 s=slots[int(slotId)];
@@ -379,9 +385,15 @@ function escortMesh(scene,un){
     v.x*=1.-(.17+.16*wrist)*s.w*s.w;
     v.z+=wrist*(.047+.13*s.w);
     v.y-=.053*s.w;
-    v+=s.xyz;
-    v.xz=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*v.xz;
-    v.z-=4.65;
+    if(worldFrame){
+     vec2 a=orient[int(slotId)];
+     v.xz=mat2(a.x,-a.y,a.y,a.x)*v.xz;
+     v+=s.xyz+anchor;
+    }else{
+     v+=s.xyz;
+     v.xz=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*v.xz;
+     v.z-=4.65;
+    }
     ink=tone*(.85+.22*s.w);
     gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);
    }`,
@@ -395,9 +407,35 @@ function escortMesh(scene,un){
  }))
  mesh.frustumCulled=false
  scene.add(mesh)
- return (enabled,time,wind,turn,side,pilot,effort)=>{
-  mesh.visible=enabled
-  if(!enabled)return
+ return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect)=>{
+  worldFrame.value=!!wild
+  mesh.visible=!!wild||enabled
+  if(!mesh.visible)return
+  if(wild){
+   // Same eye, focal length and hero camera anchor as FlightLayer.draw.
+   // Rotate world offsets once into camera-heading space, not with the player.
+   const sn=Math.sin(heading),cs=Math.cos(heading),f=Math.tan(.66/2)
+   const range=.83*(rangeScale??1)*5.6*Math.max(1,1.24/aspect)
+   viewRotation.setFromEuler(viewAngles.set(pitch,-look,roll,'YXZ'));viewInverse.copy(viewRotation).invert()
+   anchor.set(0,-range*.058,-range).applyQuaternion(viewRotation)
+   bank.value=wild.slots[0].bank;let visible=false
+   for(const q of wild.slots){
+    const i=q.id,attitude=heading-q.heading
+    orient[i].set(Math.cos(attitude),Math.sin(attitude))
+    const x=q.east*cs-q.north*sn,z=-(q.east*sn+q.north*cs)
+    const phase=escortSlot(i,time,wind,0,0)
+    slots[i].set(x,q.up,z,phase.beat)
+    screenPoint.set(x,q.up,z).add(anchor).applyQuaternion(viewInverse)
+    const depth=-screenPoint.z
+    q.screenX=depth>.08?screenPoint.x/(depth*f*aspect):null
+    q.screenY=depth>.08?screenPoint.y/(depth*f):null
+    q.visible=depth>.08&&depth<90000&&Math.abs(q.screenX)<=1&&Math.abs(q.screenY)<=1
+    q.screenRadius=q.visible?.91/(depth*f):0
+    visible ||= depth>-.95&&depth<90000
+   }
+   mesh.visible=visible
+   return
+  }
   angle.value=side;bank.value=turn
   slots.forEach((slot,i)=>{
    const p=escortSlot(i,time,wind,turn,effort)
@@ -484,6 +522,28 @@ export async function makeWorld(canvas,alpine=false){
  const terrain=new Uint8Array(1536*1280)
  for(let i=0;i<terrain.length;i++)terrain[i]=rgba[4*i]
  raster.width=raster.height=1
+ // Cache a few native-resolution DEM windows only while the player is hand-flying.
+ // GPU relief reads texel centres, north up. Sample the same bytes and bilinear
+ // footprint here; the surrounding high-water safety envelope is not a ground level.
+ let probe,probeCtx,wasHand=false
+ const probes=new Map()
+ function sampleFloor(u,v){
+  const image=dem.image,w=image.width,h=image.height,S=32
+  const x=T.MathUtils.clamp(u*w-.5,0,w-1),y=T.MathUtils.clamp((1-v)*h-.5,0,h-1)
+  const x0=Math.floor(x),y0=Math.floor(y),tx=x0>>5,ty=y0>>5,key=ty*Math.ceil(w/S)+tx
+  let a=probes.get(key)
+  if(!a){
+   if(!probe){probe=document.createElement('canvas');probe.width=probe.height=S+1;probeCtx=probe.getContext('2d',{willReadFrequently:true})}
+   const sx=tx*S,sy=ty*S,nx=Math.min(S+1,w-sx),ny=Math.min(S+1,h-sy)
+   probeCtx.drawImage(image,sx,sy,nx,ny,0,0,nx,ny)
+   a=probeCtx.getImageData(0,0,S+1,S+1).data
+   if(probes.size>=8)probes.delete(probes.keys().next().value)
+   probes.set(key,a)
+  }
+  const i=4*((y0%S)*(S+1)+x0%S),j=i+(x0+1<w?4:0),k=(y0+1<h?4*(S+1):0)
+  const fx=x-x0,fy=y-y0
+  return ((a[i]+(a[j]-a[i])*fx)*(1-fy)+(a[i+k]+(a[j+k]-a[i+k])*fx)*fy)*(alpine?11:2)
+ }
  const grain=new Uint8Array(512*512)
  let seed=3104
  for(let j=0;j<grain.length;j++){
@@ -516,7 +576,7 @@ export async function makeWorld(canvas,alpine=false){
  }
  const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
- un.vertical={value:alpine?2805:510}
+ un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const escort=escortMesh(layer.scene,un)
@@ -541,8 +601,8 @@ export async function makeWorld(canvas,alpine=false){
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
-  float r=.02+uv.y*uv.y*53.;
-  vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+.95,r*.45),r);
+  float r=mix(.02,.00035,handNear)+uv.y*uv.y*53.;
+  vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+mix(.95,.040,handNear),r*.45),r);
   vec2 st=mapUV(p);
   float h=groundHeight(st,p)*.001;
   ${alpine?` vec2 raw=textureLod(biomes,st,0.).ba*255.-128.;
@@ -733,29 +793,50 @@ export async function makeWorld(canvas,alpine=false){
   un.cloudSun.value.set(Math.sin(p.sun.az)*slope,Math.cos(p.sun.az)*slope,T.MathUtils.smoothstep(up,-.00465,.00465))
   un.dawn.value=Math.max(0,Math.cos(p.sun.az-Math.PI/2))*Math.exp(-((up+.06)**2)/.014)
   const altitude=Math.max(560,p.cameraHeight??1140)
-  if(p.manual||alpine||p.descent>0){
+  un.handNear.value=0
+  if(p.manual){
+   const {x:cu,y:cv}=un.origin.value
+   const floor=sampleFloor(cu,cv),speed=Math.max(0,Math.min(420,p.speed||0)),reach=.036+speed*(.0032+.0019*T.MathUtils.smoothstep(speed,45,320))
+   const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
+   let target=floor+6,safeSpeed=speed
+   // Look along the flight path rather than lifting the bird for the entire
+   // surrounding mountainside. Distances are km, clearance is metres.
+   const steps=Math.max(2,Math.ceil(reach/.071))
+   for(let i=1;i<=steps;i++){
+    const d=reach*i/steps
+    const future=sampleFloor(cu+dx*d,cv+dy*d)+6
+    const rise=future-Math.max(p.altitude,floor+6)
+    if(rise>2)safeSpeed=Math.min(safeSpeed,12*d*1000/rise)
+    const front=future-d*210
+    const blend=1-T.MathUtils.smoothstep(i/steps,.76,1.)
+    target=Math.max(target,floor+6+(front-floor-6)*blend)
+   }
+   // Brake only when continuing on this bearing would outrun feasible climb.
+   // The player keeps the controls; level water, high flight and playback are unaffected.
+   p.terrainSpeed=safeSpeed<speed-.1?Math.max(8,speed-18*Math.max(0,dt),safeSpeed):null
+   const near=floor+6
+   localFloor=dt&&wasHand?Math.max(near,T.MathUtils.damp(localFloor,target,6,dt)):target
+   const safe=Math.max(near,localFloor)
+   p.avoid=p.altitude<safe
+   p.altitude=Math.max(p.altitude,safe)
+   p.clearance=p.altitude-floor;un.eye.value=p.altitude
+   p.descent=1-T.MathUtils.smoothstep(p.clearance,150,590)
+   un.handNear.value=1-T.MathUtils.smoothstep(p.clearance,16,85)
+  }else if(alpine||p.descent>0){
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
    const groundAt=r=>terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1)
-   const floor=groundAt(0)
-   const reach=p.manual ? .18+p.speed*.002:.38
-   const target=Math.max(floor,groundAt(reach*.5)-8,groundAt(reach)-18)
+   const floor=groundAt(0),target=Math.max(floor,groundAt(.19)-8,groundAt(.38)-18)
    localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,3,dt)):target
-   if(p.manual){
-    const safe=Math.max(floor+78,localFloor+72)
-    p.avoid=p.altitude<safe
-    p.altitude=Math.max(p.altitude,safe)
-    p.clearance=p.altitude-floor
-    un.eye.value=p.altitude
-    p.descent=1-T.MathUtils.smoothstep(p.clearance,150,590)
-   }else un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
+   un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
   }else{localFloor=0;un.eye.value=altitude}
+  wasHand=!!p.manual
   canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
   const wind=passageWind(hours,p.yaw)
   un.wind.value.set(wind.x,wind.y)
   const turn=steady?0:lag
-  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0)
-  canvas.dataset.escort=p.escort?'7':'0'
+  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h)
+  canvas.dataset.escort=p.wildFlock||p.escort?'7':'0'
   canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
   un.pitch.value=pitch
@@ -792,7 +873,8 @@ export async function makeWorld(canvas,alpine=false){
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
-  disposed=true;contact.dispose();nearby.dispose()
+  disposed=true;probes.clear();if(probe)probe.width=probe.height=1
+  contact.dispose();nearby.dispose()
   layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
