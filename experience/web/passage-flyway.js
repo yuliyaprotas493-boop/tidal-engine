@@ -21,7 +21,7 @@ function free(root){
   for(const mat of [].concat(o.material||[])){all.add(mat);for(const t of Object.values(mat))if(t?.isTexture)all.add(t)}});
  for(const obj of all)obj?.dispose();
 }
-export function wetlandFlock(layer){
+export function wetlandFlock(layer,ready){
  const host=new T.Group(),projected=new T.Vector3(),point=new T.Vector3(),actors=[];
  let halted=false,pending=false,retryAt=0;
  const react=[1,-1,1].map(sign=>({side:0,rise:0,roll:0,sign}));
@@ -39,6 +39,7 @@ export function wetlandFlock(layer){
     root.rotation.y+=Math.PI/2;pivot.add(root);host.add(pivot);
     actors.push({pivot,root,mixer,beat:mixer.clipAction(beat).play(),glide:mixer.clipAction(glide).play()});
    }
+   ready?.();
   }).catch(()=>{if(!halted)retryAt=performance.now()+60000}).finally(()=>{pending=false});
  }
  return {draw(pass,chase,heightAt,subjectY,heading,pilot=null,dt=0){

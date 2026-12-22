@@ -260,24 +260,47 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         n = normalize(n0);
     }
 
-    // V25: Root-to-tip biome-matched grass palette (fresh base -> sun-cured/frosted tips, single sRGB->linear)
-    let nz = noise2(wp.xz * 0.35 + vec2<f32>(0.0, scene.time_params.x * 0.05));
-    let macro_g = noise2(wp.xz * 0.045 + vec2<f32>(11.2, -7.4));
+    // V49: Botanically calibrated linear chlorophyll palette (fixes double-gamma pale-beige washout)
+    let nz = noise2(wp.xz * 0.42 + vec2<f32>(0.0, scene.time_params.x * 0.04));
+    let clump = noise2(wp.xz * 2.15 + vec2<f32>(5.7, 1.3));
+    let macro_g = noise2(wp.xz * 0.048 + vec2<f32>(11.2, -7.4));
     let tip_blend = clamp(input.aux, 0.0, 1.0);
-    let bio_root = biome.ground_main.rgb * 1.32;
-    let bio_tip  = biome.ground_high.rgb * 1.24;
-    let bio_base = mix(bio_root, bio_tip, tip_blend * 0.58 + macro_g * 0.24);
-    let bio_tint = mix(bio_base, input.color, clamp(biome.ground_high.w * 0.82, 0.18, 0.86));
-    let albedo = bio_tint * (0.90 + 0.20 * nz);
+
+    // Biome ground uniforms are unencoded sRGB in BiomeUniform; convert once to linear!
+    let bio_main_lin = srgb_to_linear(biome.ground_main.rgb);
+    let bio_high_lin = srgb_to_linear(biome.ground_high.rgb);
+    let bio_low_lin  = srgb_to_linear(biome.ground_low.rgb);
+
+    // Rich dark mossy base -> lush emerald mid-blade -> sun-cured golden-olive tips
+    let bio_root = mix(bio_low_lin * 0.62, bio_main_lin * 0.48, 0.55);
+    let bio_mid  = bio_main_lin * vec3<f32>(0.78, 1.04, 0.64);
+    let bio_tip  = mix(bio_mid * 1.24, bio_high_lin * vec3<f32>(1.06, 0.98, 0.62), 0.44);
+    var bio_blade = mix(bio_root, bio_mid, smoothstep(0.0, 0.55, tip_blend));
+    bio_blade = mix(bio_blade, bio_tip, smoothstep(0.45, 1.0, tip_blend));
+
+    // Patchy autumn straw / seed-head warmth on dry hummocks
+    let dry_patch = smoothstep(0.56, 0.90, macro_g * 0.68 + clump * 0.32);
+    let straw_lin = srgb_to_linear(vec3<f32>(0.54, 0.45, 0.22));
+    bio_blade = mix(bio_blade, straw_lin, dry_patch * pow(tip_blend, 1.35) * 0.52);
+
+    // Blend with per-species linear vertex color (input.color is already srgb_to_linear from Vertex::new)
+    let vtx_weight = clamp(biome.ground_high.w * 0.54, 0.14, 0.56);
+    let bio_tint = mix(bio_blade, input.color, vtx_weight);
+    let albedo = bio_tint * (0.82 + 0.34 * nz) * (0.88 + 0.24 * clump);
 
     let hemi = hemisphere_ambient(n);
-    let ndotl = max(dot(n, sun_dir), 0.0);
+    // Soft wrap diffuse lighting for thin cylindrical/ribbon grass blades
+    let raw_ndotl = dot(n, sun_dir);
+    let ndotl = clamp((raw_ndotl + 0.28) / 1.28, 0.0, 1.0);
     let view_dir = normalize(wp - camera.camera_position.xyz);
+    let to_cam = -view_dir;
     let facing = dot(n, view_dir);
-    let back_shade = mix(0.86, 1.0, smoothstep(-0.25, 0.15, facing));
-    // Root-to-tip gradient: roots sit in their own shade.
+    let back_shade = mix(0.82, 1.0, smoothstep(-0.30, 0.15, facing));
+
+    // Deep root self-occlusion so blades anchor seamlessly into meadow turf without floating triangle edges
     let tip = clamp(input.aux, 0.0, 1.0);
-    let root_shade = mix(0.48, 1.05, tip);
+    let root_shade = mix(0.24, 1.06, pow(tip, 0.68));
+
     // V41: 1:1 cloud shadow projection locked to V38 3D volumetric cumulus islands (y = 640 m)
     let g_sun_proj = sun_dir.xz / max(sun_dir.y, 0.22);
     let g_drift = vec2<f32>(scene.time_params.x * 8.5, scene.time_params.x * 3.2);
@@ -286,16 +309,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let g_th = 0.52 + clamp(biome.sky_horizon.w * 0.12, -0.08, 0.10);
     let g_cloud_shad = mix(1.0, 0.32, smoothstep(g_th, g_th + 0.15, g_cov));
     let shad = shadow_factor(wp) * g_cloud_shad;
-    // V41: Photographic backlit sunlit SSS translucency + rolling wind-gust meadow sheen waves
+
+    // V49: Waxy cuticle micro-specular sheen + backlit chlorophyll SSS translucency + wind-gust wave
     let golden_g = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
-    let through = pow(max(dot(view_dir, sun_dir), 0.0), 3.2) * tip * tip;
-    // V48: Synced traveling wind-gust golden-silver sheen rolling across bent reed/grass tips
+    let through = pow(max(dot(view_dir, sun_dir), 0.0), 2.8) * pow(tip, 1.4);
+    let half_g = normalize(sun_dir + to_cam);
+    let waxy_spec = pow(max(dot(n, half_g), 0.0), 26.0) * 0.075 * tip * shad;
+
     let raw_wf = vec2<f32>(scene.flow_dir.z, scene.flow_dir.w);
     let wf_dir = raw_wf / max(length(raw_wf), 0.0001);
     let gust_wave = sin(dot(wp.xz, wf_dir) * 0.14 - scene.time_params.x * 2.05 + noise2(wp.xz * 0.042) * 3.1);
-    let gust_shimmer = 1.0 + (0.14 * gust_wave + 0.12 * smoothstep(0.35, 0.92, gust_wave)) * tip * tip;
-    let sss_tint = mix(vec3<f32>(1.08, 1.02, 0.48), vec3<f32>(1.32, 0.86, 0.34), golden_g * 0.72);
-    // V49: Nocturnal silver-blue moonlight + boreal aurora dew sheen on meadow blades (synced with V46/V49)
+    let gust_shimmer = 1.0 + (0.12 * gust_wave + 0.14 * smoothstep(0.32, 0.92, gust_wave)) * tip * tip;
+    let sss_tint = mix(vec3<f32>(0.86, 1.18, 0.34), vec3<f32>(1.30, 0.88, 0.30), golden_g * 0.72);
+    // Nocturnal silver-blue moonlight + boreal aurora dew sheen on meadow blades
     let night_g = 1.0 - smoothstep(-0.04, 0.12, sun_dir.y);
     var night_fill_g = vec3<f32>(0.0);
     if (night_g > 0.01) {
@@ -306,8 +332,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let aur_dew = srgb_to_linear(vec3<f32>(0.06, 0.34, 0.24)) * aur_g * (0.12 + 0.14 * tip);
         night_fill_g = (moon_dew + aur_dew) * night_g;
     }
-    var lit = albedo * vec3<f32>(0.90, 0.88, 0.76) * (hemi + sun_direct(ndotl) * 1.12 * shad + night_fill_g) * back_shade * root_shade * gust_shimmer;
-    lit += albedo * sss_tint * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w * through * 0.72 * shad;
+
+    var lit = albedo * (hemi + sun_direct(ndotl) * 1.18 * shad + night_fill_g) * back_shade * root_shade * gust_shimmer;
+    lit += albedo * sss_tint * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w * (through * 0.78 + 0.10 * tip) * shad;
+    lit += scene.sun_color_intensity.rgb * (waxy_spec * scene.sun_color_intensity.w) * gust_shimmer;
     lit = apply_fog(lit, wp);
     return output_color(lit);
 }

@@ -125,13 +125,22 @@ pub fn build_observation_post(terrain: &Terrain) -> Vec<Vertex> {
     let gy = terrain.sample_height(0.0, 0.5);
     let mut rng = Lcg(0xF00D_23A5);
 
-    // 独立地板，不抬高原始地形。
+    // 独立地板：带木板接缝暗槽与两侧门框墙根接触阴影（AO），消除平面贴图感。
     for i in 0..16 {
         let z = 0.79 + i as f32 * 0.25;
         let y = gy + 0.085;
-        let c = scale_col(WOOD_GREY, 0.38 + 0.06 * (i as f32 * 31.3).sin());
-        face_col(&mut out, Vec3::new(-2.8,y,z), Vec3::new(-2.8,y,z+0.247),
-            Vec3::new(2.7,y,z+0.247), Vec3::new(2.7,y,z), c,c,c,c);
+        let c_mid = scale_col(WOOD_GREY, 0.42 + 0.07 * (i as f32 * 31.3).sin());
+        let c_edge = scale_col(c_mid, 0.62);
+        face_col(&mut out, Vec3::new(-2.8, y, z), Vec3::new(-2.8, y, z + 0.238),
+            Vec3::new(-1.5, y, z + 0.238), Vec3::new(-1.5, y, z), c_edge, c_edge, c_mid, c_mid);
+        face_col(&mut out, Vec3::new(-1.5, y, z), Vec3::new(-1.5, y, z + 0.238),
+            Vec3::new(1.5, y, z + 0.238), Vec3::new(1.5, y, z), c_mid, c_mid, c_mid, c_mid);
+        face_col(&mut out, Vec3::new(1.5, y, z), Vec3::new(1.5, y, z + 0.238),
+            Vec3::new(2.7, y, z + 0.238), Vec3::new(2.7, y, z), c_mid, c_mid, c_edge, c_edge);
+        // Dark bevel groove between floor planks
+        let cg = [0.07, 0.06, 0.05];
+        face_col(&mut out, Vec3::new(-2.8, y - 0.002, z + 0.238), Vec3::new(-2.8, y - 0.002, z + 0.250),
+            Vec3::new(2.7, y - 0.002, z + 0.250), Vec3::new(2.7, y - 0.002, z + 0.238), cg, cg, cg, cg);
     }
     build_left_door(&mut out, gy, &mut rng);
     build_right_column(&mut out, gy, &mut rng);
@@ -626,72 +635,100 @@ fn build_thermos(out: &mut Vec<Vertex>, gy: f32) {
     let body_h = 0.28;
     let body_top = th_y + body_h;
 
-    // Lighting direction for fake metal stripes: toward camera +Z, slightly -X.
-    let light = Vec3::new(-0.30, 0.45, 0.84).normalize();
+    // Lighting direction for brushed stainless steel: continuous specular lobe (no harsh 3-band facets).
+    let light = Vec3::new(-0.32, 0.44, 0.84).normalize();
     let stripe = |ang: f32, _t: f32| -> [f32; 3] {
         let n = Vec3::new(ang.cos(), 0.0, ang.sin());
         let w = n.dot(light).max(0.0);
-        if w > 0.55 {
-            [0.88, 0.90, 0.92] // bright highlight stripe
-        } else if w > 0.25 {
-            [0.55, 0.58, 0.60] // mid steel
-        } else {
-            [0.30, 0.33, 0.36] // dark side stripe
-        }
+        let spec = w.powf(4.2) * 0.54 + w * 0.28;
+        let base = 0.24 + spec;
+        [base * 0.96, base * 0.99, (base * 1.03).min(0.96)]
     };
 
-    // Main body.
+    // Table contact shadow ring under thermos
+    cylinder_colored(
+        out,
+        Vec3::new(th_x, th_y + 0.001, th_z),
+        Vec3::new(th_x, th_y + 0.003, th_z),
+        0.072,
+        0.064,
+        [0.14, 0.11, 0.08],
+        [0.18, 0.14, 0.10],
+        18,
+    );
+
+    // Main body (32 smooth segments).
     cyl_striped(
         out,
         Vec3::new(th_x, th_y, th_z),
         Vec3::new(th_x, body_top, th_z),
-        0.062,
-        0.062,
-        22,
+        0.060,
+        0.060,
+        32,
         stripe,
+    );
+    // Matte charcoal rubber grip sleeve around mid-body.
+    cylinder_colored(
+        out,
+        Vec3::new(th_x, th_y + 0.09, th_z),
+        Vec3::new(th_x, th_y + 0.18, th_z),
+        0.0615,
+        0.0615,
+        [0.13, 0.14, 0.15],
+        [0.16, 0.17, 0.18],
+        24,
     );
     // Shoulder taper.
     cyl_striped(
         out,
         Vec3::new(th_x, body_top, th_z),
         Vec3::new(th_x, body_top + 0.045, th_z),
-        0.062,
-        0.046,
-        14,
+        0.060,
+        0.045,
+        24,
         |ang, _| stripe(ang, 0.0),
     );
-    // Lid.
+    // Stainless drinking-cup lid + dark seal seam.
     cylinder_colored(
         out,
-        Vec3::new(th_x, body_top + 0.045, th_z),
-        Vec3::new(th_x, body_top + 0.080, th_z),
-        0.047,
-        0.044,
-        [0.70, 0.72, 0.74],
-        [0.74, 0.76, 0.78],
-        14,
+        Vec3::new(th_x, body_top + 0.043, th_z),
+        Vec3::new(th_x, body_top + 0.048, th_z),
+        0.0465,
+        0.0465,
+        [0.10, 0.11, 0.12],
+        [0.10, 0.11, 0.12],
+        20,
     );
-    // Lid knob.
+    cyl_striped(
+        out,
+        Vec3::new(th_x, body_top + 0.048, th_z),
+        Vec3::new(th_x, body_top + 0.086, th_z),
+        0.046,
+        0.043,
+        24,
+        |ang, _| stripe(ang, 0.0),
+    );
+    // Top cap disk.
     cylinder_colored(
         out,
-        Vec3::new(th_x, body_top + 0.080, th_z),
+        Vec3::new(th_x, body_top + 0.086, th_z),
         Vec3::new(th_x, body_top + 0.092, th_z),
-        0.018,
-        0.016,
-        [0.55, 0.57, 0.59],
-        [0.60, 0.62, 0.64],
-        8,
+        0.042,
+        0.004,
+        [0.42, 0.44, 0.47],
+        [0.52, 0.55, 0.58],
+        20,
     );
-    // Bottom dark ring.
+    // Bottom bumper ring.
     cylinder_colored(
         out,
-        Vec3::new(th_x, th_y - 0.004, th_z),
-        Vec3::new(th_x, th_y + 0.014, th_z),
-        0.058,
-        0.058,
-        [0.28, 0.30, 0.32],
-        [0.32, 0.34, 0.36],
-        12,
+        Vec3::new(th_x, th_y - 0.002, th_z),
+        Vec3::new(th_x, th_y + 0.016, th_z),
+        0.061,
+        0.061,
+        [0.16, 0.17, 0.19],
+        [0.20, 0.22, 0.24],
+        20,
     );
 }
 
@@ -752,33 +789,27 @@ fn build_notebook(out: &mut Vec<Vertex>, gy: f32) {
         face_col(out, e00, e10, e11, e01, page_c, page_c, page_c, page_c);
     }
 
-    // Elastic / pressed band across the cover, darker olive.
-    let b00 = rot_pt(nb_c, -0.02, nh / 2.0 + 0.001, -nd / 2.0, yaw);
-    let b10 = rot_pt(nb_c, 0.02, nh / 2.0 + 0.001, -nd / 2.0, yaw);
-    let b11 = rot_pt(nb_c, 0.02, nh / 2.0 + 0.001, nd / 2.0, yaw);
-    let b01 = rot_pt(nb_c, -0.02, nh / 2.0 + 0.001, nd / 2.0, yaw);
-    face_col(
-        out,
-        b00,
-        b10,
-        b11,
-        b01,
-        [0.14, 0.19, 0.09],
-        [0.14, 0.19, 0.09],
-        [0.14, 0.19, 0.09],
-        [0.14, 0.19, 0.09],
-    );
+    // Elastic band + brass pencil lying beside field notebook.
+    let b00 = rot_pt(nb_c, -0.016, nh / 2.0 + 0.001, -nd / 2.0, yaw);
+    let b10 = rot_pt(nb_c, 0.016, nh / 2.0 + 0.001, -nd / 2.0, yaw);
+    let b11 = rot_pt(nb_c, 0.016, nh / 2.0 + 0.001, nd / 2.0, yaw);
+    let b01 = rot_pt(nb_c, -0.016, nh / 2.0 + 0.001, nd / 2.0, yaw);
+    face_col(out, b00, b10, b11, b01, [0.12, 0.16, 0.08], [0.12, 0.16, 0.08], [0.12, 0.16, 0.08], [0.12, 0.16, 0.08]);
+
+    let pen_a = rot_pt(nb_c, -0.08, -nh / 2.0 + 0.006, nd / 2.0 + 0.026, yaw);
+    let pen_b = rot_pt(nb_c,  0.07, -nh / 2.0 + 0.006, nd / 2.0 + 0.032, yaw);
+    let pen_t = rot_pt(nb_c,  0.088, -nh / 2.0 + 0.006, nd / 2.0 + 0.033, yaw);
+    cylinder_colored(out, pen_a, pen_b, 0.0042, 0.0042, [0.72, 0.52, 0.16], [0.76, 0.56, 0.18], 6);
+    cylinder_colored(out, pen_b, pen_t, 0.0042, 0.0008, [0.74, 0.64, 0.46], [0.12, 0.12, 0.12], 6);
 }
 
 // ---------------------------------------------------------------------------
-// 7) Spotting scope on tripod (ref lower-left)
+// 7) Spotting scope on tripod (ref lower-left, angled 45° Swarovski/Kowa style)
 // ---------------------------------------------------------------------------
 
 fn build_tripod_scope(out: &mut Vec<Vertex>, gy: f32) {
-    // Tripod head anchor.
     let head = Vec3::new(-1.55, gy + 0.46, 0.95);
 
-    // Three splayed legs, two segments each (upper thicker, lower tapered).
     let feet = [
         Vec3::new(-2.05, gy - 0.28, 1.25),
         Vec3::new(-1.15, gy - 0.28, 1.15),
@@ -786,156 +817,54 @@ fn build_tripod_scope(out: &mut Vec<Vertex>, gy: f32) {
     ];
     for foot in &feet {
         let knee = head.lerp(*foot, 0.55);
-        cylinder_colored(
-            out,
-            head,
-            knee,
-            0.024,
-            0.020,
-            LEG_BLACK,
-            [0.10, 0.10, 0.11],
-            7,
-        );
-        cylinder_colored(
-            out,
-            knee,
-            *foot,
-            0.020,
-            0.014,
-            LEG_BLACK,
-            [0.09, 0.09, 0.10],
-            7,
-        );
+        cylinder_colored(out, head, knee, 0.022, 0.019, LEG_BLACK, [0.11, 0.11, 0.12], 10);
+        // Flip-lock collar on each carbon leg
+        cylinder_colored(out, knee - Vec3::Y * 0.015, knee + Vec3::Y * 0.015, 0.023, 0.023, [0.15, 0.16, 0.17], [0.18, 0.19, 0.20], 10);
+        cylinder_colored(out, knee, *foot, 0.018, 0.013, LEG_BLACK, [0.09, 0.09, 0.10], 10);
     }
 
-    // Spreader brace between legs at ~1/3 height.
     for i in 0..3usize {
         let a = head.lerp(feet[i], 0.38);
         let b = head.lerp(feet[(i + 1) % 3], 0.38);
-        cylinder_colored(out, a, b, 0.010, 0.010, LEG_BLACK, LEG_BLACK, 4);
+        cylinder_colored(out, a, b, 0.009, 0.009, LEG_BLACK, LEG_BLACK, 6);
     }
 
-    // Center column + head block.
-    cylinder_colored(
-        out,
-        head - Vec3::Y * 0.05,
-        head + Vec3::Y * 0.06,
-        0.030,
-        0.026,
-        [0.08, 0.085, 0.09],
-        [0.12, 0.125, 0.13],
-        8,
-    );
-    // Head block: small box approximated by two stacked quads.
+    // Center column + fluid pan-tilt head.
+    cylinder_colored(out, head - Vec3::Y * 0.06, head + Vec3::Y * 0.06, 0.028, 0.025, [0.08, 0.085, 0.09], [0.13, 0.135, 0.14], 12);
     let hb = head + Vec3::Y * 0.08;
-    face_col(
-        out,
-        hb + Vec3::new(-0.045, -0.035, -0.045),
-        hb + Vec3::new(0.045, -0.035, -0.045),
-        hb + Vec3::new(0.045, 0.035, -0.045),
-        hb + Vec3::new(-0.045, 0.035, -0.045),
-        [0.08, 0.085, 0.09],
-        [0.08, 0.085, 0.09],
-        [0.11, 0.115, 0.12],
-        [0.11, 0.115, 0.12],
-    );
-    // Pan handle sticking out.
-    cylinder_colored(
-        out,
-        hb + Vec3::new(0.03, 0.0, -0.02),
-        hb + Vec3::new(0.16, -0.06, 0.06),
-        0.012,
-        0.010,
-        LEG_BLACK,
-        [0.10, 0.10, 0.11],
-        6,
-    );
+    cylinder_colored(out, hb - Vec3::Y * 0.03, hb + Vec3::Y * 0.035, 0.040, 0.038, [0.09, 0.095, 0.10], [0.14, 0.145, 0.15], 12);
+    // Pan handle with foam grip.
+    let ph_mid = hb + Vec3::new(0.11, -0.04, 0.04);
+    let ph_end = hb + Vec3::new(0.19, -0.075, 0.075);
+    cylinder_colored(out, hb + Vec3::new(0.03, 0.0, -0.01), ph_mid, 0.009, 0.009, [0.16, 0.17, 0.18], [0.16, 0.17, 0.18], 8);
+    cylinder_colored(out, ph_mid, ph_end, 0.014, 0.013, [0.06, 0.06, 0.065], [0.08, 0.08, 0.085], 10);
 
-    // Scope axis: eyepiece upper-left toward viewer, objective lower-right to
-    // the meadow; slight upward tilt (visual parameter).
-    let ep = Vec3::new(-1.95, gy + 0.66, 1.05);
-    let obj = Vec3::new(-1.36, gy + 0.74, 0.55);
-    let axis = (obj - ep).normalize_or_zero();
+    // Scope optical axis: angled 45° eyepiece + 20-segment precision armoured barrel + multi-coated objective glass.
+    let prism = Vec3::new(-1.84, gy + 0.65, 0.96);
+    let obj = Vec3::new(-1.35, gy + 0.74, 0.54);
+    let axis = (obj - prism).normalize_or_zero();
+    let ep_dir = (Vec3::new(-0.36, 0.62, 0.42)).normalize();
+    let ep = prism + ep_dir * 0.14;
 
-    // Rubber eyecup.
-    cylinder_colored(
-        out,
-        ep - axis * 0.05,
-        ep + axis * 0.02,
-        0.034,
-        0.034,
-        [0.07, 0.07, 0.075],
-        [0.09, 0.09, 0.095],
-        10,
-    );
-    // Eyepiece barrel.
-    cylinder_colored(
-        out,
-        ep + axis * 0.02,
-        ep + axis * 0.12,
-        0.040,
-        0.044,
-        [0.10, 0.11, 0.11],
-        [0.12, 0.13, 0.13],
-        10,
-    );
-    // Focus collar with dark ribbed tone.
-    cylinder_colored(
-        out,
-        ep + axis * 0.12,
-        ep + axis * 0.17,
-        0.047,
-        0.047,
-        [0.10, 0.10, 0.10],
-        [0.12, 0.12, 0.12],
-        12,
-    );
-    // Main tube: tapered rear to front, olive grey-green.
-    cylinder_colored(
-        out,
-        ep + axis * 0.17,
-        obj - axis * 0.10,
-        0.052,
-        0.062,
-        SCOPE_GREEN,
-        SCOPE_GREEN_HI,
-        14,
-    );
-    // Two subtle band rings around the tube.
-    for t in [0.42f32, 0.72] {
-        let a = ep + axis * 0.17 + (obj - ep - axis * 0.27) * t;
-        cylinder_colored(
-            out,
-            a - axis * 0.008,
-            a + axis * 0.008,
-            0.055 + 0.006 * t,
-            0.055 + 0.006 * t,
-            scale_col(SCOPE_GREEN, 0.82),
-            scale_col(SCOPE_GREEN, 0.82),
-            12,
-        );
+    // Angled prism housing + zoom eyepiece
+    cylinder_colored(out, prism - axis * 0.04, prism + axis * 0.05, 0.048, 0.052, SCOPE_GREEN, SCOPE_GREEN_HI, 18);
+    cylinder_colored(out, prism + Vec3::Y * 0.01, ep - ep_dir * 0.03, 0.038, 0.035, [0.11, 0.12, 0.12], [0.15, 0.16, 0.16], 16);
+    cylinder_colored(out, ep - ep_dir * 0.03, ep + ep_dir * 0.025, 0.036, 0.034, [0.06, 0.06, 0.065], [0.08, 0.08, 0.085], 16);
+
+    // Silver-knurled helical focus ring.
+    cylinder_colored(out, prism + axis * 0.05, prism + axis * 0.11, 0.054, 0.054, [0.22, 0.23, 0.23], [0.28, 0.29, 0.29], 20);
+    // Main armoured magnesium barrel (20 segments for clean circular silhouette).
+    cylinder_colored(out, prism + axis * 0.11, obj - axis * 0.09, 0.053, 0.064, SCOPE_GREEN, SCOPE_GREEN_HI, 20);
+    for t in [0.38f32, 0.74] {
+        let a = prism + axis * 0.11 + (obj - prism - axis * 0.20) * t;
+        cylinder_colored(out, a - axis * 0.009, a + axis * 0.009, 0.056 + 0.006 * t, 0.056 + 0.006 * t, [0.10, 0.12, 0.10], [0.12, 0.14, 0.12], 20);
     }
-    // Objective sunshade hood, slightly wider at the front.
-    cylinder_colored(
-        out,
-        obj - axis * 0.10,
-        obj + axis * 0.08,
-        0.068,
-        0.070,
-        [0.13, 0.17, 0.13],
-        [0.16, 0.20, 0.16],
-        14,
-    );
-    // Mount bracket tying the tube to the head.
-    let mount = ep.lerp(obj, 0.5);
-    cylinder_colored(
-        out,
-        hb + Vec3::Y * 0.02,
-        mount - Vec3::Y * 0.03,
-        0.020,
-        0.016,
-        IRON_DARK,
-        [0.16, 0.16, 0.16],
-        6,
-    );
+    // Retractable matte-black sunshade hood + recessed emerald-sapphire multi-coated objective lens!
+    cylinder_colored(out, obj - axis * 0.09, obj + axis * 0.08, 0.068, 0.071, [0.11, 0.15, 0.12], [0.14, 0.18, 0.14], 20);
+    cylinder_colored(out, obj + axis * 0.075, obj + axis * 0.082, 0.070, 0.063, [0.05, 0.05, 0.055], [0.05, 0.05, 0.055], 20);
+    cylinder_colored(out, obj + axis * 0.052, obj + axis * 0.056, 0.062, 0.002, [0.07, 0.24, 0.28], [0.18, 0.48, 0.56], 20);
+
+    // Arca-Swiss mounting foot tying barrel collar to tripod head.
+    let mount = prism.lerp(obj, 0.44);
+    cylinder_colored(out, hb + Vec3::Y * 0.02, mount - Vec3::Y * 0.03, 0.021, 0.017, IRON_DARK, [0.18, 0.18, 0.19], 10);
 }

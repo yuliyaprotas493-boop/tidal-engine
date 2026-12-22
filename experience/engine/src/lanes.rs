@@ -116,22 +116,22 @@ pub const PLACEMENTS: &[Placement] = &[
     pl!(9, "M27", M27, "M27_V2_GreenWrapped", Day, 13.6, -30.9, 42.0, 1.10, 0.02),
     pl!(9, "M27", M27, "M27_V3_OpenHay", Day, 24.6, -41.0, 70.0, 1.15, 0.02),
     pl!(9, "M27", M27, "M27_V1_WhiteWrapped", Day, 10.2, -26.2, 5.0, 1.0, 0.02),
-    // ---- lane 10 拖拉机漂砾枯立木: M28 + M29 + M30 ----
+    // ---- lane 10 拖拉机漂砾枯立木: M28 + M29 + M30 (curated natural glacial erratics & perimeter snags) ----
     pl!(10, "M28", M28, "M28_V1_VintageRed", Day, -2.9, -19.6, 118.0, 1.12, 0.02),
-    pl!(10, "M29", M29, "M29_V05_GiantErratic", Day, -14.6, -19.6, 25.0, 1.0, 0.0),
-    pl!(10, "M29", M29, "M29_V04_BigErratic", Day, 1.9, -16.6, 60.0, 0.72, 0.0),
-    pl!(10, "M29", M29, "M29_V03_LongGlacial", Day, 5.8, -22.6, -30.0, 1.2, 0.0),
-    pl!(10, "M29", M29, "M29_V07_FlatSlab", Day, 13.6, -27.2, 10.0, 1.25, 0.0),
-    pl!(10, "M29", M29, "M29_V09_MossyTwin", Day, 26.8, -31.0, 45.0, 1.2, 0.0),
-    pl!(10, "M29", M29, "M29_V06_SplitRock", Day, -22.5, -36.8, 80.0, 1.4, 0.0),
-    pl!(10, "M29", M29, "M29_V02_MediumRound", Day, 2.6, -30.8, 0.0, 1.3, 0.0),
-    pl!(10, "M29", M29, "M29_V08_TallStone", Day, 20.6, -23.2, 15.0, 1.25, 0.0),
-    pl!(10, "M29", M29, "M29_V01_SmallRound", Day, -7.6, -10.0, 0.0, 1.5, 0.0),
-    pl!(10, "M29", M29, "M29_V10_PebbleCluster", Day, 3.4, -10.6, 40.0, 1.35, 0.0),
-    pl!(10, "M30", M30, "M30_V1_StandingSnag", Day, 31.5, -42.0, 30.0, 1.05, -0.1),
-    pl!(10, "M30", M30, "M30_V2_TallBrokenSnag", Day, -26.5, -44.5, 200.0, 1.15, -0.1),
-    pl!(10, "M30", M30, "M30_V3_FallenLog", Day, 28.2, -33.4, 70.0, 1.2, 0.0),
-    pl!(10, "M30", M30, "M30_V1_StandingSnag", Day, 13.4, -52.5, 0.0, 0.85, -0.1),
+    pl!(10, "M29", M29, "M29_V05_GiantErratic", Day, -24.5, -34.0, 25.0, 0.72, -0.08),
+    pl!(10, "M29", M29, "M29_V04_BigErratic", Day, 2.2, -16.8, 60.0, 0.52, -0.06),
+    pl!(10, "M29", M29, "M29_V03_LongGlacial", Day, 6.4, -23.2, -30.0, 0.76, -0.08),
+    pl!(10, "M29", M29, "M29_V07_FlatSlab", Day, 13.8, -27.4, 10.0, 0.85, -0.06),
+    pl!(10, "M29", M29, "M29_V09_MossyTwin", Day, 26.8, -31.0, 45.0, 0.88, -0.06),
+    pl!(10, "M29", M29, "M29_V06_SplitRock", Day, -22.5, -41.0, 80.0, 0.92, -0.08),
+    pl!(10, "M29", M29, "M29_V02_MediumRound", Day, -9.8, -28.5, 0.0, 0.82, -0.06),
+    pl!(10, "M29", M29, "M29_V08_TallStone", Day, 21.2, -23.6, 15.0, 0.82, -0.06),
+    pl!(10, "M29", M29, "M29_V01_SmallRound", Day, -7.6, -10.2, 0.0, 0.95, -0.04),
+    pl!(10, "M29", M29, "M29_V10_PebbleCluster", Day, 3.6, -10.8, 40.0, 0.95, -0.04),
+    pl!(10, "M30", M30, "M30_V1_StandingSnag", Day, 33.5, -46.0, 30.0, 0.98, -0.12),
+    pl!(10, "M30", M30, "M30_V2_TallBrokenSnag", Day, -28.5, -46.5, 200.0, 1.05, -0.12),
+    pl!(10, "M30", M30, "M30_V3_FallenLog", Day, 28.2, -33.4, 70.0, 1.05, -0.04),
+    pl!(10, "M30", M30, "M30_V3_FallenLog", Day, -16.8, -32.0, 18.0, 0.95, -0.04),
     // ---- lane 12 野花蕨信息牌电线杆 (day part): M34 + M35 + M36 + M37 ----
     pl!(12, "M34", M34, "M34_V1_LupinePurple", Day, -5.7, -3.5, 20.0, 1.25, 0.0),
     pl!(12, "M34", M34, "M34_V1_LupinePurple", Day, -7.4, -9.0, 100.0, 1.3, 0.0),
@@ -282,7 +282,7 @@ pub struct PendingLaneFetches {
 /// Start fetching all lane GLB models immediately in parallel.
 pub fn start_lane_fetches() -> PendingLaneFetches {
     let mut models: Vec<(&'static str, &'static str)> = Vec::new();
-    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M22" | "M29" | "M30" | "M34" | "M35")) {
+    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M22" | "M26" | "M27" | "M29" | "M30" | "M34" | "M35")) {
         if !models.iter().any(|(m, _)| *m == p.model) {
             models.push((p.model, "../assets/models/lanes7_12"));
         }
@@ -325,7 +325,7 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
     let mut used: Vec<usize> = Vec::new();
     let mut missing_parts: Vec<String> = Vec::new();
     let mut lane_tris = [0usize; 13];
-    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M34" | "M35")) {
+    for p in PLACEMENTS.iter().filter(|p| p.lane == 11 || matches!(p.item, "M26" | "M27" | "M29" | "M30" | "M34" | "M35")) {
         let parts = match parsed.get(p.model) { Some(v) => v, None => continue };
         let part = match parts.iter().find(|g| g.name == p.part) {
             Some(g) if !g.vertices.is_empty() => g,
@@ -333,7 +333,8 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
         };
         let th = p.yaw.to_radians();
         let (sin_t, cos_t) = th.sin_cos();
-        let gy = terrain.sample_height(p.x, p.z) + p.y_off;
+        let ground_y = terrain.sample_height(p.x, p.z);
+        let gy = ground_y + p.y_off;
         let dst = match p.bucket {
             Bucket::Day => &mut out.day,
             Bucket::Mist => &mut out.mist,
@@ -345,11 +346,19 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
             let (sx, sz) = (v.position[0] * p.scale, v.position[2] * p.scale);
             let (rx, rz) = rot_y(sx, sz, cos_t, sin_t);
             let (nx, nz) = rot_y(v.normal[0], v.normal[2], cos_t, sin_t);
+            let wy = gy + v.position[1] * p.scale;
+            let aux = if v.aux < 0.0 {
+                v.aux
+            } else if p.bucket == Bucket::Day {
+                (wy - ground_y).max(0.0)
+            } else {
+                8.0
+            };
             Vertex::new_linear(
-                [p.x + rx, gy + v.position[1] * p.scale, p.z + rz],
+                [p.x + rx, wy, p.z + rz],
                 [nx, v.normal[1], nz],
                 v.color,
-            ).with_aux(v.aux).with_uv(v.uv)
+            ).with_aux(aux).with_uv(v.uv)
         }));
         let tris = (dst.len() - base) / 3;
         lane_tris[p.lane as usize] += tris;
@@ -376,7 +385,8 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
             dst.indices.extend(part.indices.iter().map(|&i| offset + i));
             let th = bp.yaw_deg.to_radians();
             let (sin_t, cos_t) = th.sin_cos();
-            let gy = terrain.sample_height(bp.x, bp.z) + bp.y_off;
+            let ground_y = terrain.sample_height(bp.x, bp.z);
+            let gy = ground_y + bp.y_off;
             dst.vertices.extend(part.vertices.iter().map(|v| {
                 let (sx, sz) = (v.position[0] * bp.scale, v.position[2] * bp.scale);
                 let (rx, rz) = rot_y(sx, sz, cos_t, sin_t);
@@ -386,11 +396,13 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
                     (v.color[1] * bp.tint[1]).clamp(0.0, 2.0),
                     (v.color[2] * bp.tint[2]).clamp(0.0, 2.0),
                 ];
+                let wy = gy + v.position[1] * bp.scale;
+                let aux = if v.aux < 0.0 { v.aux } else { (wy - ground_y).max(0.0) };
                 Vertex::new_linear(
-                    [bp.x + rx, gy + v.position[1] * bp.scale, bp.z + rz],
+                    [bp.x + rx, wy, bp.z + rz],
                     [nx, v.normal[1], nz],
                     c,
-                ).with_aux(v.aux).with_uv(v.uv)
+                ).with_aux(aux).with_uv(v.uv)
             }));
         }
     }

@@ -12,12 +12,12 @@ export function riisaPassage(lat,lon,stamp,solarUp,weather,clearance){
  if(Math.abs(phase)>SPREAD)return null;
  // Deterministic passage between open marsh and the edge of the cover. Flight
  // behaviour is illustrative; moisture/visibility limit the shot, not the science.
- const jitter=Math.sin(cycle*2.399963)*.085,angle=-2.10+jitter,v=12.5+.3*Math.sin(cycle*.715);
+ const jitter=Math.sin(cycle*2.399963)*.085,angle=-1.79+jitter,v=12.5+.3*Math.sin(cycle*.715);
  const ve=Math.sin(angle)*v+.19*e,vn=Math.cos(angle)*v+.19*n;
  const east=(lon-LON)*eastScale,north=(lat-LAT)*northScale;
  const x=phase*ve-east,z=phase*vn-north;
  if(Math.hypot(x,z)>525)return null;
- return {east:x,north:z,ag:69+.8*Math.sin(phase*.12+.4),heading:Math.atan2(ve,vn),
+ return {east:x,north:z,ag:65+.8*Math.sin(phase*.12+.4),heading:Math.atan2(ve,vn),
   ve,vn,wingTime:phase+SPREAD,turn:.035*Math.cos(phase*.10),clear:visibility,epoch:cycle};
 }
 // Lead + two offset wingmates, phases intentionally not simultaneous.

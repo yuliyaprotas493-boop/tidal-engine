@@ -1,0 +1,26 @@
+# Riisa · single-device Rust/WebGPU migration gate
+
+Open [the renderer comparison pilot](../../../web/geo-pilot.html) over HTTPS or localhost. The default game does not import, prefetch, or initialise this pilot. It is not a replacement player or a private tracking-file reader. Choose the three buttons to see 6 m, 100 m and 400 m nominal bird clearance from the same public teaching location. The actual eye offset and measured ground elevation differ from the nominal bird height.
+
+## One source, one device
+
+* One WebGPU surface/device/queue, one colour/depth render pass, two pipelines (sky and surveyed terrain). `prepare_survey_pass` accepts the device and queue of its caller; the host owns them. Never create a second device in the normal player or import Three.js on this page.
+* Fixed same-origin Riisa table only. The two established decoders in `survey-ground.mjs` and `study-cover.mjs` read the existing public assets, not copies. Packed height and bank distance are south-first; ESA class IDs are north-first. The existing `geo_surface.rs` uploads one height R8Unorm plus two categorical/distance R8Uint views. The class tint and interpolated bank mask are for drawing only. No smoothing or reinterpretation of the source categorical IDs.
+* The measurements are from the Estonian Land and Spatial Development Board: 5 m airborne-laser bare-earth surface (EH2000, not AGL, ellipsoid height or river depth), and ETAK water area boundaries. See [source dates, authors, licence, transforms and footprint](../../../web/survey-tools/GROUND.md). The [ESA WorldCover 2021 v200 class source and attribution](../../../web/riisa-worldcover-2021.json) provide nominal 10 m classes, not individual tree locations or historical land use in 2014. Outside the finite DTM, this port does not invent any terrain. The current production 2% blend ring against the regional mosaic is not yet present; see the cut at the survey boundary.
+* `geo-pilot-poses.json` contains fixed public presentation snapshots, 2014-10-05 09:45 UTC at Riisa (58.49247 N, 24.97180 E), captured from the live Three renderer with its surveyed height and full ESA blend active. The 25 camera numbers are eye longitude/latitude/EH2000, yaw/pitch/vertical FOV, reference latitude, sun up/azimuth, then 16 column-major elements of the current clip-from-camera matrix. The 12 optical numbers are the real four-component cloud placement, four-component teaching weather state and four-component secondary sky state from the same draw. These are demonstration cameras, not tracking or weather observations.
+* The sky uses the production sky-view optical table (`passage-skylight.js`) and existing cloud/material atlas. Terrain uses the shared geographic matrix, categorical colour, actual signed distance to the bank and a distance-filtered Fresnel water surface. Same matrix does not imply equal visual fidelity: no canopy, flock, rain geometry, exact night rendering, sound, maps or flight controls have been ported. No new scientific inference.
+* Conservative CPU frustum coverage keeps every 5 m terrain cell that could be visible, including at the near plane; it never invents coarser heights. There is no continuous animation loop in this audit page; a view change is a real redraw.
+
+## Rebuild and verify
+
+Rust target `wasm32-unknown-unknown`, the repository Cargo.lock, `wasm-bindgen-cli 0.2.130`, Python 3. From the repository root:
+
+    sh experience/engine/scripts/build_geo_pilot.sh
+    python3 -m http.server --bind 127.0.0.1 8000
+    # Open http://localhost:8000/experience/web/geo-pilot.html
+
+To independently verify in a WebGPU browser, open the page, choose each height, inspect the drawing buffer at 720×405, and verify the normal game made zero requests for this opt-in package. The two paths under `geo-pilot-pkg/` are generated only by the above script; don't use the default player's WASM bindings for this example. A browser without WebGPU must display a readable error here; the normal game is unaffected. This is not a hardware frame-rate certification.
+
+## Migration exit gate
+
+The goal is to install these layers on the common Rust/wgpu renderer, consuming the live shared camera/terrain/weather and a single device, not to maintain an independent second game. Keep the existing playable Three path until the same navigation, forest/animal animation, effects, controls and mobile performance pass side-by-side on hardware. Measurements for this standalone pass cannot be reported as a whole-game speed-up.

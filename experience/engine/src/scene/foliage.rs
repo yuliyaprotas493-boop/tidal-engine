@@ -330,8 +330,9 @@ fn spruce_impostor(out: &mut Vec<Vertex>, x: f32, z: f32, y: f32, h: f32, rng: &
     }
 }
 
-/// Broadleaf in the right mixed belt: thin trunk + a few flat yellow-green
-/// clumps, dimmer than the birches because they sit farther away (visual).
+/// Broadleaf in the right mixed belt: tapered birch/alder trunk + airy diamond
+/// leaf-card clusters (replaces countable solid low-poly balls) with aux=-1
+/// foliage translucency so sunlight filters naturally through the forest edge.
 fn broadleaf(
     out: &mut Vec<Vertex>,
     x: f32,
@@ -343,29 +344,51 @@ fn broadleaf(
     cylinder_colored(
         out,
         Vec3::new(x, y, z),
-        Vec3::new(x, y + h * 0.55, z),
+        Vec3::new(x, y + h * 0.56, z),
         0.15,
-        0.07,
-        [0.34, 0.30, 0.24],
-        [0.40, 0.36, 0.28],
+        0.065,
+        [0.32, 0.29, 0.24],
+        [0.52, 0.50, 0.44],
         5,
     );
-    let clumps = 3 + (rng.next_f32() * 2.0) as u32; // 3–4 clumps (visual)
-    let low = [0.24, 0.32, 0.12];
-    let high = [0.50, 0.58, 0.22];
+    let clumps = 5 + (rng.next_f32() * 3.0) as u32;
+    let autumn_roll = rng.next_f32();
+    let (low, high) = if autumn_roll < 0.28 {
+        // Golden autumn birch / aspen accent in the mixed belt
+        ([0.28, 0.26, 0.08], [0.64, 0.52, 0.16])
+    } else {
+        ([0.15, 0.24, 0.09], [0.42, 0.52, 0.18])
+    };
     for k in 0..clumps {
         let t = k as f32 / clumps.max(1) as f32;
-        let ox = (rng.next_f32() - 0.5) * 1.8;
-        let oz = (rng.next_f32() - 0.5) * 1.8;
-        let cy = y + h * (0.58 + 0.38 * t) + (rng.next_f32() - 0.5) * 0.5;
-        let rx = rng.range(0.9, 1.4);
-        ellipsoid_lowpoly(
-            out,
-            Vec3::new(x + ox, cy, z + oz),
-            Vec3::new(rx, rx * 0.85, rx),
-            low,
-            high,
-        );
+        let ox = (rng.next_f32() - 0.5) * 2.2;
+        let oz = (rng.next_f32() - 0.5) * 2.2;
+        let cy = y + h * (0.50 + 0.44 * t) + (rng.next_f32() - 0.5) * 0.5;
+        let rx = rng.range(0.75, 1.25);
+        let center = Vec3::new(x + ox, cy, z + oz);
+        let axis_pt = Vec3::new(x, cy, z);
+        for _ in 0..14 {
+            let off = Vec3::new(
+                (rng.next_f32() - 0.5) * 2.1 * rx,
+                (rng.next_f32() - 0.5) * 1.7 * rx,
+                (rng.next_f32() - 0.5) * 2.1 * rx,
+            );
+            let c = center + off;
+            let theta = rng.next_f32() * std::f32::consts::TAU;
+            let phi = rng.range(-0.85, 0.85);
+            let u = Vec3::new(theta.cos(), phi, theta.sin()).normalize_or_zero();
+            let v = Vec3::new(-theta.sin(), rng.range(-0.4, 0.4), theta.cos()).normalize_or_zero();
+            let s = rng.range(0.16, 0.28);
+            let normal = ((c - axis_pt) + Vec3::Y * 0.65).normalize_or_zero();
+            let col = scale_col(lerp3(low, high, rng.next_f32()), rng.range(0.76, 1.16));
+            let a = c + u * s;
+            let b = c + v * s * 0.58;
+            let d = c - u * s;
+            let e = c - v * s * 0.58;
+            for p in [a, b, d, a, d, e] {
+                out.push(Vertex::new(p.to_array(), normal.to_array(), col).with_aux(-1.0));
+            }
+        }
     }
 }
 

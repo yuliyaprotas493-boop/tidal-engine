@@ -1,0 +1,66 @@
+[
+  {
+    "key": "riisa",
+    "bounds": [
+      24.947,
+      58.459,
+      25.025,
+      58.499
+    ],
+    "w": 896,
+    "h": 896,
+    "base": 15.8,
+    "step": 0.047,
+    "range": [
+      15.836644172668457,
+      27.571565628051758
+    ],
+    "sourceSHA256": [
+      "f31ca396bdf08e5a227513fc3516ab39892c57ae5cfd5534137f015112209110"
+    ],
+    "packedSHA256": "465aadb5f4964841700482174b4536fb5496c1643f81b4fa9694e81cd956cad0",
+    "bytes": 308550,
+    "sourceSheetIDs": [
+      53852
+    ],
+    "waterGeoJSON_SHA256": {
+      "riisa_e_202_seisuveekogu_a.geojson": "e7465dc055c11ea60b9b7d86803d442e50a8b96ede442988e37ef9dd46452c01",
+      "riisa_e_203_vooluveekogu_a.geojson": "d7a516c704e00f04674e52814bb6064d3e1fd3393e71c1c26b1acb62c2fba386"
+    }
+  },
+  {
+    "key": "koeru",
+    "bounds": [
+      25.974,
+      58.946,
+      26.057,
+      59.013
+    ],
+    "w": 960,
+    "h": 1472,
+    "base": 80.7,
+    "step": 0.121,
+    "range": [
+      80.77108001708984,
+      111.48624420166016
+    ],
+    "sourceSHA256": [
+      "e25e7035eacd9fcce89c95fde13729c7ff330dbba3e6d4e78a3ec88226511750",
+      "af375df9fd1bb64f7c869229cc5da1b270a82325a9fed48490fa6c22da7a278b",
+      "1b7bf8c178ba6532f9892716e608d965b502868174adfaa03015f5863e34c3fa",
+      "395d5d866a38a3cbc2b0cfcf974e54dab58f9b1417a72a70d87c62f7970467e4"
+    ],
+    "packedSHA256": "e88c1c02128aec0a7792219a62d962b5896afddcbe0648c7572d2747f5ee9357",
+    "bytes": 377973,
+    "sourceSheetIDs": [
+      64313,
+      64314,
+      64411,
+      64412
+    ],
+    "waterGeoJSON_SHA256": {
+      "koeru_e_202_seisuveekogu_a.geojson": "141b7d93f083e7908a042954d1e8bf9a85b0f6b2fbb8c09ff2899bf64aa7a217",
+      "koeru_e_203_vooluveekogu_a.geojson": "79a1c34f90cd971dbe843d1651a899c6059bde08cec532093971dbf72d37c2b9"
+    }
+  }
+]

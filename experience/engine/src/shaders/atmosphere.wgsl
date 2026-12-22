@@ -288,52 +288,90 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var rough = 0.85;
     var foliage_sss = 0.0;
     let has_pbr = input.uv.x >= 0.0;
-    if (has_pbr) {
+    // Detect the bottom-right cobblestone quadrant of scene_pbr_atlas (used on M29 glacial boulders)
+    let is_rock_tile = has_pbr && input.uv.x > 0.74 && input.uv.y > 0.49;
+    if (has_pbr && !is_rock_tile) {
         let tex_alb = textureSampleLevel(pbr_albedo, pbr_sampler, input.uv, 0.0);
         if (tex_alb.a < 0.45) { discard; }
         let tex_det = textureSampleLevel(pbr_detail, pbr_sampler, input.uv, 0.0);
         albedo = input.color * tex_alb.rgb;
         rough = clamp(tex_det.b, 0.25, 0.96);
         foliage_sss = tex_det.a;
+        // Deepen overly pale mint-white foliage cards (alder/willow/birch) into rich natural boreal chlorophyll
+        if (foliage_sss > 0.25) {
+            let lush_mod = mix(vec3<f32>(0.64, 0.78, 0.46), vec3<f32>(0.86, 0.94, 0.68), value_noise(wp.xz * 0.45 + wp.y * 0.35));
+            albedo *= lush_mod;
+        }
         let up_ref = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.92);
         let tang = normalize(cross(up_ref, n));
         let bitang = cross(n, tang);
         let bump = (tex_det.rg * 2.0 - vec2<f32>(1.0)) * 0.38;
         n_eff = normalize(n + tang * bump.x + bitang * bump.y);
+    } else if (is_rock_tile) {
+        // Procedural Fennoscandian gneiss/granite erratic: crystalline speckle + glacial striations + crustose lichen
+        let g1 = value_noise(wp.xz * 3.4 + wp.y * 2.6);
+        let g2 = value_noise(wp.xy * 14.5 - wp.z * 11.2);
+        let g3 = value_noise(wp.xz * 48.0 + wp.y * 37.0);
+        let striation = value_noise(vec2<f32>(wp.x * 1.8 + wp.z * 0.7, wp.y * 9.5));
+        let granite_dark = srgb_to_linear(vec3<f32>(0.20, 0.205, 0.215));
+        let granite_warm = srgb_to_linear(vec3<f32>(0.38, 0.36, 0.335));
+        var rock_col = mix(granite_dark, granite_warm, clamp(g1 * 0.55 + striation * 0.30 + g3 * 0.25, 0.0, 1.0));
+        rock_col *= (0.86 + 0.28 * g2);
+        // Upward-facing sage-green Parmelia & golden Xanthoria lichen colonies + damp mossy base skirt
+        let lich_n = value_noise(wp.xz * 5.2 + vec2<f32>(3.7, -9.1));
+        let lich_mask = smoothstep(0.45, 0.88, n.y) * smoothstep(0.50, 0.76, lich_n * 0.65 + g1 * 0.35);
+        let lich_col = mix(srgb_to_linear(vec3<f32>(0.30, 0.35, 0.24)), srgb_to_linear(vec3<f32>(0.46, 0.41, 0.19)), smoothstep(0.58, 0.86, g2));
+        rock_col = mix(rock_col, lich_col, lich_mask * 0.68);
+        let moss_skirt = (1.0 - smoothstep(0.02, 0.38, max(input.aux, 0.0))) * smoothstep(0.15, 0.75, g1);
+        rock_col = mix(rock_col, srgb_to_linear(vec3<f32>(0.12, 0.19, 0.08)), moss_skirt * 0.72);
+        albedo = rock_col * clamp(input.color * 1.15, vec3<f32>(0.55), vec3<f32>(1.45));
+        rough = mix(0.84, 0.94, lich_mask);
+        let up_r = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.92);
+        let tg = normalize(cross(up_r, n));
+        let bt = cross(n, tg);
+        let rbump = vec2<f32>((g2 - 0.5) * 0.34 + (g3 - 0.5) * 0.16, (striation - 0.5) * 0.30);
+        n_eff = normalize(n + tg * rbump.x + bt * rbump.y);
     } else {
-        let grain = 1.0 - GRAIN_AMPLITUDE + GRAIN_AMPLITUDE * value_noise(wp.xz * NOISE_FREQ_PER_M);
-        albedo = input.color * grain;
+        // Multi-scale procedural surface micro-grain & bump for non-PBR rough models (wood planks, feathers)
+        let micro1 = value_noise(wp.xz * 18.0 + wp.y * 9.5);
+        let micro2 = value_noise(wp.xy * 42.0 - wp.z * 21.0);
+        albedo *= (0.91 + 0.18 * micro1) * (0.95 + 0.10 * micro2);
+        let up_r = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.92);
+        let tg = normalize(cross(up_r, n));
+        let bt = cross(n, tg);
+        let mbump = vec2<f32>(micro1 - 0.5, micro2 - 0.5) * 0.20;
+        n_eff = normalize(n + tg * mbump.x + bt * mbump.y);
     }
 
-    // V25+V49: Real-world prop-to-terrain cohesion (trunk-base moss/soil grounding, foliage seasonal hue, weathering)
+    // V25+V52: Real-world prop-to-terrain cohesion (trunk-base moss/soil grounding, foliage seasonal hue, weathering)
     let is_foliage = input.aux < -0.01 || foliage_sss > 0.25;
-    let is_barn = abs(wp.x) < 3.0 && wp.z > 0.45 && wp.z < 4.9;
-    let macro_var = 0.90 + 0.20 * value_noise(wp.xz * 0.085);
+    let is_hide = abs(wp.x) < 3.0 && wp.z > 0.45 && wp.z < 4.9;
+    let macro_var = 0.92 + 0.16 * value_noise(wp.xz * 0.085);
     albedo *= macro_var;
-    // V49: Trunk-base & boulder ground-contact moss/soil/dust skirt so 3D props sit physically rooted in V47/V48 terrain
-    if (!is_foliage && !is_barn && input.aux >= 0.0 && input.aux < 1.25) {
+    // Trunk-base & boulder ground-contact moss/soil/dust skirt so 3D props sit physically rooted in terrain
+    if (!is_foliage && !is_hide && input.aux >= 0.0 && input.aux < 1.25) {
         let base_g = 1.0 - smoothstep(0.0, 1.15, input.aux);
         let streak = value_noise(vec2<f32>(wp.x * 2.4 + wp.z * 2.4, wp.y * 1.65));
-        let ground_skirt = mix(biome.ground_main.rgb * 0.72, biome.ground_low.rgb * 0.88, biome.biome_fx.x);
+        let ground_skirt = mix(srgb_to_linear(biome.ground_main.rgb) * 0.72, srgb_to_linear(biome.ground_low.rgb) * 0.88, biome.biome_fx.x);
         let moss_mask = base_g * (0.34 + 0.44 * streak) * (1.0 - smoothstep(0.75, 0.96, n_eff.y) * 0.5);
-        albedo = mix(albedo, ground_skirt, clamp(moss_mask, 0.0, 0.62));
+        albedo = mix(albedo, ground_skirt, clamp(moss_mask, 0.0, 0.58));
         rough = mix(rough, 0.94, base_g * 0.5);
     }
-    // V49: Photographic botanical crown hue richness (golden-amber birch / alpine larch accents synced with V40/V48 groves)
+    // Photographic botanical crown hue richness (golden-amber birch / alpine larch accents)
     if (is_foliage) {
         let tree_id = value_noise(wp.xz * 0.068 + vec2<f32>(7.3, -4.1));
         let boreal_w = (1.0 - biome.biome_fx.x * 0.90) * (1.0 - smoothstep(0.82, 0.98, biome.biome_fx.y) * 0.55);
-        let autumn_accent = smoothstep(0.58, 0.86, tree_id) * boreal_w * 0.46;
+        let autumn_accent = smoothstep(0.58, 0.86, tree_id) * boreal_w * 0.42;
         let birch_gold = srgb_to_linear(vec3<f32>(0.68, 0.50, 0.15));
         let deep_needle = srgb_to_linear(vec3<f32>(0.11, 0.21, 0.10));
-        let crown_depth = smoothstep(-0.35, 0.65, n_eff.y);
-        albedo = mix(albedo * mix(vec3<f32>(0.84, 0.90, 0.88), vec3<f32>(1.08, 1.05, 0.96), crown_depth), birch_gold, autumn_accent);
-        albedo = mix(albedo, deep_needle, (1.0 - tree_id) * 0.18 * boreal_w * (1.0 - crown_depth));
+        let crown_depth_h = smoothstep(-0.35, 0.65, n_eff.y);
+        albedo = mix(albedo * mix(vec3<f32>(0.84, 0.90, 0.88), vec3<f32>(1.08, 1.05, 0.96), crown_depth_h), birch_gold, autumn_accent);
+        albedo = mix(albedo, deep_needle, (1.0 - tree_id) * 0.18 * boreal_w * (1.0 - crown_depth_h));
     }
     let up_coat = smoothstep(0.58, 0.94, n_eff.y) * (1.0 - step(0.25, foliage_sss));
     let snow_coat = biome.biome_fx.y * up_coat * 0.48;
     let dust_coat = biome.biome_fx.x * up_coat * 0.30;
-    albedo = mix(albedo, biome.ground_high.rgb * 1.05, clamp(snow_coat + dust_coat, 0.0, 0.52));
+    albedo = mix(albedo, srgb_to_linear(biome.ground_high.rgb) * 1.05, clamp(snow_coat + dust_coat, 0.0, 0.52));
     let precip_p = camera.camera_position.w;
     if (precip_p > 0.05) {
         albedo *= (1.0 - precip_p * 0.16);
@@ -346,7 +384,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let ndotl = max(dot(n_eff, sun_dir), 0.0);
     let base_hemi = hemisphere_ambient(n_eff);
     let down_w = clamp(0.5 - 0.5 * n_eff.y, 0.0, 1.0);
-    let hemi = mix(base_hemi, base_hemi * 0.62 + biome.bounce_and_tint.rgb * 0.44, down_w * 0.68);
+    let bounce_lin = srgb_to_linear(biome.bounce_and_tint.rgb);
+    let hemi = mix(base_hemi, base_hemi * 0.66 + bounce_lin * 0.38, down_w * 0.64);
     // V41: 1:1 cloud shadow projection locked to V38 3D volumetric cumulus islands (y = 640 m)
     let a_sun_proj = sun_dir.xz / max(sun_dir.y, 0.22);
     let a_drift = vec2<f32>(scene.time_params.x * 8.5, scene.time_params.x * 3.2);
@@ -355,25 +394,26 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let a_th = 0.52 + clamp(biome.sky_horizon.w * 0.12, -0.08, 0.10);
     let a_cloud_shad = mix(1.0, 0.34, smoothstep(a_th, a_th + 0.15, a_cov));
     let shad = shadow_factor(wp, ndotl) * a_cloud_shad;
-    let direct = sun_direct(ndotl) * 1.12 * shad;
+    let direct = sun_direct(ndotl) * 1.18 * shad;
 
     let half_v = normalize(sun_dir + view_dir);
-    let spec_pow = mix(36.0, 6.0, rough);
-    let spec_str = mix(0.18, 0.03, rough);
+    let spec_pow = mix(42.0, 8.0, rough);
+    let spec_str = mix(0.22, 0.035, rough);
     let spec = pow(max(dot(n_eff, half_v), 0.0), spec_pow) * spec_str * ndotl * shad;
 
     let golden_a = (1.0 - smoothstep(0.04, 0.34, sun_dir.y)) * smoothstep(-0.05, 0.06, sun_dir.y);
     let rim_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.72, 0.38)) * 1.35, golden_a * 0.68);
     let rim_factor = fresnel_rim(n_eff, view_dir, RIM_STRENGTH * (1.0 + golden_a * 0.85)) * (0.3 + 0.7 * ndotl) * a_cloud_shad;
-    // V49: 3D botanical crown self-occlusion + dappled sunlight filtering inside foliage canopies
+
+    // 3D botanical crown self-occlusion + dappled sunlight filtering inside foliage canopies
     var occ = contact_ao(input.aux);
     var dapple = 1.0;
     if (is_foliage) {
         let crown_var = value_noise(wp.xz * 1.35 + vec2<f32>(wp.y * 0.85, -wp.y * 0.65));
-        occ = mix(0.56, 1.04, smoothstep(-0.45, 0.72, n_eff.y) * (0.76 + 0.24 * crown_var));
-        dapple = 0.78 + 0.30 * crown_var;
+        occ = mix(0.58, 1.08, smoothstep(-0.45, 0.72, n_eff.y) * (0.76 + 0.24 * crown_var));
+        dapple = 0.80 + 0.28 * crown_var;
     }
-    // V49: Nocturnal silver-blue moonlight + boreal aurora bounce synced 1:1 with V46 sky & alpine terrain
+    // Nocturnal silver-blue moonlight + boreal aurora bounce
     let night_a = 1.0 - smoothstep(-0.04, 0.12, sun_dir.y);
     var night_fill_a = vec3<f32>(0.0);
     if (night_a > 0.01) {
@@ -389,28 +429,31 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         + scene.sun_color_intensity.rgb * (spec * scene.sun_color_intensity.w) + rim_tint * rim_factor;
     if (is_foliage) {
         let through = pow(max(dot(view_dir, -sun_dir), 0.0), 2.6);
-        let sss_w = max(foliage_sss, 0.60);
-        let leaf_glow = mix(vec3<f32>(1.04, 1.02, 0.68), vec3<f32>(1.28, 0.84, 0.38), golden_a * 0.70);
+        let sss_w = max(foliage_sss, 0.56);
+        let leaf_glow = mix(vec3<f32>(0.98, 1.06, 0.54), vec3<f32>(1.28, 0.84, 0.36), golden_a * 0.70);
         lit += albedo * leaf_glow * scene.sun_color_intensity.rgb * scene.sun_color_intensity.w
-            * (through * 0.78 + 0.14 * (1.0 - ndotl)) * sss_w * shad * dapple;
+            * (through * 0.74 + 0.13 * (1.0 - ndotl)) * sss_w * shad * dapple;
     }
     let dist = length(wp - cam_pos);
     if (!has_pbr) {
         let leaves = value_noise(wp.xy * 2.7 + wp.z * 1.3);
-        let canopy = smoothstep(53.0, 85.0, dist) * smoothstep(0.006,0.035,input.color.g - input.color.r);
-        if (canopy > 0.5 && leaves < 0.32) { discard; }
-        lit *= (1.0 + canopy * (leaves - 0.4)) * vec3<f32>(0.80,0.83,0.88);
+        let canopy = smoothstep(58.0, 96.0, dist) * smoothstep(0.006, 0.035, input.color.g - input.color.r);
+        if (canopy > 0.5 && leaves < 0.30) { discard; }
+        lit *= (1.0 + canopy * (leaves - 0.42) * 0.85);
     }
-    if (abs(wp.x) < 3.0 && wp.z > 0.45 && wp.z < 4.9) {
+    // Foreground hide timber micro-grain (subtle tactile wood fiber without crushing scope/thermos black)
+    if (abs(wp.x) < 2.95 && wp.z > 0.52 && wp.z < 4.9) {
+        let is_wood = step(0.015, abs(input.color.r - input.color.b));
         let uv2 = select(wp.xy, wp.zx, abs(n.y) > 0.7);
         let fibre = value_noise(uv2 * vec2<f32>(97.0, 5.0));
         let plank = value_noise(uv2 * vec2<f32>(17.0, 1.4));
-        lit *= 0.36 + 0.32 * fibre + 0.34 * plank;
+        let wood_mod = 0.72 + 0.22 * fibre + 0.18 * plank;
+        lit *= mix(1.0, wood_mod, is_wood);
     }
-    // V25: Biome-tinted aerial perspective so outer horizon landforms melt naturally into sky haze
-    let air = 1.0 - exp(-0.0032 * max(dist - 9.0, 0.0));
-    let aerial_base = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.48);
+    // V49: Clean single-pass physical aerial perspective (keeps 0..160 m barn & trees vivid and razor-sharp, soft horizon melt beyond 260 m)
+    let far_air = (1.0 - exp(-0.00075 * max(dist - 220.0, 0.0))) * 0.38;
+    let aerial_base = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.52);
     let aerial_col = mix(aerial_base, srgb_to_linear(vec3<f32>(0.98, 0.68, 0.38)), golden_a * 0.34 * max(dot(-view_dir, sun_dir), 0.0));
-    let fogged = mix(apply_fog(lit, wp), aerial_col, air * 0.40);
+    let fogged = mix(apply_fog(lit, wp), aerial_col, far_air);
     return output_color(fogged);
 }

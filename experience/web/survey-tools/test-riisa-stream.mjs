@@ -33,3 +33,21 @@ test('bad source never becomes observed, retries are bounded',async()=>{
  for(const mark of [0,10,2000,2100,14000,45000,60000]){time=mark;b.update(25,58.5,440,.1);await spin()}
  assert.equal(nCall,3);assert.equal(writes,0);assert.equal(b.sample(25,58.5),0)
 })
+
+test('paused inspection publishes the arrived survey, no simulation steps or RAF loop',async()=>{
+ let done,t=1200,ready=0,writes=0
+ const b=studyLoader(true,()=>new Promise(r=>done=r),()=>writes++,()=>t,()=>ready++)
+ const raw=new Uint8Array(n);raw[studyCell(25,58.5)]=90
+ b.update(25,58.5,40,0,true);await spin();assert.equal(b.sample(25,58.5),0)
+ done(raw);await spin();assert.equal(ready,1);assert.equal(writes,0)
+ assert.equal(b.update(25,58.5,40,0,true),1);assert.equal(writes,1)
+ assert.equal(b.sample(25,58.5),90);assert.equal(b.update(25,58.5,40,0,true),1)
+ assert.equal(ready,1);b.update(0,0,40,0);assert.equal(b.sample(25,58.5),0)
+})
+test('non-inspection zero delta does not mean complete; real wall time still progresses',async()=>{
+ let t=0;const b=studyLoader(true,async()=>new Uint8Array(n),()=>{},()=>t)
+ b.update(25,58.5,50,0);await spin();assert.equal(b.update(25,58.5,50,0),0)
+ t=150;const v=b.update(25,58.5,50,0);assert.ok(v>0&&v<.5)
+ t=300;assert.ok(b.update(25,58.5,50,0)>v)
+ b.dispose()
+})
