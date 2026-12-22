@@ -43,7 +43,6 @@ pub struct GroundPass {
     lut: Texture,
     uniform: Buffer,
     woodland: wood::Wood,
-    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
     bird: Option<bird::Bird>,
     module: ShaderModule,
     format: TextureFormat,
@@ -417,16 +416,7 @@ fn prepare_survey_pass(
         &module,
         crowns,
     )?;
-    let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let marker = lost.clone();
-    dev.set_device_lost_callback(move |_, _| {
-        marker.store(true, std::sync::atomic::Ordering::Release);
-        if let Some(window) = web_sys::window() {
-            let _ = window.post_message(&JsValue::from_str("tidal-native-device-state"), "/");
-        }
-    });
     Ok(GroundPass {
-        lost,
         woodland,
         bird: None,
         module,
@@ -448,9 +438,6 @@ fn prepare_survey_pass(
 }
 #[wasm_bindgen]
 impl GroundPass {
-    pub fn is_device_lost(&self) -> bool {
-        self.lost.load(std::sync::atomic::Ordering::Acquire)
-    }
     /// Lazy: terrain-only users never allocate the full glTF pipeline, texture chains or vertex buffers.
     pub fn reset_bird(&mut self) {
         self.bird = None;
@@ -509,9 +496,6 @@ impl GroundPass {
         sky: &[u8],
         cull: bool,
     ) -> Result<u32, JsValue> {
-        if self.is_device_lost() {
-            return Err(err("WebGPU device lost"));
-        }
         if wx.len() != 12 || (!sky.is_empty() && sky.len() != 48 * 32 * 4) {
             return Err(err("Bad weather or sky coefficients"));
         }
