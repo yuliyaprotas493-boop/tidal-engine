@@ -327,14 +327,33 @@ impl SpatialBody {
             nz = 24.0;
         }
 
-        // Thermal updraft pockets over warm sunlit slopes/meadows
+        // V36: Real orographic ridge-lift (wind deflected upward by 3D mountain slopes) + thermal pockets
+        let g_here = ground_y(nx, nz).max(inp.water_level_m);
+        let agl_est = (self.position.y - g_here).max(0.0);
+        let slope_eps = 28.0;
+        let gx = (ground_y(nx + slope_eps, nz) - ground_y(nx - slope_eps, nz)) / (2.0 * slope_eps);
+        let gz = (ground_y(nx, nz + slope_eps) - ground_y(nx, nz - slope_eps)) / (2.0 * slope_eps);
+        let wlen = (inp.wind_xz[0] * inp.wind_xz[0] + inp.wind_xz[1] * inp.wind_xz[1]).sqrt().max(0.001);
+        let wind_into_slope = (gx * inp.wind_xz[0] + gz * inp.wind_xz[1]) / wlen;
+        let ridge_alt_env = 1.0 - smoothstep(120.0, 420.0, agl_est);
+        let ridge_lift = if wind_into_slope > 0.06 {
+            (wind_into_slope * 26.0 * inp.wind_strength.max(0.5) * ridge_alt_env).min(24.0)
+        } else {
+            0.0
+        };
+        // Subtle mountain-wave wing rock on high leeward ridges
+        if wind_into_slope < -0.15 && g_here > 320.0 && agl_est < 320.0 {
+            let wave_phase = (nx * 0.015 + nz * 0.015).sin();
+            self.roll = (self.roll + wave_phase * 0.032 * dt * 8.0).clamp(-0.48, 0.48);
+        }
+
         let thermal_wave = ((nx * 0.035).sin() * (nz * 0.035).cos()).max(0.0);
         let thermal_lift = if thermal_wave > 0.60 { (thermal_wave - 0.60) * 14.0 } else { 0.0 };
-        self.in_thermal = thermal_lift > 0.1;
+        let total_updraft = thermal_lift + ridge_lift;
+        self.in_thermal = total_updraft > 0.25;
 
-        // V34: Vertical motion follows 3D aim ray + Space/Shift rapid climb/dive + thermal lift (ceiling 2600 m)
-        let vertical_vel = self.velocity.y + inp.vertical * (30.0 * alt_scale) + thermal_lift;
-        let _ground = ground_y(nx, nz).max(inp.water_level_m);
+        // V34/V36: Vertical motion follows 3D aim ray + Space/Shift climb/dive + orographic ridge-lift (ceiling 2600 m)
+        let vertical_vel = self.velocity.y + inp.vertical * (30.0 * alt_scale) + total_updraft;
         let (rx, rz) = push_out_obstacles(nx, nz, self.position.y + vertical_vel * dt, 1.4, obstacles);
         let final_g = ground_y(rx, rz).max(inp.water_level_m);
         let next_y = (self.position.y + vertical_vel * dt).clamp(final_g + 1.8, final_g + 2600.0);
@@ -468,5 +487,29 @@ mod tests {
         }
         let g_after = ground(body.position.x, body.position.z);
         assert!(body.position.y >= g_after + 1.5, "flight clipped mountain: y={} ground={}", body.position.y, g_after);
+    }
+
+    #[test]
+    fn flight_catches_orographic_ridge_lift_on_windward_mountain_slope() {
+        // Synthetic steep windward mountain face rising in +X direction (wind blowing +X)
+        let slope_ground = |x: f32, _z: f32| 100.0 + (x.max(0.0) * 0.45);
+        let mut body = SpatialBody::new(Vec3::new(300.0, slope_ground(300.0, 0.0) + 45.0, 0.0), 0.0, 0.0);
+        let start_y = body.position.y;
+        let inp = SpatialInput {
+            forward: 0.5,
+            wind_xz: [1.0, 0.0],
+            wind_strength: 0.85,
+            role: 1,
+            soaring: true,
+            water_level_m: 79.3,
+            eye_height_m: 1.62,
+            world_half_m: 4500.0,
+            ..Default::default()
+        };
+        for _ in 0..40 {
+            body.step(0.03, inp, &[], slope_ground);
+        }
+        assert!(body.in_thermal, "windward mountain slope should trigger orographic ridge lift");
+        assert!(body.position.y > start_y + 4.0, "ridge lift should climb bird: start={} end={}", start_y, body.position.y);
     }
 }
