@@ -7,8 +7,21 @@ const specs=[
  ['koeru',25.974,58.946,26.057,59.013,960,1472,80.7,.121]
 ]
 export const sheets=specs.map(([key,w,s,e,n,W,H,base,step])=>({key,w,s,e,n,W,H,base,step,
- x:(w-15)/18,y:(s-51)/9,ix:18/(e-w),iy:9/(n-s)}))
+ x:(w-15)/18,y:(s-51)/9,ix:18/(e-w),iy:9/(n-s),metresLon:111195*Math.cos((s+n)*Math.PI/360)}))
 const cap=(v,n)=>Math.max(0,Math.min(n-1,v)),sat=v=>Math.max(0,Math.min(1,v))
+// Load only public, fixed study sheets. Distances are for a camera streaming
+// guard, not a datum or an observation. The spatial fade finishes before unload;
+// keeping the decoded bytes a little longer avoids re-requests at the threshold.
+export function sheetDistance2(s,lon,lat){
+ const dx=Math.max(0,s.w-lon,lon-s.e)*s.metresLon,dy=Math.max(0,s.s-lat,lat-s.n)*111195
+ return dx*dx+dy*dy
+}
+export function sheetInfluence(distance2){
+ if(distance2<=300*300)return 1
+ if(distance2>=1250*1250)return 0
+ const t=(Math.sqrt(distance2)-300)/950
+ return 1-t*t*(3-2*t)
+}
 export function decodeRows(a,s){
  const count=s.W*s.H
  if(a.length!==2*count)throw Error('Invalid public ground dimensions')
@@ -79,9 +92,10 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
  }
  function update(lon,lat,inspect=false){
   if(!allowed||disposed)return
-  const s=sheets.find(s=>lon>=s.w-.003&&lon<=s.e+.003&&lat>=s.s-.002&&lat<=s.n+.002)??null
+  let s=wanted,dist=s?sheetDistance2(s,lon,lat):Infinity
+  if(dist>=1450*1450){s=null;for(const candidate of sheets){const d=sheetDistance2(candidate,lon,lat);if(d<1300*1300){s=candidate;dist=d;break}}}
   if(s!==wanted){clear();wanted=s;retry=0;canvas.dataset.groundSurvey='regional'}
-  if(active){const now=performance.now();if(inspect===true)start=Math.min(start,now-2000);const t=sat((now-start)/2000);un.publicEncoding.value.z=t*t*(3-2*t);return}
+  if(active){const now=performance.now();if(inspect===true)start=Math.min(start,now-2000);const t=sat((now-start)/2000);un.publicEncoding.value.z=t*t*(3-2*t)*sheetInfluence(dist);return}
   if(!s||pending||performance.now()<retry)return
   // A packed offline file has no implicit network fallback. Only named embedded assets count.
   const embedded=globalThis.maps, uri=embedded?.[s.key+'Ground']
