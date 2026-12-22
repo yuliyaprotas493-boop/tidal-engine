@@ -21,7 +21,7 @@ let targetHeight=1340;
 const initial=[3020,3810,320,-.45,-.23];
 let x,z,h,yaw,pitch,day=16.5,cycle=false,auto=false,elapsed=0,dirty=true;
 const keys=new Set(),touch=new Map(),clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-let wild=null,layer=null,serial=0,coast=false,eco=null,previousHeading=null,chap4=false // chap4=S4鸟群入口的模拟群飞(集成第十二片),自由群飞按钮不置
+let wild=null,layer=null,serial=0,coast=false,eco=null,previousHeading=null,chapWild=0 // chapWild=章节群飞标志(第十二/十三片):0=自由群飞按钮原入口不冒充章节,1=S1芬兰草甸样板,4=S4鸟群模拟
 const controls={left:'KeyA',right:'KeyD',up:'KeyW',down:'KeyS'}
 for(const [id,key] of Object.entries(controls)){
  const b=el(id);b.style.touchAction='none'
@@ -32,7 +32,7 @@ function glide(){coast=!coast;el('coast').setAttribute('aria-pressed',String(coa
 el('coast').onclick=glide
 function stopFlock(){
  document.body.classList.remove('freeFlight');serial++;layer?.clear();wild=null;previousHeading=null;keys.clear()
- chap4=false;el('chap4Tag').hidden=true; // 退出群飞模拟标注随之消失,当前章高亮清除
+ chapWild=0;el('chap1Tag').hidden=true;el('chap4Tag').hidden=true;el('ecoBird').setAttribute('aria-label','卡累利阿迁徙季物种'); // 退出群飞章节标注随之消失,当前章高亮清除,物种下拉标签复原
  el('wildlife').hidden=true;el('wild').textContent='自由群飞';el('wild').ariaPressed='false'
  chapSync()
  if(coast)glide()
@@ -55,15 +55,15 @@ async function showBirds(id){
   el('wildlife').hidden=false
  }
 }
-function startWild(fromChap4=false){
- chapHold=true;exitEscort();stopFlock();chapHold=false;chap4=!!fromChap4;el('chap4Tag').hidden=!chap4;document.body.classList.add("freeFlight")
+function startWild(chap=0){
+ chapHold=true;exitEscort();stopFlock();chapHold=false;chapWild=(chap===1||chap===4)?chap:0;el('chap1Tag').hidden=chapWild!==1;el('chap4Tag').hidden=chapWild!==4;el('ecoBird').setAttribute('aria-label',chapWild===1?'S1 芬兰草甸样板物种（模拟）':'卡累利阿迁徙季物种');document.body.classList.add("freeFlight")
  wild={id:el('ecoBird').value,x,z,h:clamp(h,300,1500),yaw,clock:0,steer:0}
  h=targetHeight=wild.h;pitch=-.21
  el('wildlife').hidden=false;el('wild').ariaPressed='true';el('wild').textContent='退出群飞'
  play(true);showBirds(wild.id);chapSync() // 群飞时 hudSync 不跑,章节高亮在此同步
 }
 el('wild').onclick=()=>{if(wild){stopFlock();play(false)}else startWild()}
-el('ecoBird').onchange=()=>startWild(chap4) // 换物种重启群飞保留 S4 模拟标注与高亮
+el('ecoBird').onchange=()=>startWild(chapWild===1&&el('ecoBird').value!=='barnacle-goose'?0:chapWild) // S4换物种保留标注;S1口径绑定白颊黑雁,换走即降级自由群飞(标注/高亮清除),换回不自动恢复S1,须再点S1入口
 function play(on){
  if(escort){escortPaused=!on;escortLabel();dirty=true;return}
  auto=on;el('fly').textContent=wild?(on?'暂停群飞':'继续群飞'):(on?'暂停巡航':'开始巡航');el('fly').ariaPressed=String(on);dirty=true;
@@ -123,12 +123,13 @@ function hudSync(){
  if(fill!==hudFillCache){hudFillCache=fill;el('hudFill').style.width=fill+'%'}
 }
 
-// 章节轨（集成第十一片+第十二片）：S1–S6 全程可见。当前章纯由 escort/night/escortSeg/wild+chap4 派生，不新增时钟、不写死进度；
-// S3 可点直达伴飞（复用 enterEscort）；S4 可点进自由群飞模拟鸟群（复用 startWild，成员标「模拟」，非真实个体/非3104数据/非真实轨迹，
+// 章节轨（集成第十一片+第十二片+第十三片）：S1–S6 全程可见。当前章纯由 escort/night/escortSeg/wild+chapWild 派生，不新增时钟、不写死进度；
+// S1 可点进芬兰草甸生态样板群飞（复用 startWild(1)，物种切白颊黑雁模拟成员，与 3104 白额雁夜航不是同一案例，非3104数据/非真实轨迹，
+// 私有轨迹不入公开仓）；S3 可点直达伴飞（复用 enterEscort）；S4 可点进自由群飞模拟鸟群（复用 startWild(4)，成员标「模拟」，非真实个体/非3104数据/非真实轨迹，
 // 3104 为真实追踪个体但不在此模拟群冒充）；S5/S6 不可直达，点击提示抵达 S3 终点后在抵达面板继续夜航；
-// S1/S2 待接入禁用明标，不冒充已实现。示意段非真实轨迹/非3104个体/非跨洲航线。
+// S2 待接入禁用明标，不冒充已实现。示意段非真实轨迹/非3104个体/非跨洲航线。
 let chapCache=-1,chapHold=false; // chapHold:startWild重启期间暂缓chapSync,防换物种高亮闪断(同步无绘制帧)
-function currentChap(){if(wild&&chap4)return 4;if(!escort)return 0;return night?(escortSeg()>=5?6:5):3} // S4 模拟群飞高亮;自由群飞按钮入口不冒充章节 // 夜航 seg4=S5、seg5/6=S6，与 hudSync 章名口径一致
+function currentChap(){if(wild&&chapWild)return chapWild;if(!escort)return 0;return night?(escortSeg()>=5?6:5):3} // S1/S4 章节群飞高亮;自由群飞按钮入口(chapWild=0)不冒充章节 // 夜航 seg4=S5、seg5/6=S6，与 hudSync 章名口径一致
 function chapSync(){
  if(chapHold)return;
  const cur=currentChap();
@@ -452,7 +453,8 @@ el('routesClose').onclick=()=>setRoutes(false);
 el('routesBackdrop').onclick=e=>{if(e.target===el('routesBackdrop'))setRoutes(false)};
 el('route3104').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort();document.activeElement?.blur()}; // 先清抵达排队,防关路线面板瞬间闪弹
 el('chap3').onclick=()=>{arrivalPending=false;setRoutes(false,false);enterEscort();document.activeElement?.blur()}; // 与「开始伴飞」同一入口
-el('chap4').onclick=()=>{arrivalPending=false;setRoutes(false,false);startWild(true);document.activeElement?.blur()}; // S4 鸟群:复用自由群飞,模拟标注常显至退出
+el('chap1').onclick=()=>{arrivalPending=false;setRoutes(false,false);el('ecoBird').value='barnacle-goose';startWild(1);el('ecoBird').focus()}; // S1 芬兰草甸样板:切白颊黑雁模拟群飞,样板标注常显至退出/换物种,焦点落物种下拉可播报
+el('chap4').onclick=()=>{arrivalPending=false;setRoutes(false,false);startWild(4);document.activeElement?.blur()}; // S4 鸟群:复用自由群飞,模拟标注常显至退出
 const chapNightHint=()=>{el('chapHint').textContent='S5、S6 不能直接跳：先飞完 S3 黄昏伴飞，抵达终点后在抵达面板点「继续夜航 · S5→S6（示意）」继续。'};
 el('chap5').onclick=chapNightHint; el('chap6').onclick=chapNightHint; // 不可直达，只给提示不假装跳转
 // 抵达面板（集成第四片）：终点自动弹；与路线面板互斥（路线面板开着时排队，关路线面板后补弹）。
