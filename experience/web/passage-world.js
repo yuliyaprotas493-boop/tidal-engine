@@ -5,6 +5,7 @@ const common=`
 uniform vec2 origin,scaleUV,heading;
 uniform sampler2D cover,relief,biomes,grainMap,materials,woodland;
 uniform vec2 wind;
+uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
 uniform float sidereal;
 uniform float daylight,twilight,eye,dawn;
 uniform vec3 sun;
@@ -37,19 +38,16 @@ vec3 skyBase(vec3 d){
 }
 `
 const sky=`
-varying vec2 st;
-uniform vec2 optics;
-uniform float pitch,roll;
+varying vec3 skyRay;
 void main(){
- vec3 d=normalize(vec3(st*optics,-1.));
- d.xy=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*d.xy;
- d.yz=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch))*d.yz;
+ vec3 d=normalize(skyRay);
  float h=max(.001,d.y);
- vec3 rim=horizon(d);
  vec3 zenith=mix(vec3(.002,.006,.019),vec3(.056,.174,.39),daylight);
  vec3 col=skyBase(d);
  vec2 bearing=world(vec2(d.x,-d.z));
  // 恒星取样球面方向，随时间绕天极旋转。云层投影到地理坐标。
+ float stars=0.;
+ if(daylight<1.){
  vec3 ray=vec3(bearing.x,d.y,bearing.y);
  vec3 pole=normalize(vec3(0.,.83,.56));
  vec3 q=ray*cos(sidereal)+cross(pole,ray)*sin(sidereal)+pole*dot(pole,ray)*(1.-cos(sidereal));
@@ -58,8 +56,9 @@ void main(){
  float radius=length(fract(grid)-.2-.6*vec2(rnd(floor(grid)+4.),rnd(floor(grid)+9.)));
  vec2 pixel=fwidth(grid);
  float aa=clamp(max(pixel.x,pixel.y),.035,.27);
- float stars=step(.973,seed)*(1.-smoothstep(.015,.065+aa,radius))*.09/aa;
+ stars=step(.973,seed)*(1.-smoothstep(.015,.065+aa,radius))*.09/aa;
  stars*=(1.-smoothstep(.3,.83,max(pixel.x,pixel.y)))*smoothstep(.022,.136,h)*(1.-daylight)*(1.-twilight*.93)*(.22+.22*seed);
+ }
  // 两个独立高度的云层。薄云透光，低云底部保留冷色。
  vec2 base=groundKm(origin);
  vec2 slope=bearing/(.074+h);
@@ -137,7 +136,12 @@ void main(){
  vec3 reliefPoint=vec3(v.x,base*.51,v.z);
  vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
- float shade=1.-.36*smoothstep(.42,.75,texture2D(materials,mat2(.013,-.002,.003,.011)*(p+wind)).b);
+ // 低云投影使用天空同一主层与风；日落后没有直射光，不必再读云纹理。
+ float shade=1.;
+ if(cloudSun.z>0.){
+  vec2 blocker=p+wind+cloudSun.xy*(3.4-base*.51);
+  shade-=.36*cloudSun.z*smoothstep(.42,.75,texture2D(materials,mat2(.013,-.002,.003,.011)*blocker).b);
+ }
  float diffuse=clamp(dot(normal,sun)-sun.y,-.16,.16);
  diffuse*=mix(.22,1.,max(daylight,twilight))*(1.-smoothstep(6.,23.,dist));
  vec3 light=mix(vec3(.146,.218,.32),vec3(1.03,.99,.93),daylight);
@@ -165,16 +169,20 @@ void main(){
  float waveLod=clamp(log2(max(1.,footprintKm*90.)),0.,5.);
  if(layers.g>.17||wet>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
-  vec3 refl=reflect(d,normalize(vec3(.015*bend.x+.032*ripple.x,1.,.016*bend.y+.035*ripple.y)));
-  float grazing=pow(clamp(1.+d.y,0.,1.),4.);
-  vec3 reflection=skyBase(refl)+airglow(refl)+vec3(.047,.081,.112)*(.8+.39*ripple.x);
-  vec2 reflectedPoint=p+world(vec2(refl.x,-refl.z))*(3.4-base*.51)/max(.035,refl.y)+wind;
+  vec3 n=normalize(vec3(.015*bend.x+.032*ripple.x,1.,.016*bend.y+.035*ripple.y));
+  vec3 refl=reflect(d,n);
+  float m=1.-clamp(-dot(d,n),0.,1.),m2=m*m;
+  float fresnel=.0204+.9796*m2*m2*m; // 空气到淡水 n≈1.333；没有固定蓝色自发光
+  vec2 reflectedPoint=p+world(vec2(refl.x,-refl.z))*((3.4-base*.51)/(.074+max(.001,refl.y)))+wind;
   float band=smoothstep(.39,.65,textureLod(materials,mat2(.013,-.002,.003,.011)*reflectedPoint,1.).b);
-  reflection=mix(reflection,horizon(refl)*.63,band*.42);
+  vec3 reflection=skyBase(refl);
+  // 湖面像素跨越细云边，倒影只读预滤波主云层，不再跑一次天空着色器。
+  vec3 cloud=mix(vec3(.029,.042,.064),vec3(.242,.347,.487),daylight);
+  reflection=mix(reflection,cloud,band*.88*smoothstep(.008,.075,refl.y))+airglow(refl);
   float shallows=1.-smoothstep(.44,.94,layers.g);
   vec3 lake=mix(vec3(.006,.021,.034),vec3(.024,.084,.072),shallows);
-  lake=mix(lake,reflection,.48+.47*grazing);
-  lake+=vec3(1.,.67,.35)*pow(max(0.,dot(refl,sun)),220.)*.75;
+  lake=mix(lake*light,reflection,fresnel);
+  lake+=vec3(1.,.67,.35)*pow(max(0.,dot(refl,sun)),220.)*.75*fresnel*cloudSun.z*(1.-band*.88);
   float bank=1.-smoothstep(.018,.19,abs(coast-.39));
   vec3 reeds=mix(vec3(.06,.054,.029),vec3(.24,.196,.09),textureFine)*light;
   c=mix(c,reeds,bank*(.38+.48*fine));
@@ -332,7 +340,7 @@ export async function makeWorld(canvas){
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
  const un={woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
- un.sun={value:new T.Vector3()}
+ un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const escort=escortMesh(layer.scene,un)
  function surface(geometry,vertex,fragment,order){
@@ -340,7 +348,17 @@ export async function makeWorld(canvas){
   const mesh=new T.Mesh(geometry,mat)
   mesh.frustumCulled=false;mesh.renderOrder=order;layer.scene.add(mesh)
  }
- surface(new T.PlaneGeometry(2,2),'varying vec2 st;void main(){st=position.xy;gl_Position=vec4(st,1.,1.);}',sky,1)
+ surface(new T.PlaneGeometry(2,2),// 相机旋转是线性变换。四个顶点只做一次，片元内再将插值视线归一化。
+  `varying vec3 skyRay;
+   uniform vec2 optics;
+   uniform float pitch,roll;
+   void main(){
+    vec3 d=vec3(position.xy*optics,-1.);
+    d.xy=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*d.xy;
+    d.yz=mat2(cos(pitch),sin(pitch),-sin(pitch),cos(pitch))*d.yz;
+    skyRay=d;
+    gl_Position=vec4(position.xy,1.,1.);
+   }`,sky,1)
  surface(new T.PlaneGeometry(1,1,96,132),`
  varying vec3 v;
  uniform vec2 optics;
@@ -432,7 +450,10 @@ export async function makeWorld(canvas){
   const up=p.sun.up,az=p.sun.az-heading
   const day=T.MathUtils.smoothstep(up,-.16,.18)
   un.daylight.value=day;un.twilight.value=Math.exp(-((up+.046)**2)/.012)
-  un.sun.value.set(Math.sin(az)*Math.sqrt(1-up*up),up,-Math.cos(az)*Math.sqrt(1-up*up))
+  const horizontal=Math.sqrt(1-up*up)
+  un.sun.value.set(Math.sin(az)*horizontal,up,-Math.cos(az)*horizontal)
+  const slope=horizontal/(.074+Math.max(.001,up))
+  un.cloudSun.value.set(Math.sin(p.sun.az)*slope,Math.cos(p.sun.az)*slope,T.MathUtils.smoothstep(up,-.00465,.00465))
   un.dawn.value=Math.max(0,Math.cos(p.sun.az-Math.PI/2))*Math.exp(-((up+.06)**2)/.014)
   un.eye.value=Math.max(560,p.cameraHeight??1140)
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
