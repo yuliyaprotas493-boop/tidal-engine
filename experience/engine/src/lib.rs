@@ -16,3 +16,4 @@ pub mod science_arrival;
 pub mod biome;
 pub mod flock_lifecycle;
 pub mod culling;
+pub mod microclimate;

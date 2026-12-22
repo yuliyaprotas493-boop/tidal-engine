@@ -211,7 +211,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // Gentle calm-lake wave slope modulated by depth (quieter right along the reed shore)
     let shore_calm = mix(0.35, 1.0, smoothstep(0.0, 0.22, depth));
     let wave_str = 0.26 * wind * wind_gust * biome.water_shallow.w * shore_calm * mix(0.45, 1.0, aa);
-    let n = normalize(vec3<f32>((h0 - hx) * wave_str / eps, 1.0, (h0 - hz) * wave_str / eps));
+    var n_raw = vec3<f32>((h0 - hx) * wave_str / eps, 1.0, (h0 - hz) * wave_str / eps);
+    // Interactive skim wake ripples when player/bird flies low or wades near water.
+    let wake_vec = wp.xz - camera.camera_position.xz;
+    let wake_r = length(wake_vec);
+    let wake_h = abs(camera.camera_position.y - wp.y);
+    if (wake_r < 14.0 && wake_h < 9.0) {
+        let wake_env = (1.0 - smoothstep(0.6, 14.0, wake_r)) * (1.0 - smoothstep(1.5, 9.0, wake_h));
+        let ring = cos(wake_r * 3.8 - t * 9.5) * wake_env * 0.26;
+        let wdir = wake_vec / max(wake_r, 0.05);
+        n_raw.x += wdir.x * ring;
+        n_raw.z += wdir.y * ring;
+    }
+    let n = normalize(n_raw);
 
     // 1. V18: Multi-biome Beer-Lambert water body optics
     let shallow_lin = biome.water_shallow.rgb;

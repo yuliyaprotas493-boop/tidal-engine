@@ -45,6 +45,13 @@ body.game-mode .visual{position:fixed;inset:0;width:100vw;height:100vh;aspect-ra
   <button class="role-btn" data-role="2">🦅 毛脚鵟</button>
  </div>
  <div class="stamina-wrap"><span id="roleTip">地面潜行</span><div class="stamina-bar"><div class="stamina-fill" id="staminaFill"></div></div><span id="energyTxt">雁群 72%</span></div>
+ <div class="stamina-wrap" id="questBox" style="flex-direction:column;align-items:flex-start;gap:3px;font-size:11px;line-height:1.35">
+  <div style="color:#7dd3fc;font-weight:700">自然探索环 <span id="questCount">0/4</span></div>
+  <div id="q1">○ 观测湿地觅食雁群</div>
+  <div id="q2">○ 化身白额雁乘气流升空</div>
+  <div id="q3">○ 化身毛脚鵟俯冲惊飞雁群</div>
+  <div id="q4">○ 跨越迁徙带生态群系</div>
+ </div>
 </div>
 <div class="minimap-box">
  <canvas id="ecoMinimap" width="164" height="164" aria-label="实时生态雷达小地图"></canvas>
@@ -52,6 +59,7 @@ body.game-mode .visual{position:fixed;inset:0;width:100vw;height:100vh;aspect-ra
 </div>
 <div class="game-hud-bl">
  <button id="hudTogglePanel" class="hud-pill" title="快捷键 Tab 切换科研与3104面板">⚙ 面板 (Tab)</button>
+ <button id="hudWeather" class="hud-pill">⛅ 晴空微风</button>
  <button id="hudNextPhase" class="hud-pill">⏩ 下一生态阶段</button>
  <button id="hudDisturb" class="hud-pill">⚡ 惊扰起飞</button>
  <button id="hudNextBiome" class="hud-pill">🌍 切换群系</button>
@@ -310,10 +318,22 @@ function drawEcoMinimap(r){
  const ang=Math.atan2(fwdY,fwdX);
  ctx.fillStyle='rgba(255,255,255,0.18)';ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,26,ang-0.45,ang+0.45);ctx.closePath();ctx.fill();
  ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(cx,cy,4,0,Math.PI*2);ctx.fill();
- // Update meta + stamina
+ // Update meta + stamina + ecological quest progression
  if($('staminaFill'))$('staminaFill').style.width=Math.round((r.stamina??1)*100)+'%';
  if($('energyTxt'))$('energyTxt').textContent='雁群 '+Math.round((r.energy??0.7)*100)+'%';
  if($('minimapMeta'))$('minimapMeta').textContent=r.label_zh+(r.raptor?.[2]?' · 🦅猛禽俯冲!':'');
+ window.__quests=window.__quests||{q1:false,q2:false,q3:false,q4:false};
+ if(r.phase==='foraging')window.__quests.q1=true;
+ if(r.role==='goose')window.__quests.q2=true;
+ if(r.role==='hawk'&&(r.phase==='alert'||r.phase==='collective_takeoff'))window.__quests.q3=true;
+ if(currentBiomeIdx>0)window.__quests.q4=true;
+ let done=0;
+ for(const [id,txt] of [['q1','观测湿地觅食雁群'],['q2','化身白额雁乘气流升空'],['q3','化身毛脚鵟俯冲惊飞雁群'],['q4','跨越迁徙带生态群系']]){
+  const ok=window.__quests[id];if(ok)done++;
+  const el=$(id);if(el){el.textContent=(ok?'✓ ':'○ ')+txt;el.style.color=ok?'#34d399':'#cfe2ec';}
+ }
+ if($('questCount'))$('questCount').textContent=done+'/4';
+ if(engine?.weather_json&&$('hudWeather')){try{const w=JSON.parse(engine.weather_json());$('hudWeather').textContent='⛅ '+w.label_zh;}catch(_){}}
 }
 function setRole(roleIdx){
  engine?.set_player_role?.(roleIdx);
@@ -328,6 +348,7 @@ async function boot(){
   const __b64=async u=>{const t=await (await fetch(u)).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};const m=await import('./pkg/tidal_engine.js');await m.default(await __b64('./pkg/tidal_engine_bg.wasm.b64'));await m.start($('scene'));engine=m;window.__tidal=m;$('scope').disabled=false;$('soarMode').disabled=false;$('cruiseMode').disabled=false;$('flockPhase').disabled=false;$('flockDisturb').disabled=false;$('soarMode').onclick=()=>setSoar(!soaring);$('cruiseMode').onclick=()=>setCruise(!cruising);$('flockPhase').onclick=()=>engine?.flock_next_phase?.();$('flockDisturb').onclick=()=>engine?.flock_disturb?.();
   document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.onclick=()=>setRole(+b.dataset.role));
   $('hudTogglePanel').onclick=()=>document.body.classList.toggle('game-mode');
+  $('hudWeather').onclick=()=>engine?.cycle_weather?.();
   $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
   $('hudDisturb').onclick=()=>engine?.flock_disturb?.();
   $('hudNextBiome').onclick=()=>{currentBiomeIdx=(currentBiomeIdx+1)%8;engine?.set_biome?.(currentBiomeIdx)};

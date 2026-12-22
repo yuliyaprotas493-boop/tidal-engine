@@ -137,6 +137,7 @@ struct Engine {
     world_origin: crate::world_state::FloatingOrigin,
     player_role: u8, // 0=observer, 1=goose, 2=hawk
     player_stamina: f32,
+    microclimate: crate::microclimate::Microclimate,
 }
 
 /// Existing M02 LOD1 and six-joint glTF clips, independent of GPS sampling.
@@ -540,6 +541,7 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         ),
         player_role: 0,
         player_stamina: 1.0,
+        microclimate: crate::microclimate::Microclimate::new(),
     };
     ENGINE.with(|slot| *slot.borrow_mut() = Some(engine));
     wasm_bindgen_futures::spawn_local(async {
@@ -553,6 +555,26 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
     });
     install_frame_loop();
     Ok(())
+}
+
+#[wasm_bindgen]
+pub fn cycle_weather() -> String {
+    ENGINE.with(|slot| {
+        if let Some(e) = slot.borrow_mut().as_mut() {
+            e.microclimate.cycle_next();
+            e.microclimate.to_json()
+        } else {
+            "{}".into()
+        }
+    })
+}
+
+#[wasm_bindgen]
+pub fn weather_json() -> String {
+    ENGINE.with(|slot| {
+        let binding = slot.borrow();
+        binding.as_ref().map(|e| e.microclimate.to_json()).unwrap_or_else(|| "{}".into())
+    })
 }
 
 /// Switch playable role: 0 = Observer (ground), 1 = White-Fronted Goose, 2 = Rough-Legged Hawk.
@@ -1496,6 +1518,18 @@ impl Engine {
             let obs_xz = [self.position.x, self.position.z];
             let dt_flock = (self.last_time - self.last_render_time).clamp(0.0, 0.05) as f32;
             let step_dt = if dt_flock > 0.0001 { dt_flock } else { 1.0 / 60.0 };
+            self.microclimate.step(step_dt);
+            self.wind_strength = self.microclimate.wind_strength;
+            self.flow_speed = self.microclimate.flow_speed;
+            self.mist_on = self.microclimate.mist_active();
+            // Harsh squall encourages cruising birds to seek wetland shelter earlier.
+            if self.microclimate.encourages_shelter()
+                && self.flock_lifecycle.phase() == crate::flock_lifecycle::LifecyclePhase::CruiseFlight
+                && self.flock_lifecycle.phase_time() > 6.0
+            {
+                let terrain = &self.terrain;
+                self.flock_lifecycle.advance_phase(|x, z| terrain.sample_height(x, z));
+            }
             // Role stamina dynamics: climbing/sprinting drains stamina, gliding/ground restores it.
             if self.player_role == 0 {
                 self.player_stamina = 1.0;
