@@ -146,47 +146,64 @@ function audioLabel(){
 }
 function audioPan(ctx){return ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain()}
 function audioSetPan(node,v){if(node.pan)node.pan.setTargetAtTime(clamp(v,-.8,.8),audioCtx.currentTime,.12)}
-// 背景音乐（集成第六片）：tsov 编曲渲染的 120 秒循环 ogg，与合成环境声同由声音按钮控制。
-// 懒创建：不开声不下载；play 被拒/加载失败只静默 BGM，不影响合成声。音量克制 0.35，面板打开 duck 一半。
+// 背景音乐（集成第六片+第八片双曲）：白天欢快曲《Sunshine Skipping》(Astra作曲)，黄昏伴飞/夜航归乡曲；均 tsov 编曲渲染循环 ogg，与合成环境声同由声音按钮控制。
+// 懒创建：不开声不下载、不用到的曲不下载；play 被拒/加载失败只静默该曲，不影响合成声。音量克制 0.35，面板 duck 一半，切换交叉淡变约1.2秒。
 const BGM_VOL=.35;
-let bgm=null,bgmWant=false,bgmDucked=false,bgmTimer=0,bgmGen=0;
+const BGM_SRC={sun:'bgm-sunshine-loop.ogg',home:'bgm-escort-v3.ogg'};
+let bgmTracks={},bgmCur=null,bgmWant=false,bgmDucked=false,bgmGen=0;
+function bgmPick(){return (escort||night)?'home':(day>=6&&day<17?'sun':'home')} // 伴飞/夜航归乡；自由航览按示意太阳时，白天欢快、黄昏夜里归乡
 function bgmTarget(){return bgmDucked?BGM_VOL*.5:BGM_VOL}
-function bgmFade(to,dur,done){
- clearInterval(bgmTimer);bgmTimer=0;
- if(!bgm)return;
- const from=bgm.volume,t0=performance.now();
- if(dur<=0||(to===0&&from===0)){bgm.volume=clamp(to,0,1);if(done)done();return} // 已静音不空等淡出
- bgmTimer=setInterval(()=>{
+function bgmTrack(key){
+ if(!bgmTracks[key]){const a=new Audio(BGM_SRC[key]);a.loop=true;a.preload='auto';a.volume=0;bgmTracks[key]={a,timer:0}}
+ return bgmTracks[key];
+}
+function bgmFade(tr,to,dur,done){
+ clearInterval(tr.timer);tr.timer=0;
+ const from=tr.a.volume,t0=performance.now();
+ if(dur<=0||(to===0&&from===0)){tr.a.volume=clamp(to,0,1);if(done)done();return}
+ tr.timer=setInterval(()=>{
   const k=Math.min(1,(performance.now()-t0)/dur);
-  bgm.volume=clamp(from+(to-from)*k,0,1);
-  if(k>=1){clearInterval(bgmTimer);bgmTimer=0;if(done)done()}
+  tr.a.volume=clamp(from+(to-from)*k,0,1);
+  if(k>=1){clearInterval(tr.timer);tr.timer=0;if(done)done()}
  },30);
 }
-function bgmStart(){ // 声音开启/回前台：手势或已授权上下文内调用，淡入约1.2秒
- bgmWant=true;
- const g=++bgmGen;
- try{ // 同步异常只静默 BGM，不连带弄坏合成声
-  if(!bgm){bgm=new Audio('bgm-escort-v3.ogg');bgm.loop=true;bgm.preload='auto';bgm.volume=0}
-  bgmDucked=!!(routesOpen||arrivalOpen); // 起播前同步 duck，面板已开直接淡入到一半音量不被打断
-  if(bgm.paused)bgm.volume=0; // 被拒/外部暂停后重试从0淡入不硬切；淡出途中重开(paused=false)平滑接续
-  const p=bgm.play(); // promise 未结算即关声：resolve 后按 bgmWant 立即暂停，不误播
-  if(p&&p.then)p.then(()=>{if(!bgmWant&&bgm)bgm.pause()})
-   .catch(()=>{if(g===bgmGen&&bgm&&bgm.paused)bgmFade(0,0)}); // 被拒归零停定时器，下次重试仍淡入
-  bgmFade(bgmTarget(),1200);
- }catch(e){}
+function bgmPlay(key,dur=1200){ // 起播/交叉淡入一曲；其余曲淡出后暂停保留进度
+ const g=bgmGen,tr=bgmTrack(key);
+ bgmCur=key;
+ for(const k in bgmTracks){if(k!==key){const o=bgmTracks[k];if(!o.a.paused||o.a.volume>0)bgmFade(o,0,dur,()=>{if(bgmCur!==k)o.a.pause()})}}
+ if(tr.a.paused)tr.a.volume=0; // 被拒/外部暂停后重试从0淡入不硬切；淡出途中切回平滑接续
+ try{
+  const p=tr.a.play(); // promise 未结算即关声/切曲：resolve 后按当前意图立即暂停，不误播
+  if(p&&p.then)p.then(()=>{if((!bgmWant||bgmCur!==key)&&!tr.timer)tr.a.pause()}) // 淡出途中不硬停,淡完回调暂停
+   .catch(()=>{if(g===bgmGen&&bgmCur===key&&tr.a.paused)bgmFade(tr,0,0)}); // 被拒归零停定时器，下次重试仍淡入
+ }catch(e){bgmFade(tr,0,0)} // 同步抛错清淡入定时器不残留
+ bgmFade(tr,bgmTarget(),dur);
+}
+function bgmStart(){ // 声音开启/回前台：手势或已授权上下文内调用，按当前阶段选曲淡入约1.2秒
+ if(document.hidden)return; // 后台不误起播,回前台再调
+ bgmWant=true;bgmGen++;
+ bgmDucked=!!(routesOpen||arrivalOpen); // 起播前同步 duck，面板已开直接淡入到一半音量
+ bgmPlay(bgmPick());
+}
+function bgmSync(){ // audioSync 每120ms：阶段/太阳时变了就交叉切换；同曲不重启淡变
+ if(!bgmWant||document.hidden)return;
+ bgmDuck(routesOpen||arrivalOpen);
+ const key=bgmPick();
+ if(key!==bgmCur)bgmPlay(key);
 }
 function bgmStop(immediate=false){ // 关声音/隐藏：淡出约0.6秒后暂停保留进度；immediate 立即停
- bgmWant=false;
- if(!bgm)return;
- if(immediate){bgmFade(0,0);bgm.pause();return}
- bgmFade(0,600,()=>{if(!bgmWant&&bgm)bgm.pause()}); // 淡出途中重开则不暂停
+ bgmWant=false;bgmGen++;
+ for(const k in bgmTracks){const tr=bgmTracks[k];
+  if(immediate){bgmFade(tr,0,0);tr.a.pause()}
+  else if(!tr.a.paused)bgmFade(tr,0,600,()=>{if(!bgmWant)tr.a.pause()}); // 淡出途中重开则不暂停
+ }
 }
-function bgmDuck(on){ // 面板开合 duck：仅变化时淡变，audioSync 每120ms调用不重启淡入
+function bgmDuck(on){ // 面板开合 duck：仅变化时淡变当前曲，不重启交叉淡变
  on=!!on;if(on===bgmDucked)return;bgmDucked=on;
- if(bgmWant&&bgm)bgmFade(bgmTarget(),250);
+ if(bgmWant&&bgmCur&&bgmTracks[bgmCur]&&!bgmTracks[bgmCur].a.paused)bgmFade(bgmTracks[bgmCur],bgmTarget(),250);
 }
 function audioSync(){
- if(audioOn&&!document.hidden)bgmDuck(routesOpen||arrivalOpen); // duck 不被合成声挂起状态阻塞
+ if(audioOn&&!document.hidden)bgmSync(); // 选曲切换+duck 不被合成声挂起状态阻塞
  if(!audioOn||!audioCtx||!audioNodes||document.hidden||audioCtx.state!=='running')return;
  const t=audioCtx.currentTime,n=audioNodes;
  const alt=Number.isFinite(h)?h:targetHeight;
