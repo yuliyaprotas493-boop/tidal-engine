@@ -116,13 +116,16 @@ jobs:
             experience/web/pilot-input.mjs
             experience/web/local-ground.mjs
             experience/web/tree-sites.mjs
+            experience/web/wood-roof-mask.mjs
             experience/web/trunk-space.mjs
             experience/web/forest-pilot.mjs
             experience/web/*.png
             experience/web/cartography/teaching.svg
             experience/web/cartography/README.md
+            experience/web/koeru-wood-roofs.bin.gz
             experience/web/woodland.webp
             experience/web/estonia-structure.webp
+            experience/web/koeru-streets.bin.gz
             experience/web/tutorial-villages.glb.gz
             experience/web/passage-roofs.mjs
             experience/web/passage-weather.mjs

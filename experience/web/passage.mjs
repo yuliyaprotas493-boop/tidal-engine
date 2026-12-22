@@ -398,3 +398,49 @@ export function steerFlight(state,keys,seconds,alpine){
  state.effort=lift*.8
  return state
 }
+
+// Contact-shadow mask: one byte per ground texel, not per screen pixel.
+// Remember the exact ordered, clipped stamp centres and the continuous lot widths.
+// Do not compare input references: visible instances reuse and mutate typed arrays.
+// Max compositing is unchanged; different order may repaint but cannot skip a change.
+export function contactShadows(marks){
+ // Store packed integer texel offsets (up to 512²−1), not global coordinates.
+ let centers=new Int32Array(256),sizes=new Float64Array(64),lastTrees=-1,lastLots=-1
+ const offsets=[],ink=[]
+ for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
+  const z=Math.max(0,1-(i*i+j*j)/18),v=Math.trunc(235*z*z)
+  if(v){offsets.push(j*512+i);ink.push(v)}
+ }
+ function grow(a){const b=new a.constructor(a.length*2);b.set(a);return b}
+ return function refresh(ox,oy,groves,n,plots,m){
+  let total=0,nTrees=0,nLots=0,dirty=false
+  function collect(points,count,stride){
+   const sx=1/1120,sy=1/1000
+   for(let k=0;k<count*stride;k+=stride){
+    const x=256+Math.round((points[k]-ox)/sx*200),y=256+Math.round((points[k+1]-oy)/sy*200)
+    if(!(x>=5&&y>=5&&x<507&&y<507))continue
+    const c=y*512+x
+    if(total===centers.length)centers=grow(centers)
+    if(centers[total]!==c){dirty=true;centers[total]=c}total++
+    if(stride===4){
+     if(nLots===sizes.length)sizes=grow(sizes)
+     if(sizes[nLots]!==points[k+2]){dirty=true;sizes[nLots]=points[k+2]}nLots++
+    }
+   }
+  }
+  collect(groves,n,2);nTrees=total;collect(plots,m,4)
+  if(!dirty&&nTrees===lastTrees&&nLots===lastLots)return false
+  lastTrees=nTrees;lastLots=nLots;marks.fill(0)
+  for(let k=0;k<nTrees;k++){
+   const c=centers[k];for(let j=0;j<offsets.length;j++){const index=c+offsets[j],v=ink[j];if(marks[index]<v)marks[index]=v}
+  }
+  for(let k=0;k<nLots;k++){
+   const c=centers[k+nTrees],w=.54+.23*sizes[k]
+   for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
+    const index=c+j*512+i,z=Math.max(0,1-(i*i/w+j*j)/18)
+    marks[index]=Math.max(marks[index],235*z*z)
+   }
+  }
+  return true
+ }
+}

@@ -75,7 +75,7 @@ export class FlightLayer{
   }
   this.canvas.dataset.ready=id;this.canvas.hidden=false
  }
- draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,drift=0,follow=0,roll=0,side=0,rangeScale=1}){
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,sunTransmission=1,drift=0,follow=0,roll=0,side=0,rangeScale=1}){
   const flock=this.flock;if(!flock)return
   if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
   const cam=this.camera
@@ -95,7 +95,7 @@ export class FlightLayer{
     this.rim.position.set(solar.x,.38+.22*Math.abs(solar.y),solar.z)
    this.rim.intensity=1.17*(1-clamp((solar.y+.16)/.34,0,1))
   }
-  this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)
+  this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)*sunTransmission
   this.sky.intensity=.26+clamp((this.sun.position.y+.12)*3,0,1.38)
   if(solar){
    const light=clamp((solar.y+.16)/.34,0,1)

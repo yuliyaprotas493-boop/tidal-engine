@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-world.js','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','passage-log.js','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','local-ground.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-world.js','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','local-ground.mjs']]
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):
@@ -49,7 +49,9 @@ def map_asset(k):
         return uri(raw,'image/webp')
 maps={k:map_asset(k) for k in ('land','relief','surface','tatra')}
 if public:
+    maps['streets']=uri((web/'koeru-streets.bin.gz').read_bytes(),'application/gzip')
     maps['estoniaStructure']=uri((web/'estonia-structure.webp').read_bytes(),'image/webp')
+    maps['woodRoof']=uri((web/'koeru-wood-roofs.bin.gz').read_bytes(),'application/gzip')
     maps['village']=uri((web/'tutorial-villages.glb.gz').read_bytes(),'application/gzip')
 maps['woodland']=uri((web/'woodland.webp').read_bytes(),'image/webp')
 maps['wingmate']=uri((web/'wingmate.idx').read_bytes(),'application/octet-stream')

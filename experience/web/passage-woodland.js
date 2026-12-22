@@ -5,8 +5,8 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
  const field=treeField(inputs)
  const max=320
  const positions=new T.InstancedBufferAttribute(new Float32Array(2*capacity),2)
- const near=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
- const pattern=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
+ let near=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
+ let pattern=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
  for(const attr of [near,positions,pattern])attr.setUsage(T.DynamicDrawUsage)
  function geometry(slices){
   const g=new T.InstancedBufferGeometry(),pos=[],idx=[]
@@ -139,7 +139,9 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  const individual=vertex.slice(0,vertex.indexOf('  vec2 dir=-offset'))+`
   // Per-stem ground altitude; treetops parallax independently at low altitude.
   vec2 bx=rot,bz=vec2(-rot.y,rot.x);
-  int k=int(genome.x), stem=int(position.z);
+  int geneBits=int(genome.x),k=geneBits&7,stem=int(position.z);
+ int blocked=stem<13?int(grove.z):(geneBits>>3);
+ if(((blocked>>(stem%13))&1)!=0){gl_Position=vec4(2.,2.,2.,1.);return;}
   int adr=2*(26*k+stem);
   vec4 m=texelFetch(woodland,ivec2(adr,832),0),v=texelFetch(woodland,ivec2(adr+1,832),0);
   vec2 rel=(bx*(m.x-.5)+bz*(m.y-.5))*span;
@@ -318,6 +320,15 @@ if(sp>.78){
  }`
  surface(closeGeom,'#define VOLUME 1\n'+barkVertex,barkFragment,-1)
 
+ let reserve=max
+ function grow(){
+  // Surveyed towns may promote a far stand that contains a roof to individual
+  // optical trees. Reserve grows only when actually needed; baseline stays small.
+  reserve=Math.min(capacity,2*reserve)
+  const a=new T.InstancedBufferAttribute(new Float32Array(reserve*4),4),b=new T.InstancedBufferAttribute(new Float32Array(reserve*4),4)
+  a.setUsage(T.DynamicDrawUsage);b.setUsage(T.DynamicDrawUsage);a.array.set(near.array);b.array.set(pattern.array)
+  nearGeometry.dispose();near=a;pattern=b;nearGeometry.setAttribute('grove',a);nearGeometry.setAttribute('genome',b)
+ }
  function upload(attr,count){
   if(count){attr.clearUpdateRanges();attr.addUpdateRange(0,count);attr.needsUpdate=true}
  }
@@ -328,15 +339,22 @@ if(sp>.78){
   // Closer stands share deterministic individual stems and nearer still use
   // physical wood; distant crown coverage stays independent of camera heading.
   const r1=wide?.40:.26,alt2=(Math.max(0,clearance)*.001)**2
-  if(alt2<r1*r1){
-   for(let i=0;i<far&&used<max;){
+  const footprints=inputs.footprints?.();let ordinary=0
+  if(alt2<r1*r1||footprints){
+   for(let i=0;i<far&&(ordinary<max||footprints);){
     const a=positions.array[2*i],b=positions.array[2*i+1],dx=(a-u)/sx,dy=(b-v)/sy
     const d2=dx*dx+dy*dy+alt2
-    if(d2>=r1*r1){i++;continue}
+    // Opaque grove impostors cannot faithfully erase a single off-limits
+    // stem. Only actually conflicting stands use masked individual trees,
+    // including the distant LOD. Neighbouring unconflicted forests stay cheap.
+    const blocked=footprints?field.excluded(a,b):0
+    if(!blocked&&(d2>=r1*r1||ordinary>=max)){i++;continue}
+    if(used>=reserve)grow()
+    if(!blocked)ordinary++
     const t=Math.max(0,Math.min(1,(r1-Math.sqrt(d2))/.16))
     const seed=standSeed(a,b,inputs.grain,inputs.alpine),cap=inputs.alpine?1-T.MathUtils.smoothstep(inputs.floor(a,b)+canopyGrain(inputs.grain,a,b)*72,1270,1480):1
-    pattern.setXYZW(used,seed.atlas,seed.angle,seed.span*cap,seed.height*cap)
-    near.setXYZW(used++,a,b,0,.002+.998*t*t*(3-2*t))
+    pattern.setXYZW(used,seed.atlas+8*(blocked>>>13),seed.angle,seed.span*cap,seed.height*cap)
+    near.setXYZW(used++,a,b,blocked&8191,.002+.998*t*t*(3-2*t))
     const last=--far;positions.array[2*i]=positions.array[2*last];positions.array[2*i+1]=positions.array[2*last+1]
     positions.array[2*last]=a;positions.array[2*last+1]=b
    }

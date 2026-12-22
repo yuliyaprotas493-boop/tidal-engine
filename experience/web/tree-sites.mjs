@@ -48,18 +48,36 @@ export function calcStems(u,v,o){
 // pin an unverified/old land class when a finer tile arrives.
 export function treeField(options){
  const {alpine=false,cover}=options,C=alpine?4800:31000,D=alpine?5600:28000
- const cache=new Map()
+ const cache=new Map(),masks=new Map()
+ function cached(i,j,U,V){
+  const key=i+':'+j;let stems=cache.get(key);
+  if(!stems){stems=calcStems(U,V,options);if(cache.size>=256)cache.delete(cache.keys().next().value);cache.set(key,stems)}
+  return stems
+ }
+ // The root centre matters. A crown can grow naturally across a roof edge.
+ // The returned 26-bit mask is the single renderer + collision contract.
+ let lastFootprints=null
+ function excluded(U,V,i=Math.floor(U*C),j=Math.floor(V*D)){
+  const f=options.footprints?.();if(!f)return 0
+  if(f.mask)return f.mask(i,j)
+  if(f!==lastFootprints){masks.clear();lastFootprints=f}
+  const key=i+':'+j;if(masks.has(key))return masks.get(key)
+  let bits=0
+  if(f.near(U,V))for(const stem of cached(i,j,U,V))if(f.contains(stem.u,stem.v))bits|=1<<stem.k
+  if(masks.size>=16384)masks.delete(masks.keys().next().value);
+  masks.set(key,bits);return bits
+ }
  function around(u,v,reach=85){
   const lat=alpine?48.4+1.8*v:51+9*v,wx=(alpine?266868:2001510)*Math.cos(lat*Math.PI/180),wy=(alpine?200151:1000755)
   const radius=reach+41,cx=Math.floor(u*C),cy=Math.floor(v*D),dx=Math.ceil(radius*C/wx)+1,dy=Math.ceil(radius*D/wy)+1,out=[]
   for(let j=cy-dy;j<=cy+dy;j++)for(let i=cx-dx;i<=cx+dx;i++){
    const [U,V]=seedCell(i,j,alpine),key=i+':'+j
    if(((U-u)*wx)**2+((V-v)*wy)**2>radius**2||cover(U,V)!==10)continue
-   let stems=cache.get(key);if(!stems){stems=calcStems(U,V,options);if(cache.size>=160)cache.delete(cache.keys().next().value);cache.set(key,stems)}
-   for(const s of stems){const x=(s.u-u)*wx,z=(v-s.v)*wy;if(x*x+z*z<=(reach+2)**2)out.push({s,x,z})}
+   const stems=cached(i,j,U,V),omitted=excluded(U,V,i,j)
+   for(const s of stems){if((omitted>>>s.k)&1)continue;const x=(s.u-u)*wx,z=(v-s.v)*wy;if(x*x+z*z<=(reach+2)**2)out.push({s,x,z})}
   }return out
  }
- return {around,clear(){cache.clear()}}
+ return {around,excluded,clear(){cache.clear();masks.clear()}}
 }
 // The four (eight/nine-sided) trunk ring centres/radii match the geometry
 // generated in youngWood, rotated by each actual stem phase. Tapered collision
