@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import * as fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {rewrite} from './rewrite.mjs';
+import {rewrite,prependRuntime} from './rewrite.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url)), opts=Object.fromEntries(process.argv.slice(2).map(v=>{const i=v.indexOf('=');return [v.slice(2,i),v.slice(i+1)]}));
 if(!opts.out || !opts.old || !opts.new || !opts.repo)throw Error('Usage: node stage.mjs --repo=PUBLIC_CHECKOUT --old=COMMIT --new=COMMIT --out=NEW_LOCAL_DIRECTORY');
@@ -21,7 +21,7 @@ const readGit=(...args)=>execFileSync('git',['-C',path.resolve(opts.repo),...arg
 const q=JSON.stringify;
 const runtime=fs.readFileSync(path.join(here,'runtime.js'),'utf8');
 function html(src,n,id,prev,assets){
- const dir=path.posix.dirname(n), script=path.posix.relative(dir,'release-runtime.js'), fallback=prefix+(prev?'r/'+prev+'/':'')+'experience/web/';
+ const dir=path.posix.dirname(n), script=path.posix.relative(dir,'release-runtime.js'), fallback=prefix+(prev?'r/'+prev+'/':'')+(n==='experience/web/index.html'?'experience/web/':n);
  // Static same-site HTML references are resolved relative to that HTML, not the script.
  src=src.replace(/(<(?:img|link|audio|source|video)\b[^>]*?\b(?:src|href|poster)\s*=\s*)(["'])([^"']+)\2/gi,(m,lead,quote,val)=>{
   if(/^(?:[a-z]+:|\/|#)/i.test(val))return m;const target=assets[path.posix.normalize(path.posix.join(dir,val))];return target?lead+quote+prefix+target+quote:m
@@ -33,7 +33,7 @@ function html(src,n,id,prev,assets){
  // A readable rescue link survives a missing runtime itself; no implicit version change.
  const rescue='<section id="release-runtime-failure" hidden>当前版本的启动文件不可用。<a>打开可用入口</a></section>';
  const boot='<script src="'+script+'" onerror="window.__tidalEntryMissing=true"></script>';
- src=src.replace(/(<head\b[^>]*>)/i,'$1'+boot);
+ src=prependRuntime(src,boot);
  const check='<script>if(window.__tidalEntryMissing){const e=document.getElementById("release-runtime-failure");e.hidden=false;e.style="position:fixed;bottom:0;padding:1em;background:white;color:black;z-index:2147483647";e.querySelector("a").href='+q(fallback)+'+location.search+location.hash}</script>';
  const guard=n==='experience/web/index.html'?"<script type=\"module\">import('./passage-ui.js').catch(()=>globalThis.__tidalPinned?.fail());</script>":'';
  if(!/<\/body>/i.test(src))return src+rescue+check+guard;return src.replace(/<\/body>/i,rescue+check+guard+'</body>');
@@ -77,11 +77,18 @@ for(const id of [opts.old,opts.new]){
  const report={id,previous,inputs:files.size,storedCodeBytes:code,addedSharedBytes:added,assets:Object.keys(assets).length};
  put(path.join(root,'release.json'),q(report));reports[id]=report;previous=id
 }
-const active='r/'+opts.new+'/experience/web/', old='r/'+opts.old+'/experience/web/';
-for(const [name,current] of [['active',active],['rollback',old]]) {
- const launch='<!doctype html><html lang="zh"><meta charset="utf-8"><title>潮汐重影</title><p>正在进入游戏。<a href="'+prefix+current+'">打开游戏</a></p><script>location.replace('+q(prefix+current)+'+location.search+location.hash)</script></html>';
- if(name==='active')put(path.join(site,'experience/web/index.html'),launch);
- put(path.join(site,'switch',name+'.html'),launch);
+// Preserve bookmarked public HTML paths, not just the main landing page.
+for(const n of [...allow].filter(p=>p.endsWith('.html'))){
+ const rel=n==='experience/web/index.html'?'experience/web/':n;
+ for(const [name,id] of [['active',opts.new],['rollback',opts.old]]) {
+  if(!fs.existsSync(path.join(site,'r',id,n)))continue;
+  const current='r/'+id+'/'+rel;
+  const launch='<!doctype html><html lang="zh"><meta charset="utf-8"><title>潮汐重影</title><p>正在进入。<a href="'+prefix+current+'">打开页面</a></p><script>location.replace('+q(prefix+current)+'+location.search+location.hash)</script></html>';
+  if(name==='active')put(path.join(site,n),launch);
+  put(path.join(site,'switch',name,n),launch);
+  // Keep the original main-entry rollback shortcut.
+  if(n==='experience/web/index.html')put(path.join(site,'switch',name+'.html'),launch);
+ }
 }
 // Keep obsolete version URLs diagnosable, without making failed JS/WASM a successful HTML response.
 put(path.join(site,'404.html'),'<!doctype html><html lang="zh"><meta charset="utf-8"><title>版本文件不可用</title><p>这份公开版本已经不可用，没有在后台替换你的飞行。<a id="resume" href="'+prefix+'experience/web/">返回当前公开入口</a></p><script>document.getElementById("resume").href+=location.search+location.hash</script></html>');

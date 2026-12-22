@@ -23,3 +23,25 @@ export function rewrite(source) {
   return source;
 }
 
+
+// Before any authored content: HTML5 permits <html> and <head> to be omitted.
+// Keep the original doctype and any explicit document attributes, and never
+// mistake a literal "<head>" in a leading comment or a script for a start tag.
+export function prependRuntime(source,boot){
+ let i=source.charCodeAt(0)===0xfeff?1:0;
+ const trivia=()=>{for(;;){
+   const ws=/^\s+/.exec(source.slice(i));if(ws){i+=ws[0].length;continue}
+   if(source.startsWith('<!--',i)){const end=source.indexOf('-->',i+4);if(end<0)throw Error('Unclosed document prefix comment');i=end+3;continue}
+   return
+ }};
+ const tagEnd=()=>{let quote='';for(;i<source.length;i++){const c=source[i];
+   if(quote){if(c===quote)quote='';continue}
+   if(c==='"'||c==="'"){quote=c;continue}
+   if(c==='>'){i++;return}
+ }throw Error('Unclosed document prefix tag')};
+ trivia();
+ if(/^<!doctype\s+html\b/i.test(source.slice(i))){tagEnd();trivia()}
+ if(/^<html(?=[\s>])/i.test(source.slice(i))){tagEnd();trivia()}
+ if(/^<head(?=[\s>])/i.test(source.slice(i)))tagEnd();
+ return source.slice(0,i)+boot+source.slice(i);
+}
