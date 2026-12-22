@@ -118,6 +118,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   }
   vec2 solar=world(vec2(sun.x,-sun.z));
   lightXY=vec2(dot(bx,solar),dot(bz,solar))*daylight;
+  lightXY.x=axis==0?lightXY.y:axis==2?lightXY.x:.7071*(lightXY.x+lightXY.y);
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
   ${cloudLight('exposure*(.65+.42*cube.y)')}
@@ -137,10 +138,16 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   if(x.a<.39)discard;
   vec3 material=x.rgb/max(x.a,.39);
   float foliage=clamp(material.r,0.,1.);
+  #ifdef VOLUME
   float facing=clamp(dot(2.*material.gb-1.,lightXY),-.55,.55);
-  float warm=smoothstep(.38,.74,foliage);
-  vec3 ink=mix(vec3(.033,.063,.042),vec3(.147,.108,.049),warm);
-  vec3 c=ink*(.64+.93*foliage)*colourScale*(.95+.68*facing)+twilight*vec3(.034,.017,.007)*foliage;
+  #else
+  float facing=clamp((2.*material.g-1.)*lightXY.x,-.55,.55);
+  #endif
+  float warm=clamp(material.b,0.,1.);
+  vec3 ink=warm<.16?mix(vec3(.029,.049,.035),vec3(.047,.065,.037),warm/.16):
+    warm<.45?mix(vec3(.047,.065,.037),vec3(.069,.101,.047),(warm-.16)/.29):
+    mix(vec3(.069,.101,.047),vec3(.127,.106,.050),(warm-.45)/.55);
+  vec3 c=ink*(.34+1.24*pow(foliage,1.66))*colourScale*(.95+.68*facing)+twilight*vec3(.034,.017,.007)*foliage;
   #ifdef VOLUME
   float needles=texture2D(materials,canopyDetail.xy*2.73).g;
   c*=1.+(needles-.50)*.41*canopyDetail.z;
@@ -196,7 +203,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  }`
  surface(farGeometry,vertex,fragment,-1)
  const crownFragment=fragment.slice(0,fragment.indexOf('  float warm='))+`
-  vec3 spruce=vec3(.029,.049,.035),pine=vec3(.047,.065,.037),birch=mix(vec3(.069,.101,.047),vec3(.127,.106,.05),smoothstep(.09,.84,fract(canopyDetail.z*23.)));
+  vec3 spruce=vec3(.029,.049,.035),pine=vec3(.047,.065,.037),birch=mix(vec3(.069,.101,.047),vec3(.127,.106,.05),smoothstep(.13,.84,clamp((canopyDetail.z-1.)/.042,0.,1.)));
   float kind=canopyDetail.z;
   vec3 pigment=mix(mix(spruce,pine,step(.26,kind)),birch,step(.78,kind));
   vec3 c=pigment*(.29+1.28*pow(foliage,1.85))*colourScale*(1.+.68*facing);
@@ -204,7 +211,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
   #include <colorspace_fragment>
  }`
- surface(nearGeometry,'#define VOLUME 1\n'+individual,crownFragment,-1)
+ surface(nearGeometry,'#define VOLUME 1\n'+individual,'#define VOLUME 1\n'+crownFragment,-1)
  // One small, physical near canopy. Stems, boughs, and foliage sprays all
  // occupy different XYZ positions; there is no tree-sized surface at the eye.
  const nearStem=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4)

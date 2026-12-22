@@ -66,3 +66,22 @@ A 12-m simplification was rejected because visible boughs turned into flat
 crowns for only a 1.4% frame-time saving on our software-rendered test scene.
 Air extinction from the shared weather simulation applies to every optical
 level, fades in beyond 60 m, and is strictly disabled for private imagery.
+
+### Shared plant identity across optical distances
+
+The low-altitude trees, individual crown projections and whole-grove images
+use the same 208 seeded stems. Light is not a species: a brightly lit
+conifer stays green across a level-of-detail change. Grove texels carry
+coverage, a diffuse exposure, one directional visibility moment and a
+coverage-weighted mixture of leaf types. Young, mature and emergent trees
+produce smaller clearings inside a stand. These are illustrative boreal
+growth patterns, not measured individual tree ages or tree records.
+
+The optically reprojected trees retain the exact previous public root centres,
+species order and individual hue keys, including the reproducible Koeru roof
+exclusions. Verify the committed atlas and seed registry with
+`python experience/web/check_woodland_cohorts.py`. Rebuild both in an
+isolated directory if art or the seed contract is edited. Visual references:
+[Estonian State Forest Management Centre: Oandu old-growth forest](https://rmk.ee/en/exploring-nature/where-to-go/oandu-old-growth-forest-nature-trail-4-7-km/).
+The visual reference is not shipped in the atlas, nor does it identify a
+particular tree below the teaching flight.
