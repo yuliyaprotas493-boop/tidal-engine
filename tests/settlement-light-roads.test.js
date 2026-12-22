@@ -38,3 +38,8 @@ test('路面在附近相机跨网格边界时的毫米相位保持，与远景�
  for(const hz of ['.25','2.','32.'])assert.ok(shader.includes('textureLod(grainMap,(m*'+hz+'+.5)/512.'))
  assert.ok(!shader.includes('fwidth(sampleRoad.r)'))
 })
+
+test('贴地绕拍始终使用真实移动后的镜头纹理原点',()=>{
+ const b=fs.readFileSync(root+'passage-world.js','utf8')
+ assert.ok(b.indexOf('if(un.roadRect.value.z>0.)un.roadPhase')>b.indexOf('un.origin.value.set(birdU+chase.eye.east'))
+})
