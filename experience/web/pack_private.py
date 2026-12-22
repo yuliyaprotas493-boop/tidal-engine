@@ -76,6 +76,7 @@ if terrain_args and (not public or len(terrain_args)!=1 or terrain_args[0] not i
 if terrain_args:
     k=terrain_args[0];maps[k+'Ground']=uri((web/(k+'-ground.bin.gz')).read_bytes(),'application/gzip')
 if public:
+    maps['meadowRaptor']=uri((web/'wildlife/rough-legged-hawk.glb.gz').read_bytes(),'application/gzip')
     maps['wetlandGoose']=uri((web/'wildlife/barnacle-goose.glb.gz').read_bytes(),'application/gzip')
     maps['musicSidecar']=with_music
     maps['streets']=uri((web/'koeru-streets.bin.gz').read_bytes(),'application/gzip')

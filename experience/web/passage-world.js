@@ -1314,20 +1314,25 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }else un.lowPass.value=0
   // The optional public lesson does not evaluate private positions or fetch remote bird data.
   // Use the bird's true geodetic anchor, not the offset third-person camera origin.
-  let visitors=0;
+  let visitors=0,hunterCount=0;
   if(publicTeaching&&!alpine&&(p.manual||p.habitatCamera)&&weather&&up>=-.064&&Math.floor(p.lat)===58&&Math.floor(p.lon)===24){
    // The normal night flight and private paths do not fetch even the tiny ecological predicate.
    if(!marshTest&&!marshLoading&&performance.now()>=marshRetryAt){
-    marshLoading=true;import('./passage-flyway.mjs').then(m=>{if(!disposed)marshTest=m.riisaPassage})
+    marshLoading=true;import('./passage-flyway.mjs').then(m=>{if(!disposed)marshTest=m})
      .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false;if(marshTest)wildlifeReady()})
    }
-   const pass=marshTest?.(p.lat,p.lon,p.ms,up,weather,subjectHeight-sampleFloor(birdU,birdV))
-   if(pass&&!marshFlock&&!marshLoading&&performance.now()>=marshRetryAt){
+   const agl=subjectHeight-sampleFloor(birdU,birdV);
+   const pass=marshTest?.riisaPassage(p.lat,p.lon,p.ms,up,weather,agl),hunter=marshTest?.riisaRaptor(p.lat,p.lon,p.ms,up,weather,agl,study.sample)
+   if((pass||hunter)&&!marshFlock&&!marshLoading&&performance.now()>=marshRetryAt){
     marshLoading=true;import('./passage-flyway.js').then(m=>{if(!disposed)marshFlock=m.wetlandFlock(layer,wildlifeReady)})
       .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false;if(marshFlock)wildlifeReady()})
    }
-   if(marshFlock)visitors=marshFlock.draw(pass,chase,(east,north)=>sampleFloor(birdU+.001*east*un.scaleUV.value.x,birdV+.001*north*un.scaleUV.value.y),subjectHeight,heading,p.manual?p:null,dt)
-  }else if(marshFlock)marshFlock.draw(null)
+   if(marshFlock){const groundAt=(east,north)=>sampleFloor(birdU+.001*east*un.scaleUV.value.x,birdV+.001*north*un.scaleUV.value.y);
+    visitors=marshFlock.draw(pass,chase,groundAt,subjectHeight,heading,p.manual?p:null,dt);
+    hunterCount=marshFlock.drawRaptor(hunter,chase,groundAt,subjectHeight,heading,p.manual?p:null,dt)
+   }
+  }else if(marshFlock){marshFlock.draw(null);marshFlock.drawRaptor(null)}
+  if(hunterCount){if(!canvas.dataset.meadowRaptor)canvas.dataset.meadowRaptor='1'}else if(canvas.dataset.meadowRaptor)delete canvas.dataset.meadowRaptor
   if(visitors){if(+canvas.dataset.wetlandBirds!==visitors)canvas.dataset.wetlandBirds=String(visitors)}
   else if(canvas.dataset.wetlandBirds)delete canvas.dataset.wetlandBirds
   gooseShadow.stage(publicTeaching&&p.manual,p.clearance,cloudDirectRatio(weather,un.eye.value));
