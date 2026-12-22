@@ -23,6 +23,9 @@ with sync_playwright() as pw:
             assert {name for name, _, _ in tracked} == maps | {bird}, tracked
             assert len(starts) == 1 and starts[0] < max(end for name, _, end in tracked if name in maps), tracked
         else:
+            assert not {name for name, _, _ in assets} & {
+                'passage-world.js', 'three.module.min.js', 'three.core.min.js', 'GLTFLoader.js', 'flock.js'
+            }, assets
             assert [name for name, _, _ in tracked] == ['land.png'], tracked
             assert '航图' in page.inner_text('#passageID')
         browser.close()

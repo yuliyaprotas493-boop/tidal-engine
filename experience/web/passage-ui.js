@@ -3,7 +3,7 @@ import {createWildFlock} from './wild-flock.mjs'
 import {flockGame} from './formation.mjs'
 import {makeInset,voyageLog,mapView,fieldAlbum} from './passage-log.js'
 import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
-export function startPassage({parseTrack,greatCircle,GAP,localFile}){
+export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  const game=flockGame(box),credits=$('passageCredits').textContent
  let alpine=false,playingGame=false
@@ -458,6 +458,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    start=ms=+arr[0].time;end=+arr.at(-1).time;slider.max=end-start
    if(!world&&!$('mapOnly').checked){
     try{
+     // Reuse the initial real context. Offline entry and retries probe here; 2D never imports the renderer.
+     const gl=firstGL===undefined?screen.getContext('webgl2',{alpha:true,antialias:false}):firstGL
+     firstGL=undefined
+     if(!gl||gl.isContextLost())throw Error('WebGL2 不可用')
      const {makeWorld}=await import('./passage-world.js')
      world=await makeWorld(screen,alpine)
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
