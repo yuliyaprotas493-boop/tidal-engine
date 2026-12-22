@@ -4,13 +4,19 @@ import {profiles,Flock,clamp} from './ecology.mjs'
 
 // 共用网格、贴图和动作数据，每只鸟拥有独立骨骼。
 export function copyRig(source){
- const copy=source.clone(true),map=new Map()
+ const copy=source.clone(true),map=new Map(),skins=new Map()
  function pair(a,b){map.set(a,b);a.children.forEach((c,i)=>pair(c,b.children[i]))}
  pair(source,copy)
  for(const [a,b] of map)if(a.isSkinnedMesh){
-  b.skeleton=a.skeleton.clone()
-  b.skeleton.bones=a.skeleton.bones.map(bone=>map.get(bone))
-  b.bind(b.skeleton,a.bindMatrix)
+  // Primitives of one bird often share one skin. Give each copied bird
+  // its own palette, but keep that palette shared by its own primitives.
+  let skin=skins.get(a.skeleton)
+  if(!skin){
+   skin=a.skeleton.clone()
+   skin.bones=a.skeleton.bones.map(bone=>map.get(bone))
+   skins.set(a.skeleton,skin)
+  }
+  b.bind(skin,a.bindMatrix)
   b.frustumCulled=false
  }
  return copy
@@ -49,7 +55,10 @@ export class FlightLayer{
   this.scene.add(group)
   const flock=this.flock=new Flock(id,Math.min(count,profiles[id][5]))
   for(const p of flock.members){
-   const body=copyRig(asset.scene)
+   // The final (usually only) member may own the loader's fresh scene. Build
+   // other members first so they never copy an already posed skeleton.
+   const body=p.i===flock.members.length-1?asset.scene:copyRig(asset.scene)
+   if(body===asset.scene)body.traverse(obj=>{if(obj.isSkinnedMesh)obj.frustumCulled=false})
    const root=p.root=new T.Group()
    group.add(root);root.add(body);body.rotation.y+=profiles[id][6]
    const mixer=p.mixer=new T.AnimationMixer(body)
