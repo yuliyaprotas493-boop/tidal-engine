@@ -1,3 +1,4 @@
+import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
@@ -157,6 +158,7 @@ void main(){
 }`
 
 const ground=`
+uniform sampler2D landmarks;uniform float landmarkReady;
 varying vec3 v;
 void main(){
  vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
@@ -179,6 +181,19 @@ void main(){
   (1.-smoothstep(4.4,5.1,dist))*smoothstep(.02,.24,patchData.a);
  layers=mix(layers,vec4(patchData.rgb,smoothstep(.52,.91,patchData.a)),blend);
  wet=mix(wet,1.-smoothstep(.26,.49,patchData.a),blend);
+ // A small public vector survey, not an aerial photograph or a flight record.
+ // Attribute only the categories covered by the source; outside it preserve
+ // the regional teaching palette and all real land-cover observations.
+ vec2 lu=(uv0-vec2((25.84-15.)/18.,(58.92-51.)/9.))*vec2(18./.235,9./.13);
+ vec4 marks=vec4(0.,0.,0.,.502);float localMap=0.;
+ if(landmarkReady>.5&&all(greaterThanEqual(lu,vec2(0.)))&&all(lessThanEqual(lu,vec2(1.)))){
+  marks=texture2D(landmarks,lu);
+  localMap=smoothstep(.0,.045,min(min(lu.x,1.-lu.x),min(lu.y,1.-lu.y)));
+  float f=marks.r, crop=smoothstep(.03,.31,marks.g);
+  float coverage=max(f,crop)*localMap;
+  layers.r=mix(layers.r,f,coverage);
+  layers.a=mix(layers.a,crop,coverage);
+ }
  float forest=smoothstep(.13,.91,layers.r);
  float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
  float water=smoothstep(.32,.66,coast);
@@ -210,7 +225,22 @@ void main(){
  canopy=mix(canopy,vec3(.166,.104,.043)*(.45+leaf),deciduous*.56);
  canopy*=clamp(.91+1.7*(grove-neighbour),.42,1.38);
  c=mix(c,canopy,forest);
- c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
+ // Different physical parcels, woodland margins, roads and drainage lines
+ // share the same location as the terrain. Do not paint source photo lighting.
+ float farm=localMap*smoothstep(.035,.30,marks.g);
+ float parcel=clamp((marks.g-.34)*1.57,0.,1.);
+ vec2 cropAxis=vec2(cos(parcel*5.4),sin(parcel*5.4));
+ float fieldGrain=.5+.5*cos(dot(p,cropAxis)*325.+.8*coarse);
+ vec3 cropColour=mix(vec3(.087,.149,.063),vec3(.305,.245,.12),parcel);
+ cropColour*=.67+.47*textureFine+.22*coarse+
+             .083*(fieldGrain-.5)*(1.-smoothstep(.0015,.015,footprintKm));
+ c=mix(c,cropColour,farm*.77);
+ c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
+ float road=localMap*smoothstep(.03,.64,marks.b);
+ float stream=localMap*smoothstep(.525,.83,marks.a);
+ c=mix(c,mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),road*(1.-water)*.91);
+ c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
+
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
  base=texture2D(relief,uv0).r;
@@ -235,13 +265,13 @@ void main(){
  // 城市灯群只出现在建成区，远处按像素足迹衰减。
  vec2 streets=uv0*vec2(21600.,18000.);
  vec2 footprint=fwidth(streets);
- if(town>0.){
+ if(town>0.&&localMap<.999){
  // 街巷与三维建筑共用地块坐标，细线在远处渐隐。
  vec2 stripe=abs(fract(streets*.5+.5)-.5);
  float lane=1.-smoothstep(.012,.044+min(.06,length(footprint)*.23),min(stripe.x,stripe.y));
  float road=lane*(1.-smoothstep(.18,.73,length(footprint)));
  float district=rnd(floor(streets/6.));
- c*=1.-town*(road*.48+.24*(1.-district));
+ c*=1.-town*(1.-localMap)*(road*.48+.24*(1.-district));
  float lamps=smoothstep(.74,.91,textureLod(grainMap,(p*44.+.5)/512.,0.).r)*grain+.058*(1.-grain);
  lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,log2(max(1.,footprintKm*6.))).r);
  // 居住区内的光点按像素足迹展宽。远处只保留微光。
@@ -450,7 +480,7 @@ function escortMesh(scene,un){
  }
 }
 
-export async function makeWorld(canvas,alpine=false){
+export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
@@ -582,6 +612,30 @@ export async function makeWorld(canvas,alpine=false){
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
+ // The optional self-hosted survey is selected from fixed public tutorial
+ // bounds. No device position or private tracking point leaves this site.
+ un.landmarks={value:mask};un.landmarkReady={value:0}
+ let siteMap=null,siteRequested=false,seenAt=-Infinity,epoch=0,retry=0
+ function requestSite(lon,lat){
+  if(!publicTeaching||alpine)return
+  const now=performance.now()
+  if(lon<25.79||lon>26.13||lat<58.88||lat>59.09){
+   if(now-seenAt>45000&&(siteRequested||siteMap)){
+    ++epoch;siteRequested=false;retry=0;siteMap?.dispose();siteMap=null
+    un.landmarks.value=mask;un.landmarkReady.value=0;delete canvas.dataset.survey;village.unload()
+   }
+   return
+  }
+  seenAt=now;if(siteRequested||now<retry)return
+  const id=++epoch
+  siteRequested=true
+  const url=globalThis.maps?.estoniaStructure||new URL('estonia-structure.webp',import.meta.url).href
+  new T.TextureLoader().load(url,t=>{
+   if(disposed||id!==epoch){t.dispose();return}
+   siteMap=t;t.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy())
+   un.landmarks.value=t;un.landmarkReady.value=1;canvas.dataset.survey='ready'
+  },undefined,()=>{if(id===epoch){siteRequested=false;retry=performance.now()+30000}})
+ }
  // Small directional sky-view table reuses the Atlas physical_sky terms.
  // Recompute only as solar elevation or altitude actually changes. Static
  // directions and native source texture fit in 6 KiB; no extra request/bake.
@@ -590,6 +644,8 @@ export async function makeWorld(canvas,alpine=false){
  dome.minFilter=dome.magFilter=T.LinearFilter;dome.generateMipmaps=false;dome.needsUpdate=true
  un.skyRadiance={value:dome}
  const updateDome=skyView(skyPixels)
+ const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
+ const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
  const escort=escortMesh(layer.scene,un)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
@@ -716,6 +772,7 @@ export async function makeWorld(canvas,alpine=false){
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
+  requestSite(p.lon,p.lat)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -749,15 +806,17 @@ export async function makeWorld(canvas,alpine=false){
   un.handNear.value=0
   if(p.manual){
    const {x:cu,y:cv}=un.origin.value
-   const floor=sampleFloor(cu,cv),speed=Math.max(0,Math.min(420,p.speed||0)),reach=.036+speed*(.0032+.0019*T.MathUtils.smoothstep(speed,45,320))
+   const terrainFloor=sampleFloor(cu,cv),hasObstacles=village.hasRoofs()&&p.altitude-terrainFloor<160;
+   const obstacle=(u,v)=>hasObstacles?Math.max(sampleFloor(u,v),village.roofAt(u,v,sampleFloor)??-Infinity):sampleFloor(u,v);
+   const floor=hasObstacles?obstacle(cu,cv):terrainFloor,speed=Math.max(0,Math.min(420,p.speed||0)),reach=.036+speed*(.0032+.0019*T.MathUtils.smoothstep(speed,45,320))
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
    let target=floor+6,safeSpeed=speed
    // Look along the flight path rather than lifting the bird for the entire
    // surrounding mountainside. Distances are km, clearance is metres.
-   const steps=Math.max(2,Math.ceil(reach/.071))
+   const steps=Math.max(2,Math.ceil(reach/(hasObstacles ? .014 : .071)))
    for(let i=1;i<=steps;i++){
     const d=reach*i/steps
-    const future=sampleFloor(cu+dx*d,cv+dy*d)+6
+    const future=obstacle(cu+dx*d,cv+dy*d)+6
     const rise=future-Math.max(p.altitude,floor+6)
     if(rise>2)safeSpeed=Math.min(safeSpeed,12*d*1000/rise)
     const front=future-d*210
@@ -772,7 +831,7 @@ export async function makeWorld(canvas,alpine=false){
    const safe=Math.max(near,localFloor)
    p.avoid=p.altitude<safe
    p.altitude=Math.max(p.altitude,safe)
-   p.clearance=p.altitude-floor;un.eye.value=p.altitude
+   p.clearance=p.altitude-terrainFloor;un.eye.value=p.altitude
    p.descent=1-T.MathUtils.smoothstep(p.clearance,150,590)
    un.handNear.value=1-T.MathUtils.smoothstep(p.clearance,16,85)
   }else if(alpine||p.descent>0){
@@ -796,7 +855,7 @@ export async function makeWorld(canvas,alpine=false){
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
-  if(!alpine)nearby.update(u,v,dt)
+  if(publicTeaching&&!alpine)nearby.update(u,v,dt)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:nearby.objectAt,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
@@ -804,11 +863,12 @@ export async function makeWorld(canvas,alpine=false){
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
+  village.update(p.lon,p.lat,heading)
   if(alpine)canvas.dataset.houses='0'
   else{
    houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
    houses.instanceCount=townLots(lots.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-    un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density,nearby.objectAt)
+    un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density,baseLot)
    if(houses.instanceCount){
     lots.clearUpdateRanges();lots.addUpdateRange(0,houses.instanceCount*4);lots.needsUpdate=true
    }
@@ -827,7 +887,7 @@ export async function makeWorld(canvas,alpine=false){
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
-  disposed=true;dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();nearby.dispose()
   layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

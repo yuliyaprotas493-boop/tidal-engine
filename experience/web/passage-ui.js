@@ -419,7 +419,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   const nextAlpine=mode==='mountain'
   const nextGame=mode==='game'
   const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
-  if(nextAlpine!==alpine||view!==screen||mapOnly){
+  if((world&&demo!==!file)||nextAlpine!==alpine||view!==screen||mapOnly){
    world?.dispose?.();world=null;view=screen
   }
   $('mapAttribution').hidden=true;album.newTrip();render=null;takeControl(false);record=null
@@ -480,7 +480,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
      firstGL=undefined
      if(!gl||gl.isContextLost())throw Error('WebGL2 不可用')
      const {makeWorld}=await import('./passage-world.js')
-     world=await makeWorld(screen,alpine)
+     world=await makeWorld(screen,alpine,demo)
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
    }
    if(playingGame&&!world)playingGame=false
