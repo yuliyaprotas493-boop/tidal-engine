@@ -147,6 +147,7 @@ jobs:
             experience/web/wingmate-pose.wasm
             experience/web/passage-flyway.mjs
             experience/web/wildlife/barnacle-goose.glb.gz
+            experience/web/wildlife/rough-legged-hawk.glb.gz
             experience/web/wingmates.js
             experience/web/bird-render-input.js
             experience/web/wingmate.idx
