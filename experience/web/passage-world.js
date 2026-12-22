@@ -300,6 +300,10 @@ void main(){
  c=mix(c,canopy,forest);
  // Different physical parcels, woodland margins, roads and drainage lines
  // share the same location as the terrain. Do not paint source photo lighting.
+ // Off-survey the parcel, stream and road weights are exactly zero. Keep the
+ // generic town colour without running that entire material on regional ground.
+ float visualWet=0.,verge=0.,roughness=.5,aggregate=0.,closeRoad=0.,road=0.;
+ if(localMap>0.){
  float farm=localMap*smoothstep(.035,.30,marks.g);
  float parcel=clamp((marks.g-.34)*1.57,0.,1.);
  vec2 cropAxis=vec2(cos(parcel*5.4),sin(parcel*5.4));
@@ -309,8 +313,8 @@ void main(){
              .083*(fieldGrain-.5)*(1.-smoothstep(.0015,.015,footprintKm));
  c=mix(c,cropColour,farm*.77);
  c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
- float visualWet=0.,verge=0.,roughness=.5,aggregate=0.,closeRoad=0.;
- float road=localMap*smoothstep(.03,.64,marks.b);
+
+ road=localMap*smoothstep(.03,.64,marks.b);
  // Wide-area 9m markings remain the fallback. The optional current teaching geometry
  // resolves the same road corridors down to 1.875 m/texel without sharpening or widening roads.
  vec2 laneUV=(uv0-roadRect.xy)*roadRect.zw;
@@ -358,6 +362,7 @@ void main(){
  roadTone*=1.-visualWet*.22*closeRoad;
  c=mix(c,mix(mix(vec3(.245,.215,.165),vec3(.122,.127,.126),smoothstep(.61,.83,marks.b))*(.72+.31*fine),roadTone,detailRoad),road*(1.-water)*mix(.91,.97,detailRoad));
  c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
+ }else c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
 
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
@@ -398,6 +403,8 @@ void main(){
  float road=lane*(1.-smoothstep(.18,.73,length(footprint)));
  float district=rnd(floor(streets/6.));
  c*=1.-town*(1.-localMap)*(road*.48+.24*(1.-district));
+ // At full daylight the night term contributes exactly zero.
+ if(daylight<1.){
  float lamps=smoothstep(.74,.91,textureLod(grainMap,(p*44.+.5)/512.,0.).r)*grain+.058*(1.-grain);
  lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,log2(max(1.,footprintKm*6.))).r);
  // 居住区内的光点按像素足迹展宽。远处只保留微光。
@@ -409,6 +416,7 @@ void main(){
  // 单像素覆盖整条街区时切换到平均亮度，避免窗口随镜头跳闪。
  float windows=mix(core*step(.51,rnd(lampCell+19.)),.032,smoothstep(.025,.089,footprintKm));
  c+=vec3(1.,.45,.13)*(lamps*.18+windows*.83+road*(.046+.14*district))*town*(1.-daylight);
+ }
  }
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
@@ -489,7 +497,8 @@ void main(){
  float pocket=min(depth,12.)*mistPocket*belowLayer*(.009+.055*dawn);
  vec3 lowAir=horizon(d)+airglow(d);
  vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket));
- panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
+ // No second sky lookup before the far blend; downward rays reuse the horizon.
+ if(dist>35.)panorama=mix(panorama,d.y<=0.?lowAir:skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
  gl_FragColor=vec4(throughDeck(d,dist,panorama),1.);
  #include <colorspace_fragment>
 }`
