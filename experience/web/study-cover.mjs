@@ -77,3 +77,6 @@ export function riisaStudyCover(T,publicTeaching){
  return {uniforms,sample:state.sample,update(lon,lat,visualAGL,dt){uniforms.studyBlend.value=state.update(lon,lat,visualAGL,dt)},
   dispose(){state.dispose();none.dispose()}}
 }
+
+// CPU chart and 3-D teaching scene share the validated categorical decoder.
+export {imageClasses as readStudyClasses}
