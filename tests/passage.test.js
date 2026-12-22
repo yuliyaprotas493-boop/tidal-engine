@@ -145,3 +145,28 @@ test('伴飞姿态随高度趋势改变，缺测及跨缺口保持中性',async(
  assert.equal(flightEffort(points,900000),0)
  assert.equal(flightEffort([points[0],{time:7200000,height:900}],3600000),0)
 })
+
+test('教学风场与云图位移方向一致，沿航向分量随转向反号',async()=>{
+ const {passageWind}=await api
+ for(let t=0;t<11;t+=.25){
+  const w=passageWind(t,0),n=passageWind(t+.00001,0),r=passageWind(t,Math.PI)
+  assert.ok(Math.abs((w.x-n.x)*1e5-w.cross)<.001)
+  assert.ok(Math.abs((w.y-n.y)*1e5-w.tail)<.001)
+  assert.ok(Math.abs(w.cross+r.cross)+Math.abs(w.tail+r.tail)<1e-10)
+ }
+})
+test('七只同伴在极限转向及侧风下保持翼展间距，可重复取样',async()=>{
+ const {passageWind,escortSlot}=await api
+ for(let k=0;k<660;k++){
+  const wind=passageWind(k/60,k*.2)
+  for(const turn of [-1,0,1]){
+   const at=i=>escortSlot(i,k*.1,wind,turn)
+   const birds=Array.from({length:7},(_,i)=>at(i))
+   assert.deepEqual(at(1),birds[1])
+   for(const [i,a] of birds.entries()){
+    assert.ok(a.z<-10&&Number.isFinite(a.beat))
+    for(const b of birds.slice(i+1))assert.ok(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)>1.85)
+   }
+  }
+ }
+})

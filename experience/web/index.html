@@ -738,6 +738,8 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #journey :is(button,select,label){color:#f3f1dd;background:#13212ec9;border:1px solid #c8d4ca66;border-radius:20px;padding:7px 16px;font-size:14px}
 #passageIntro{position:relative;margin:22vh 8vw 12vh;width:min(520px,84vw)}
 #passageIntro h1{font:normal clamp(36px,6vw,82px)/1.15 serif;letter-spacing:.06em;margin:20px 0}
+#journey #escortMode{font-size:12px;padding:5px 9px;margin-left:9px}
+#journey.view-only #escortMode{display:none}
 #passageIntro p{margin:24px 0;color:#d2dce2}
 #passageExit,#passageDistance{float:right}
 #passageRange{width:100%;display:block;accent-color:#e2bb84;margin:12px 0}
@@ -782,7 +784,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 </style>
 <dialog id="journey" aria-label="3104 连续夜航">
 <canvas id="mapCanvas" hidden tabindex="0"></canvas><canvas id="passageCanvas" tabindex="0"></canvas>
-<header><button id="passageExit">进入观测站</button><strong id="passageID">潮汐重影　/　3104</strong><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
+<header><button id="passageExit">进入观测站</button><strong id="passageID">潮汐重影　/　3104</strong><button hidden id="escortMode" title="F 键切换模拟雁阵与单飞"></button><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
 <section id="passageIntro"><strong>11 小时　/　23 次定位</strong><h1>随它飞过这一夜</h1>
 <p>从暮色追到清晨。沿 860 公里的记录连续伴飞，沿途地表随位置变化。选择已核验的 3104 摘录，数据只在本机读取。</p>
 <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>

@@ -1,4 +1,4 @@
-import {visibleGroves,groveCapacity} from './passage.mjs'
+import {passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
@@ -179,13 +179,88 @@ void main(){
  vec3 lowAir=horizon(d)+airglow(d);
  vec3 panorama=mix(c,lowAir,layersOfAir);
  // 细薄雾带随地形起伏，在近处与远裁剪面前完全消隐。
- float haze=texture2D(materials,p*vec2(.012,.048)+wind*.001).b;
+ float haze=texture2D(materials,(p+wind*.38)*vec2(.012,.048)).b;
  float bankFog=smoothstep(.25,.7,haze)*smoothstep(2.,11.,dist)*(1.-smoothstep(13.,34.,dist));
  panorama=mix(panorama,lowAir+vec3(.022,.034,.052),bankFog*.39*(1.-ridge));
  panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(30.,49.,dist));
  gl_FragColor=vec4(panorama,1.);
  #include <colorspace_fragment>
 }`
+// 一个网格绘制七只远景雁。翼根和腕关节分段弯曲，不复制主鸟骨架。
+function escortMesh(scene,un){
+ const vertices=[],ids=[],tones=[],slots=Array.from({length:7},()=>new T.Vector4())
+ for(let i=0;i<slots.length;i++){
+  function tri(a,b,c,t){
+   vertices.push(...a,...b,...c);ids.push(i,i,i);tones.push(t,t,t)
+  }
+  for(const sign of [-1,1]){
+   const wing=[[.06,0,-.18,.21],[.32,.05,-.23,.14],[.54,.045,-.21,.08],[.82,0,-.09,.03]]
+   for(let k=1;k<wing.length;k++){
+    const [x,y,z,w]=wing[k-1], [u,v,a,b]=wing[k]
+    tri([sign*x,y,z],[sign*u,v,a],[sign*u,v,b],1.1-k*.21)
+    tri([sign*x,y,z],[sign*u,v,b],[sign*x,y,w],1.1-k*.21)
+   }
+   for(let k=0;k<5;k++){
+    const x=sign*(.72+.018*k),z=-.10+k*.03
+    tri([x,0,z],[sign*(.91-.009*k*k),0,z+.067],[x,0,z+.067],.25)
+   }
+  }
+  const rings=[[-.68,.065,.006],[-.59,.08,.056],[-.49,.055,.037],[-.28,.035,.051],[-.1,0,.118],[.13,0,.127],[.39,.025,.038],[.49,.043,.007]]
+  function point(k,j){
+   const [z,h,r]=rings[k],a=j*Math.PI/4
+   return [Math.cos(a)*r,h+Math.sin(a)*r,z]
+  }
+  for(let k=1;k<rings.length;k++)for(let j=0;j<8;j++){
+   const tone=(j<4?.94:.46)*(k===6?1.55:1)
+   tri(point(k-1,j),point(k,j),point(k,j+1),tone)
+   tri(point(k-1,j),point(k,j+1),point(k-1,j+1),tone)
+  }
+ }
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+ g.setAttribute('slotId',new T.Float32BufferAttribute(ids,1))
+ g.setAttribute('tone',new T.Float32BufferAttribute(tones,1))
+ const angle={value:0},bank={value:0}
+ const mesh=new T.Mesh(g,new T.ShaderMaterial({
+  side:T.DoubleSide,uniforms:{slots:{value:slots},angle,bank,daylight:un.daylight,twilight:un.twilight},
+  vertexShader:`
+   attribute float slotId,tone;
+   uniform vec4 slots[7];
+   uniform float angle,bank;
+   varying float ink;
+   void main(){
+    vec4 s=slots[int(slotId)];
+    vec3 v=position;
+    float span=abs(v.x);
+    v.y+=.28*v.z*smoothstep(.1,.28,span)+max(0.,span-.13)*s.w-.14*smoothstep(.4,.86,span)*(1.-s.w)-v.x*bank*.38;
+    v.x*=1.-.22*s.w*s.w;
+    v+=s.xyz;
+    v.xz=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*v.xz;
+    v.z-=4.65;
+    ink=tone*(.85+.22*s.w);
+    gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);
+   }`,
+  fragmentShader:`
+   uniform float daylight,twilight;
+   varying float ink;
+   void main(){
+    gl_FragColor=vec4(ink*(vec3(.028,.039,.055)+twilight*.026+daylight*.18),1.);
+    #include <colorspace_fragment>
+   }`
+ }))
+ mesh.frustumCulled=false
+ scene.add(mesh)
+ return (enabled,time,wind,turn,side)=>{
+  mesh.visible=enabled
+  if(!enabled)return
+  angle.value=side;bank.value=turn
+  slots.forEach((slot,i)=>{
+   const p=escortSlot(i,time,wind,turn)
+   slot.set(p.x,p.y,p.z,p.beat)
+  })
+ }
+}
+
 export async function makeWorld(canvas){
  const loader=new T.TextureLoader()
  const [land,dem,materials,woodland]=await Promise.all(['land','relief','surface','woodland'].map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href)))
@@ -227,6 +302,7 @@ export async function makeWorld(canvas){
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.sun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density','detail'])un[key]={value:0}
+ const escort=escortMesh(layer.scene,un)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
@@ -325,7 +401,12 @@ export async function makeWorld(canvas){
   un.dawn.value=Math.max(0,Math.cos(p.sun.az-Math.PI/2))*Math.exp(-((up+.06)**2)/.014)
   un.eye.value=Math.max(560,p.cameraHeight??1140)
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
-  un.wind.value.set(-hours*3.8,hours*1.2)
+  const wind=passageWind(hours,p.yaw)
+  un.wind.value.set(wind.x,wind.y)
+  const turn=steady?0:lag
+  escort(!!p.escort,layer.flock.time+dt,wind,turn,p.side-follow)
+  canvas.dataset.escort=p.escort?'7':'0'
+  canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
@@ -337,7 +418,7 @@ export async function makeWorld(canvas){
    cells.addUpdateRange(0,trees.instanceCount*2)
    cells.needsUpdate=true
   }
-  layer.draw({w,h,alt:1140,dt,steer:p.bank,lift:p.effort??0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:p.bank,lift:p.effort??0,coast:false,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
   return coverAt(p)
  }
  return {render,coverAt}

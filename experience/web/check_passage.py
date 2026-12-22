@@ -20,6 +20,7 @@ with sync_playwright() as p:
     }""")
     page.set_input_files('#passageFile',str(Path(sys.argv[2]).resolve()))
     page.wait_for_function("()=>document.querySelector('#passageToggle').textContent==='重飞'",timeout=110000)
+    assert page.get_attribute('#passageCanvas','data-escort')=='0'
     samples = page.evaluate('samples')
     assert not errors, errors
     assert len(samples)>3 and samples[0]==0 and samples[-1]==860.1

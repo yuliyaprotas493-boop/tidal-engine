@@ -18,6 +18,12 @@ with sync_playwright() as pw:
     page.wait_for_function("()=>passageToggle.textContent==='继续'")
     stamp = page.input_value('#passageRange')
     sample=page.get_attribute('#passageCanvas','data-sample')
+    page.wait_for_function("()=>passageCanvas.dataset.escort==='7' && !!passageCanvas.dataset.wind")
+    page.keyboard.press('f')
+    page.wait_for_function("()=>passageCanvas.dataset.escort==='0'")
+    page.click('#escortMode')
+    page.wait_for_function("()=>passageCanvas.dataset.escort==='7'")
+    assert page.input_value('#passageRange')==stamp
     page.click('#passageShot')
     page.wait_for_function("()=>passageCanvas.dataset.camera.startsWith('1.260,')")
     page.keyboard.press('c')

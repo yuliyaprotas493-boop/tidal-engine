@@ -196,3 +196,26 @@ export function flightEffort(points,ms){
  if(!Number.isFinite(a)||!Number.isFinite(b)||flightProfile(points,ms)==null)return 0
  return Math.tanh((b-a)/32)
 }
+
+// 教学风场。纹理偏移的负导数为风速，按航向分解，不修改地速或定位。
+export function passageWind(hours,yaw){
+ const t=hours*1.7,b=hours*2.4
+ const east=3.8+10*Math.cos(t),north=-1.2+9*Math.sin(b)
+ const cross=east*Math.cos(yaw)-north*Math.sin(yaw)
+ const tail=east*Math.sin(yaw)+north*Math.cos(yaw)
+ return {x:-3.8*hours-10*Math.sin(t)/1.7,y:1.2*hours+9*(Math.cos(b)-1)/2.4,
+  cross,tail,label:Math.abs(cross)>Math.abs(tail)?(cross>0?'左侧来风':'右侧来风'):tail>0?'顺风':'逆风'}
+}
+
+// 主鸟在雁阵后方。外侧同伴减小转向偏移，横风使队列偏斜，逆风时收紧。
+export function escortSlot(i,time,wind,bank){
+ const row=Math.ceil(i/2),side=i===0?0:i%2?1:-1
+ const t=time-.29*row,phase=i*2.4
+ const spacing=2.55+.28*Math.tanh(wind.tail/8)
+ const sway=Math.sin(t*.83+phase)
+ const ahead=22-row*3.1+.37*Math.cos(t*.81+phase)
+ return {x:side*row*spacing+.27*sway+ahead*(.012*wind.cross+.17*bank*(1-row*.13)),
+  y:1.48-.63*row+.24*Math.sin(t*.97+phase)+side*row*bank*.28,
+  z:-ahead,beat:Math.sin(t*(21+i*.16)+phase)*(.56+.09*Math.tanh(-wind.tail/8))*
+   (.6+.4*Math.tanh(2+3*Math.sin(t*1.12+phase)))}
+}

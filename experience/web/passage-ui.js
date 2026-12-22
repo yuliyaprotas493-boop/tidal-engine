@@ -41,11 +41,11 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   view.style.visibility=p?'visible':'hidden'
   if(p){
    const {pitch,side,range}=rig.camera
-   p.side=side;p.range=range
+   p.escort=companions;p.side=side;p.range=range
    const cover=render(p,step.seconds,0,pitch,step.seconds)
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
-   status.textContent=label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
+   status.textContent=(companions?screen.dataset.wind+" · ":"")+label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
    $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
   }else{status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}
   const encounter=notes.findLast(n=>n.ms<=ms)
@@ -59,6 +59,15 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  slider.oninput=()=>{play(false);ms=start+Number(slider.value);redraw()}
  document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0})
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
+ const escort=$('escortMode')
+ let companions=false
+ function formation(on){
+  companions=on
+  escort.setAttribute('aria-pressed',String(on))
+  escort.textContent=on?'切回单飞':'模拟雁阵'
+  $('passageID').textContent=(demo?'教学模拟 · 非实测':'白额雁　/　3104')+(view!==screen?' · 航图':on?' · 雁阵与风为模拟':'')
+ }
+ escort.onclick=()=>{formation(!companions);view.focus();redraw()}
  const shot=$('passageShot')
  const shots=[[0,-.09,1],[1.26,-.135,.76],[-1.26,-.135,.76],[0,-.21,.68]]
  const titles=['第三人称','右侧','左侧','近景']
@@ -88,7 +97,8 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  box.onkeydown=e=>{
   e.stopPropagation()
-  if(!render||e.repeat)return
+  if(!render||e.repeat||e.altKey)return
+  if(e.code==='KeyF'&&view===screen&&!e.ctrlKey&&!e.metaKey)escort.click()
   if(e.code==='KeyC'&&view===screen&&!e.ctrlKey&&!e.metaKey)shot.click()
   if(e.code==='KeyH'&&!clean.hidden&&!e.ctrlKey&&!e.metaKey)clean.click()
   if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
@@ -112,7 +122,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    play(ms<end);view.focus();redraw()
   }else if(data)launch(null,data,at)
   else if(render){
-   render=null;record=null;screen.hidden=view.hidden=true
+   render=null;record=null;escort.hidden=true;screen.hidden=view.hidden=true
    $('passageIntro').hidden=false;$('passageControls').hidden=true
    $('journeyReport').hidden=true
    status.textContent='白额雁 · 请选择航程'
@@ -148,7 +158,8 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
     $('passageID').textContent+=' · 航图'
     $('passageCredits').textContent='航图模式 · 线条为定位之间的估算路径 · ESA WorldCover 2021 © ESA'
    }
-   shot.hidden=view!==screen
+   escort.hidden=shot.hidden=view!==screen
+   formation(demo&&view===screen)
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false
