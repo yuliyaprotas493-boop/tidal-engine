@@ -279,3 +279,26 @@ test('近景分类覆盖区域底图，林木和建筑中心避开水面',async(
  codes.fill(50)
  assert.equal(townLots(out,codes,16,16,.5,.5,1/1120,1/1000,0,1.6,4,()=>80),0)
 })
+
+test('低飞跨格时峰值连续，平地与边缘保持高度',async()=>{
+ const {terrainEnvelope}=await import('../experience/web/local-ground.mjs')
+ const grid=new Float32Array(25).fill(.125)
+ for(const x of [0,.5,1]) assert.equal(terrainEnvelope(grid,5,5,x,1),.25)
+ grid[14]=1
+ const height=x=>terrainEnvelope(grid,5,5,x,.5)
+ assert.ok(Math.abs(height(.6-1e-8)-height(.6+1e-8))<1e-6)
+ assert.equal(height(.6),1.125)
+ assert.equal(height(.9),2)
+})
+
+test('地表渐入有界且窗口移动后源块仍对齐',async()=>{
+ const {tileWeight,coverWindow}=await import('../experience/web/local-ground.mjs')
+ assert.deepEqual([-.1,0,.425,.85,2].map(tileWeight),[0,0,.5,1,1])
+ const a=coverWindow(1535/27000,.5),b=coverWindow(1537/27000,.5)
+ assert.equal(b.left-a.left,96)
+ for(const tile of a.tiles){
+  const next=b.tiles.find(t=>t.key===tile.key)
+  assert.equal(a.left+tile.x,b.left+next.x)
+  assert.equal(tile.y,next.y)
+ }
+})

@@ -10,6 +10,27 @@ export function coverWindow(u,v){
  return {left,top,tiles}
 }
 
+// 每个源块单独渐入。窗口平移时继续使用同一地理块的成熟度。
+export function tileWeight(age){
+ const x=Math.max(0,Math.min(1,age/.85))
+ return x*x*(3-2*x)
+}
+
+// 取邻域高点，再在四个格心之间插值，越过格线时高度连续。
+export function terrainEnvelope(data,w,h,u,v){
+ const fx=Math.max(0,Math.min(w-1,u*w-.5)),fy=Math.max(0,Math.min(h-1,(1-v)*h-.5))
+ const i=Math.floor(fx),j=Math.floor(fy)
+ function peak(x,y){
+  let z=0
+  for(let b=Math.max(0,y-1);b<=Math.min(h-1,y+1);b++)
+   for(let a=Math.max(0,x-1);a<=Math.min(w-1,x+1);a++)z=Math.max(z,data[b*w+a])
+  return z
+ }
+ const top=peak(i,j)*(1-fx+i)+peak(i+1,j)*(fx-i)
+ const bottom=peak(i,j+1)*(1-fx+i)+peak(i+1,j+1)*(fx-i)
+ return 2*(top*(1-fy+j)+bottom*(fy-j))
+}
+
 export function localGround(T,canvas){
  const size=480,cache=new Map(),sheet=document.createElement('canvas')
  sheet.width=sheet.height=size
@@ -20,15 +41,26 @@ export function localGround(T,canvas){
  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;texture.needsUpdate=true
  const bounds=new T.Vector4(0,0,0,0)
  let active,dirty=false,closed=false
+ const weights=new T.Vector4()
+ const tileGrid=new T.Vector2()
  const enabled=!import.meta.url.startsWith('data:')
- function update(u,v){
+ function update(u,v,dt){
   if(!enabled||closed)return
   if(!active||Math.abs(u*27000-active.left-240)>96||Math.abs((1-v)*13500-active.top-240)>96){
    active=coverWindow(u,v);dirty=true
+   tileGrid.set(Math.floor(active.left/1500),Math.floor(active.top/1500))
    for(const {key} of active.tiles){
-    if(cache.has(key))continue
+    if(cache.has(key)){
+     const saved=cache.get(key)
+     cache.delete(key);cache.set(key,saved)
+     continue
+    }
     const img=new Image()
-    img.onload=()=>{if(!closed&&cache.has(key))dirty=true}
+    img.onload=()=>{
+     if(closed||cache.get(key)!==img)return
+     img.age=0
+     if(active.tiles.some(t=>t.key===key))dirty=true
+    }
     img.src=new URL('./landcover/'+key+'.png',import.meta.url).href
     cache.set(key,img)
    }
@@ -37,7 +69,15 @@ export function localGround(T,canvas){
     if(!active.tiles.some(t=>t.key===key))cache.delete(key)
    }
   }
-  if(!dirty)return
+  weights.set(0,0,0,0)
+  for(const {key,x,y} of active.tiles){
+   const img=cache.get(key)
+   if(img.age==null)continue
+   img.age+=Math.min(.16,dt)
+   const slot=Number(x>0)+2*Number(y>0)
+   weights.setComponent(slot,tileWeight(img.age))
+  }
+  if(!dirty){canvas.dataset.detail=sample(u,v)?'worldcover':'base';return}
   dirty=false
   ctx.clearRect(0,0,size,size)
   for(const {x,y,key} of active.tiles){
@@ -60,5 +100,15 @@ export function localGround(T,canvas){
   const x=Math.floor(u*27000)-active.left,y=Math.floor((1-v)*13500)-active.top
   return x>=0&&x<size&&y>=0&&y<size?codes[y*size+x]:0
  }
- return {texture,bounds,update,sample,dispose(){closed=true;cache.clear();texture.dispose()}}
+ // 每个对象在固定的渐入阶段交接，不让整个街区同时弹出。
+ function objectAt(u,v){
+  const code=sample(u,v)
+  if(!code)return 0
+  const slot=Math.floor(Math.floor(u*27000)/1500)-tileGrid.x+2*(Math.floor(Math.floor((1-v)*13500)/1500)-tileGrid.y)
+  const weight=weights.getComponent(slot)
+  if(weight>=1)return code
+  const key=Math.imul(Math.floor(u*93000),73856093)^Math.imul(Math.floor(v*84000),19349663)
+  return (key>>>0)/4294967296<weight?code:0
+ }
+ return {texture,bounds,weights,tileGrid,update,sample,objectAt,dispose(){closed=true;cache.clear();texture.dispose()}}
 }
