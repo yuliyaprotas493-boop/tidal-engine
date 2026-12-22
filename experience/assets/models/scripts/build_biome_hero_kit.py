@@ -750,6 +750,332 @@ def build_b14_arctic_driftwood_ice():
     return mb
 
 
+
+
+def _add_stylized_goose(mb, cx, cy, cz, yaw_rad, scale=1.0, grazing=False):
+    """Barnacle goose (Branta leucopsis): black neck/chest, white face, silver-grey back."""
+    ca, sa = math.cos(yaw_rad), math.sin(yaw_rad)
+    def xf(lx, ly, lz):
+        return np.array([cx + (lx * ca - lz * sa) * scale, cy + ly * scale, cz + (lx * sa + lz * ca) * scale], dtype=np.float32)
+    c_body = lin(0.68, 0.70, 0.72)
+    c_wing = lin(0.32, 0.34, 0.36)
+    c_blk = lin(0.10, 0.10, 0.11)
+    c_wht = lin(0.92, 0.92, 0.90)
+    # Legs
+    for sx in (-0.06, 0.06):
+        mb.add_tube([xf(sx, 0.0, 0.0), xf(sx, 0.22, 0.0)], [0.016 * scale, 0.014 * scale], [c_blk, c_blk], segs=5, uv_tile=TILE_GRANITE)
+    # Body + tail + dark folded wings
+    mb.add_tube(
+        [xf(0.0, 0.26, -0.34), xf(0.0, 0.30, -0.10), xf(0.0, 0.31, 0.16), xf(0.0, 0.28, 0.28)],
+        [0.05 * scale, 0.16 * scale, 0.15 * scale, 0.09 * scale],
+        [c_blk, c_wing, c_body, c_blk], segs=7, uv_tile=TILE_BIRCH_BARK,
+    )
+    # Neck & head (grazing vs alert)
+    if grazing:
+        n_pts = [xf(0.0, 0.28, 0.24), xf(0.0, 0.18, 0.38), xf(0.0, 0.09, 0.46)]
+        head = xf(0.0, 0.08, 0.49)
+        bill = xf(0.0, 0.04, 0.56)
+    else:
+        n_pts = [xf(0.0, 0.29, 0.22), xf(0.0, 0.44, 0.28), xf(0.0, 0.56, 0.30)]
+        head = xf(0.0, 0.58, 0.32)
+        bill = xf(0.0, 0.56, 0.41)
+    mb.add_tube(n_pts, [0.065 * scale, 0.045 * scale, 0.042 * scale], [c_blk, c_blk, c_wht], segs=6, uv_tile=TILE_BIRCH_BARK)
+    mb.add_tube([head, bill], [0.048 * scale, 0.012 * scale], [c_wht, c_blk], segs=5, uv_tile=TILE_GRANITE)
+
+
+def build_b15_wadden_saltmarsh_flock():
+    """06 Wadden Sea: intertidal blue-mussel bed, Salicornia saltmarsh & foraging barnacle geese."""
+    mb = MeshBuilder()
+    rng = random.Random(1515)
+    # Wet intertidal sandflat + raised dark-indigo blue mussel bed (30-40 cm relief)
+    add_organic_mound(
+        mb, 0.0, 0.0, 2.75, 2.15, 0.22,
+        lin(0.18, 0.16, 0.13), lin(0.27, 0.24, 0.19),
+        uv_tile=TILE_GRANITE, segs=18, rings=4, seed=1501,
+    )
+    add_organic_mound(
+        mb, -0.65, 0.25, 1.35, 0.95, 0.34,
+        lin(0.11, 0.13, 0.18), lin(0.16, 0.19, 0.26),
+        uv_tile=TILE_GRANITE, segs=14, rings=3, seed=1502,
+    )
+    # Saltmarsh cordgrass & reddish glasswort rim
+    for i in range(28):
+        ang = rng.uniform(0.0, math.tau)
+        r = rng.uniform(0.75, 2.15)
+        gx, gz = math.cos(ang) * r, math.sin(ang) * r * 0.8
+        fwd = np.array([math.cos(ang + 0.5), 0.0, math.sin(ang + 0.5)], dtype=np.float32)
+        reddish = i % 3 == 0
+        add_foliage_blade_card(
+            mb, np.array([gx, 0.12, gz], dtype=np.float32), fwd,
+            width=0.075, height=rng.uniform(0.32, 0.58), droop=0.14,
+            color_base=lin(0.24, 0.32, 0.16) if not reddish else lin(0.42, 0.22, 0.16),
+            color_tip=lin(0.44, 0.50, 0.24) if not reddish else lin(0.62, 0.30, 0.22),
+            uv_tile=TILE_ALDER_LEAF,
+        )
+    # 5 foraging barnacle geese (Branta leucopsis)
+    geese = [
+        (0.55, 0.20, 0.15, 0.4, 1.15, False),
+        (1.15, 0.16, -0.35, 1.6, 1.08, True),
+        (0.10, 0.22, -0.75, -0.9, 1.10, True),
+        (-0.85, 0.28, 0.35, 2.3, 1.05, False),
+        (0.85, 0.17, 0.85, -1.8, 1.02, True),
+    ]
+    for gx, gy, gz, yaw, sc, grz in geese:
+        _add_stylized_goose(mb, gx, gy, gz, yaw, sc, grz)
+    return mb
+
+
+def build_b16_alpine_ibex_stone_cairn():
+    """07 European Alps: high-pass stacked stone cairn (Steinmann), trail blaze & Alpine ibex."""
+    mb = MeshBuilder()
+    rng = random.Random(1616)
+    c_gran = lin(0.50, 0.52, 0.56)
+    c_snow = lin(0.88, 0.91, 0.96)
+    # Rocky alpine trail ledge
+    add_icosphere_rock(mb, (0.0, 0.35, 0.0), (2.10, 0.55, 1.65), 1601, c_gran, c_snow * 0.88, lin(0.30, 0.32, 0.35), subdiv=2)
+    # Stacked Steinmann stone cairn (6 tapering flat granite slabs)
+    cy = 0.72
+    for i in range(6):
+        rad = 0.58 - i * 0.08
+        th = 0.22 - i * 0.015
+        add_icosphere_rock(
+            mb, (-0.75 + rng.uniform(-0.04, 0.04), cy + th * 0.5, 0.10 + rng.uniform(-0.04, 0.04)),
+            (rad, th, rad * 0.88), 1610 + i,
+            c_gran * rng.uniform(0.90, 1.12), c_snow * 0.92, c_gran * 0.72, subdiv=2,
+        )
+        cy += th * 1.45
+    # Alpine wooden trail marker post with red-white-red hiking blaze
+    c_wood = lin(0.38, 0.29, 0.21)
+    mb.add_tube([np.array([-1.45, 0.35, -0.35]), np.array([-1.45, 2.05, -0.35])], [0.065, 0.055], [c_wood * 0.85, c_wood], segs=6, uv_tile=TILE_CONIFER_BARK)
+    mb.add_box((-1.45, 1.78, -0.35), (0.15, 0.14, 0.15), lin(0.84, 0.18, 0.14), uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((-1.45, 1.64, -0.35), (0.15, 0.14, 0.15), lin(0.94, 0.94, 0.92), uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((-1.45, 1.50, -0.35), (0.15, 0.14, 0.15), lin(0.84, 0.18, 0.14), uv_tile=TILE_WOOD_PLANKS)
+    # Standing Alpine Ibex (Capra ibex) with dramatic curved ridged horns on rocky perch
+    c_ibex = lin(0.46, 0.39, 0.31)
+    c_horn = lin(0.24, 0.21, 0.18)
+    ox, oy, oz = 0.72, 0.68, -0.10
+    for lx, lz in ((-0.16, -0.36), (0.16, -0.36), (-0.15, 0.38), (0.15, 0.38)):
+        mb.add_tube([np.array([ox + lx, oy, oz + lz]), np.array([ox + lx, oy + 0.68, oz + lz])], [0.042, 0.055], [c_horn, c_ibex], segs=6, uv_tile=TILE_CONIFER_BARK)
+    mb.add_tube(
+        [np.array([ox, oy + 0.78, oz - 0.52]), np.array([ox, oy + 0.82, oz]), np.array([ox, oy + 0.86, oz + 0.48])],
+        [0.14, 0.25, 0.22], [c_ibex * 0.88, c_ibex, c_ibex * 1.06], segs=8, uv_tile=TILE_BIRCH_BARK,
+    )
+    # Neck + head + swept-back curved ibex horns
+    head = np.array([ox, oy + 1.24, oz + 0.64], dtype=np.float32)
+    mb.add_tube([np.array([ox, oy + 0.88, oz + 0.42]), head, head + np.array([0.0, -0.06, 0.24])], [0.13, 0.11, 0.05], [c_ibex, c_ibex * 1.05, c_horn], segs=7, uv_tile=TILE_BIRCH_BARK)
+    for side in (-1.0, 1.0):
+        h_pts = [
+            head + np.array([side * 0.05, 0.08, 0.0]),
+            head + np.array([side * 0.14, 0.36, -0.14]),
+            head + np.array([side * 0.22, 0.44, -0.44]),
+            head + np.array([side * 0.24, 0.28, -0.68]),
+        ]
+        mb.add_tube(h_pts, [0.045, 0.036, 0.024, 0.010], [c_horn] * 4, segs=6, uv_tile=TILE_CONIFER_BARK)
+    # Alpine gentian blue & edelweiss white flower tufts
+    for fi in range(10):
+        ang = rng.uniform(0.0, math.tau)
+        r = rng.uniform(0.8, 1.65)
+        fx, fz = math.cos(ang) * r, math.sin(ang) * r * 0.75
+        col = lin(0.18, 0.36, 0.88) if fi % 2 == 0 else lin(0.92, 0.92, 0.86)
+        add_foliage_blade_card(
+            mb, np.array([fx, 0.48, fz], dtype=np.float32), np.array([math.cos(ang), 0.0, math.sin(ang)], dtype=np.float32),
+            width=0.14, height=0.26, droop=0.06, color_base=lin(0.20, 0.32, 0.16), color_tip=col, uv_tile=TILE_BIRCH_LEAF,
+        )
+    return mb
+
+
+def build_b17_adriatic_harbor_pier_boat():
+    """03 Adriatic Coast: pale Dalmatian limestone quay pier + traditional Croatian batana boat."""
+    mb = MeshBuilder()
+    c_stone = lin(0.84, 0.81, 0.74)
+    c_stone_w = lin(0.60, 0.58, 0.52)
+    c_wood = lin(0.46, 0.33, 0.22)
+    c_wht = lin(0.92, 0.91, 0.88)
+    c_blu = lin(0.16, 0.42, 0.68)
+    c_red = lin(0.76, 0.22, 0.16)
+    # Dressed Dalmatian karst limestone quay pier + stone mooring bollards
+    mb.add_box((-1.55, 0.42, 0.0), (2.40, 0.95, 5.20), c_stone_w, ao_bottom=0.76, ao_top=1.02, uv_tile=TILE_GRANITE)
+    mb.add_box((-1.55, 0.95, 0.0), (2.52, 0.18, 5.32), c_stone, uv_tile=TILE_GRANITE)
+    for bz in (-1.95, 0.0, 1.95):
+        mb.add_tube([np.array([-0.62, 1.02, bz]), np.array([-0.62, 1.48, bz])], [0.16, 0.13], [c_stone * 0.92, c_stone * 1.05], segs=8, uv_tile=TILE_GRANITE)
+    # Traditional flat-bottomed Croatian batana fishing boat moored alongside (+X)
+    bx = 1.15
+    stations = [
+        (-2.25, 0.10, 0.56, 0.14),
+        (-1.60, 0.62, 0.48, 0.08),
+        (-0.55, 0.88, 0.44, 0.05),
+        (0.65,  0.86, 0.44, 0.05),
+        (1.65,  0.54, 0.50, 0.09),
+        (2.35,  0.08, 0.62, 0.18),
+    ]
+    for i in range(len(stations) - 1):
+        z0, w0, g0, k0 = stations[i]
+        z1, w1, g1, k1 = stations[i + 1]
+        for side in (-1.0, 1.0):
+            a = np.array([bx + side * w0 * 0.72, k0, z0], dtype=np.float32)
+            b = np.array([bx + side * w1 * 0.72, k1, z1], dtype=np.float32)
+            c = np.array([bx + side * w1, g1, z1], dtype=np.float32)
+            d = np.array([bx + side * w0, g0, z0], dtype=np.float32)
+            mb.add_quad(a, b, c, d, c_blu, c_blu, c_wht, c_wht, double_sided=True, uv_tile=TILE_WOOD_PLANKS)
+            mb.add_beam(d, c, 0.06, 0.07, c_red, uv_tile=TILE_WOOD_PLANKS)
+        # Flat batana floor
+        p0 = np.array([bx - w0 * 0.72, k0, z0], dtype=np.float32)
+        p1 = np.array([bx + w0 * 0.72, k0, z0], dtype=np.float32)
+        p2 = np.array([bx + w1 * 0.72, k1, z1], dtype=np.float32)
+        p3 = np.array([bx - w1 * 0.72, k1, z1], dtype=np.float32)
+        mb.add_quad(p0, p1, p2, p3, c_wood * 0.85, c_wood * 0.85, c_wood * 0.95, c_wood * 0.95, double_sided=True, uv_tile=TILE_WOOD_PLANKS)
+    # Wooden thwarts & pair of resting oars
+    for tz, tw in ((-1.1, 1.15), (0.05, 1.55), (1.15, 1.10)):
+        mb.add_box((bx, 0.38, tz), (tw, 0.07, 0.30), c_wood, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_beam(np.array([bx - 0.30, 0.45, -1.55]), np.array([bx + 0.15, 0.48, 1.65]), 0.045, 0.045, c_wood * 1.15, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_beam(np.array([bx + 0.30, 0.45, -1.45]), np.array([bx - 0.10, 0.48, 1.55]), 0.045, 0.045, c_wood * 1.15, uv_tile=TILE_WOOD_PLANKS)
+    # Mooring line from bow to stone bollard
+    mb.add_beam(np.array([-0.62, 1.25, 1.95]), np.array([bx, 0.62, 2.25]), 0.03, 0.03, lin(0.68, 0.60, 0.44), uv_tile=TILE_WOOD_PLANKS)
+    return mb
+
+
+def build_b18_levant_papyrus_stork_marsh():
+    """04 Levant / 05 Egypt / 08 Sahel: Hula papyrus brake & wading white storks (Ciconia ciconia)."""
+    mb = MeshBuilder()
+    rng = random.Random(1818)
+    # Shallow marsh tussock + muddy rim
+    add_organic_mound(
+        mb, 0.0, 0.0, 2.40, 2.05, 0.22,
+        lin(0.20, 0.22, 0.13), lin(0.32, 0.36, 0.18),
+        uv_tile=TILE_GRANITE, segs=16, rings=3, seed=1801,
+    )
+    # Tall Cyperus papyrus stalks + feathery umbel crowns
+    c_stalk = lin(0.24, 0.40, 0.16)
+    c_umbel_in = lin(0.28, 0.46, 0.18)
+    c_umbel_out = lin(0.52, 0.62, 0.26)
+    for i in range(18):
+        ang = rng.uniform(0.0, math.tau)
+        r = rng.uniform(0.20, 1.35)
+        sx = -0.55 + math.cos(ang) * r
+        sz = -0.25 + math.sin(ang) * r * 0.85
+        h = rng.uniform(1.85, 2.85)
+        lean_x = rng.uniform(-0.22, 0.22)
+        lean_z = rng.uniform(-0.22, 0.22)
+        top = np.array([sx + lean_x, h, sz + lean_z], dtype=np.float32)
+        mb.add_tube(
+            [np.array([sx, 0.08, sz]), np.array([sx + lean_x * 0.45, h * 0.55, sz + lean_z * 0.45]), top],
+            [0.032, 0.022, 0.014], [c_stalk * 0.85, c_stalk, c_stalk * 1.1], segs=5, uv_tile=TILE_WOOD_PLANKS,
+        )
+        # Feathery papyrus starburst crown
+        mb.add_foliage_tuft(
+            top, (0.42, 0.28, 0.42), top + np.array([0.0, 0.1, 0.0]),
+            c_umbel_in, c_umbel_out, lin(0.64, 0.70, 0.30), rng, n_cards=4, uv_tile=TILE_ALDER_LEAF,
+        )
+    # 3 wading White Storks (Ciconia ciconia): long red legs, white plumage, black flight feathers, red bill
+    c_red = lin(0.84, 0.24, 0.14)
+    c_wht = lin(0.94, 0.93, 0.90)
+    c_blk = lin(0.11, 0.11, 0.12)
+    for stx, stz, syaw in ((1.05, 0.55, -0.7), (1.45, -0.35, 1.8), (0.45, 1.10, 0.4)):
+        ca, sa = math.cos(syaw), math.sin(syaw)
+        def xf(lx, ly, lz):
+            return np.array([stx + lx * ca - lz * sa, 0.14 + ly, stz + lx * sa + lz * ca], dtype=np.float32)
+        for lx in (-0.055, 0.055):
+            mb.add_tube([xf(lx, 0.0, 0.0), xf(lx, 0.62, 0.0)], [0.015, 0.014], [c_red, c_red], segs=5, uv_tile=TILE_GRANITE)
+        mb.add_tube(
+            [xf(0.0, 0.66, -0.32), xf(0.0, 0.72, -0.05), xf(0.0, 0.76, 0.22)],
+            [0.06, 0.15, 0.12], [c_blk, c_wht, c_wht], segs=7, uv_tile=TILE_BIRCH_BARK,
+        )
+        # Black folded primary wing accent
+        mb.add_tube([xf(0.0, 0.72, -0.34), xf(0.0, 0.75, -0.08)], [0.07, 0.12], [c_blk, c_blk], segs=6, uv_tile=TILE_GRANITE)
+        # Long curved white neck + head + long red bill
+        mb.add_tube(
+            [xf(0.0, 0.78, 0.18), xf(0.0, 1.06, 0.24), xf(0.0, 1.24, 0.28)],
+            [0.06, 0.042, 0.052], [c_wht, c_wht, c_wht], segs=6, uv_tile=TILE_BIRCH_BARK,
+        )
+        mb.add_tube([xf(0.0, 1.24, 0.30), xf(0.0, 1.18, 0.54)], [0.026, 0.006], [c_red, c_red * 1.1], segs=5, uv_tile=TILE_GRANITE)
+    return mb
+
+
+def build_b19_sahel_termite_mound_grass():
+    """08 Sahel Savanna: tall fluted Macrotermes laterite termite mound + forked Hyphaene doum palm."""
+    mb = MeshBuilder()
+    rng = random.Random(1919)
+    c_lat_lo = lin(0.54, 0.30, 0.16)
+    c_lat_hi = lin(0.74, 0.44, 0.24)
+    # Laterite savanna mound base
+    add_organic_mound(
+        mb, -0.65, 0.0, 1.65, 1.45, 0.48,
+        c_lat_lo, c_lat_hi, uv_tile=TILE_GRANITE, segs=16, rings=3, seed=1901,
+    )
+    # Multi-chimney cathedral termite mound (Macrotermes)
+    spires = [
+        (-0.65, 0.0, 3.35, 0.68, 0.12),
+        (-1.18, 0.32, 2.25, 0.46, 0.09),
+        (-0.18, -0.35, 1.95, 0.42, 0.09),
+        (-0.82, -0.48, 1.55, 0.36, 0.08),
+    ]
+    for sx, sz, sh, r0, r1 in spires:
+        mb.add_tube(
+            [np.array([sx, 0.12, sz]), np.array([sx + 0.05, sh * 0.45, sz - 0.04]), np.array([sx - 0.03, sh, sz + 0.03])],
+            [r0, r0 * 0.58, r1], [c_lat_lo, c_lat_hi * 0.94, c_lat_hi * 1.08], segs=8, uv_tile=TILE_GRANITE,
+        )
+    # Iconic Y-forked Sahel doum palm (Hyphaene thebaica) beside mound
+    c_palm_tr = lin(0.46, 0.37, 0.28)
+    base = np.array([1.25, 0.0, -0.25], dtype=np.float32)
+    fork = np.array([1.35, 2.55, -0.15], dtype=np.float32)
+    mb.add_tube([base, fork], [0.24, 0.17], [c_palm_tr * 0.85, c_palm_tr], segs=8, uv_tile=TILE_CONIFER_BARK)
+    for dx, dz, h2 in ((-0.75, 0.45, 2.35), (0.85, -0.40, 2.65)):
+        tip = fork + np.array([dx, h2, dz], dtype=np.float32)
+        mb.add_tube([fork, fork + np.array([dx * 0.5, h2 * 0.52, dz * 0.5]), tip], [0.15, 0.12, 0.09], [c_palm_tr, c_palm_tr, c_palm_tr * 1.06], segs=7, uv_tile=TILE_CONIFER_BARK)
+        # Fan-shaped palm crown
+        for fi in range(9):
+            ang = (fi / 9.0) * math.tau + rng.uniform(-0.1, 0.1)
+            fwd = np.array([math.cos(ang), 0.0, math.sin(ang)], dtype=np.float32)
+            add_foliage_blade_card(
+                mb, tip, fwd, width=0.72, height=1.55, droop=0.55,
+                color_base=lin(0.24, 0.36, 0.16), color_tip=lin(0.44, 0.54, 0.24),
+                uv_tile=TILE_SPRUCE_FROND, segs=3,
+            )
+    # Golden savanna elephant grass tufts
+    for gi in range(22):
+        ang = rng.uniform(0.0, math.tau)
+        r = rng.uniform(0.8, 2.3)
+        orig = np.array([math.cos(ang) * r, 0.08, math.sin(ang) * r * 0.85], dtype=np.float32)
+        add_foliage_blade_card(
+            mb, orig, np.array([math.cos(ang + 0.6), 0.0, math.sin(ang + 0.6)], dtype=np.float32),
+            width=0.09, height=rng.uniform(0.70, 1.25), droop=0.28,
+            color_base=lin(0.44, 0.38, 0.18), color_tip=lin(0.76, 0.64, 0.30), uv_tile=TILE_ALDER_LEAF,
+        )
+    return mb
+
+
+def build_b20_egypt_desert_dune_shrubs():
+    """05 Egypt / 04 Levant: wind-rippled barchan sand ridge, weathered sandstone pillar & tamarisk."""
+    mb = MeshBuilder()
+    rng = random.Random(2020)
+    c_sand_lo = lin(0.68, 0.53, 0.32)
+    c_sand_hi = lin(0.84, 0.69, 0.44)
+    c_stone = lin(0.76, 0.62, 0.42)
+    # Sculpted crescent barchan dune ridge
+    add_organic_mound(mb, 0.0, 0.0, 3.25, 1.75, 0.85, c_sand_lo, c_sand_hi, uv_tile=TILE_GRANITE, segs=20, rings=4, seed=2001)
+    add_organic_mound(mb, 1.15, 0.45, 1.85, 1.15, 0.52, c_sand_lo * 0.94, c_sand_hi * 1.04, uv_tile=TILE_GRANITE, segs=16, rings=3, seed=2002)
+    # Weathered ancient sandstone boundary stele / broken column leaning in dune
+    mb.add_tube(
+        [np.array([-1.05, 0.25, 0.15]), np.array([-0.92, 2.35, 0.05])],
+        [0.34, 0.26], [c_stone * 0.84, c_stone * 1.06], segs=6, uv_tile=TILE_GRANITE,
+    )
+    add_icosphere_rock(mb, (-1.65, 0.38, 0.42), (0.58, 0.34, 0.48), 2005, c_stone, c_sand_hi, c_stone * 0.72, subdiv=2)
+    # Gnarled desert tamarisk shrub anchored on lee slope
+    c_bark = lin(0.38, 0.28, 0.20)
+    crown_c = np.array([1.15, 1.25, -0.25], dtype=np.float32)
+    for bi in range(6):
+        ang = (bi / 6.0) * math.tau + 0.3
+        p0 = np.array([1.10, 0.35, -0.25], dtype=np.float32)
+        p1 = p0 + np.array([math.cos(ang) * 0.75, 0.65 + rng.uniform(0.0, 0.35), math.sin(ang) * 0.75], dtype=np.float32)
+        mb.add_tube([p0, p1], [0.055, 0.018], [c_bark, c_bark * 1.08], segs=5, uv_tile=TILE_CONIFER_BARK)
+        mb.add_foliage_tuft(
+            p1, (0.68, 0.42, 0.68), crown_c,
+            lin(0.28, 0.36, 0.22), lin(0.42, 0.50, 0.32), lin(0.56, 0.60, 0.40),
+            rng, n_cards=4, uv_tile=TILE_BIRCH_LEAF,
+        )
+    return mb
+
+
 def main():
     parts = [
         ("B01_TundraDwarfBirchLichen", build_b01_tundra_dwarf_birch()),
@@ -766,6 +1092,12 @@ def main():
         ("B12_SahelBaobab", build_b12_sahel_baobab()),
         ("B13_NileFeluccaBoat", build_b13_nile_felucca_boat()),
         ("B14_ArcticDriftwoodIce", build_b14_arctic_driftwood_ice()),
+        ("B15_WaddenSaltmarshFlock", build_b15_wadden_saltmarsh_flock()),
+        ("B16_AlpineIbexStoneCairn", build_b16_alpine_ibex_stone_cairn()),
+        ("B17_AdriaticHarborPierBoat", build_b17_adriatic_harbor_pier_boat()),
+        ("B18_LevantPapyrusStorkMarsh", build_b18_levant_papyrus_stork_marsh()),
+        ("B19_SahelTermiteMoundGrass", build_b19_sahel_termite_mound_grass()),
+        ("B20_EgyptDesertDuneShrubs", build_b20_egypt_desert_dune_shrubs()),
     ]
     out_path = MODELS_DIR / "biome_hero_kit_LOD0.glb"
     write_glb(out_path, parts)
