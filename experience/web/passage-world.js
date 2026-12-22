@@ -2,6 +2,8 @@ import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {readStemRows} from './tree-sites.mjs'
+import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
@@ -705,7 +707,10 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume'),cells=trees.positions
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,grain,meta:readStemRows(woodland.image),floor:sampleFloor,eye:()=>un.eye.value,
+    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&nearby.objectAt(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
+ }),cells=trees.positions
+ const forest=forestSafety(trees.field,sampleFloor,alpine)
  let lastNear=-1
  // 屋脊收短形成四坡顶。烟囱和高楼设备间共用顶部网格。
  const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
@@ -913,7 +918,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
- return {render,coverAt,codes,width,height,dispose(){
+ return {render,coverAt,codes,width,height,
+  // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
+  moveForest:forest.move,
+  treeSweep:(bird,publicFreeFlight=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,publicFreeFlight),
+  dispose(){
   disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();nearby.dispose()
   detail.dispose();layer.clear()

@@ -35,3 +35,9 @@ bird 3104. A second view at 700 m checks the distant LOD.
 
 Visual references, not assets: [Koli landscape](https://www.koli.fi/en/love/national-landscape/)
 and [Finland national photography](https://finland.fi/wp-content/uploads/2026/12/finland-visitkarelia-pro-lakeland-north-karelia-summer-petkeljarvi-jussi-silvennoinen__3200.jpg).
+
+
+## Physical local forest candidate
+The program builds a 768×834 lossless WebP (206,064 B with our build) rather than downloading photographs or tree models. It stores eight stand silhouettes, 208 deterministic stem sites and shared close shoots. Run `python build_woodland_volume.py new-woodland.webp` (NumPy, SciPy, Pillow). Native regenerated file SHA-256: `b7299c8a4445e80e2c1059297a22433f66295882ca8700af89c24fd02c2a4560`. Shrub/leaf shape and individual tree locations are illustrative. Public land-cover and DEM are the factual geographic inputs, not a survey of individual trees; the mountainous class map remains modeled.
+
+The world now exposes two isolated operations for the geographic-camera and public free-flight integrations: `treeSweep({lat,lon,heightM},publicFreeFlight)` returns a query over east/up/north offsets in metres; `moveForest(previous,proposed,dt,{publicFreeFlight,turning})` returns a collision-limited pose. The same rendered local stems define finite tapered solids. Needles and leaf sprays are not solid. An off/private flag is a strict no-op; historical trajectories are not changed. The renderer is a candidate, not a performance or photoreal certification. A 51-step native WebGL software-rendered test per route showed: unprotected straight approach, two body and one camera overlap; protected approach and crown-edge routes, zero. The geographically constrained chase camera was separately verified using the same live stem endpoint. No mobile/physical-GPU FPS is asserted.
