@@ -806,7 +806,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
  const nearby=localGround(T,canvas);
- const study=riisaStudyCover(T,publicTeaching&&!alpine);
+ const mapReady=()=>canvas.dispatchEvent(new Event('tidal-survey-ready'));
+ const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady);
  const studyAt=(u,v)=>study.sample(15+18*u,51+9*v);
  const mappedCover=(u,v)=>studyAt(u,v)||nearby.objectAt(u,v);
  const marks=new Uint8Array(512*512)
@@ -817,7 +818,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const updateContact=contactShadows(marks)
  const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
- const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine)
+ const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine,mapReady)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
@@ -1017,7 +1018,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
-  survey.update(p.lon,p.lat);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);street.update(p)
+  survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -1138,7 +1139,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
   if(publicTeaching&&!alpine)nearby.update(u,v,dt)
-  if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt)
+  if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt,p.inspectFrame===true)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:publicCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)

@@ -337,7 +337,13 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
  toggle.onclick=()=>{if(ms===end){lowFlight(false);descent=0;ms=start}play(!running);redraw()}
  slider.oninput=()=>{play(false);ms=start+Number(slider.value);redraw()}
- document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0;soundGate()})
+ // A ready public survey repaints a paused view once, without resuming flight.
+ let deferredSurvey=false
+ function surveyPaint(){if(!render||view!==screen||!box.open||running)return
+  if(document.hidden){deferredSurvey=true;return}redraw()
+ }
+ screen.addEventListener('tidal-survey-ready',surveyPaint)
+ document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0;soundGate();if(!document.hidden&&deferredSurvey){deferredSurvey=false;surveyPaint()}})
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
  const escort=$('escortMode')
  let companions=false

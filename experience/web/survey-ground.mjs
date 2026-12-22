@@ -70,18 +70,18 @@ float surveyedGround(vec2 st,float regional){
  float z=publicEncoding.x+textureLod(publicDEM,q,0.).r*publicEncoding.y;
  return mix(regional,z,smoothstep(0.,.02,edge)*publicEncoding.z);
 }`
-export function surveyGround(T,un,canvas,allowed){
+export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
  let active=null,wanted=null,abort=null,pending=false,retry=0,start=0,disposed=false
  const stub=new T.DataTexture(new Uint8Array(1),1,1,T.RedFormat);stub.needsUpdate=true
  un.publicDEM={value:stub};un.publicRect={value:new T.Vector4()};un.publicEncoding={value:new T.Vector3()}
  function clear(){
   abort?.abort();abort=null;pending=false;active?.texture.dispose();active=null;un.publicDEM.value=stub;un.publicEncoding.value.z=0
  }
- function update(lon,lat){
+ function update(lon,lat,inspect=false){
   if(!allowed||disposed)return
   const s=sheets.find(s=>lon>=s.w-.003&&lon<=s.e+.003&&lat>=s.s-.002&&lat<=s.n+.002)??null
   if(s!==wanted){clear();wanted=s;retry=0;canvas.dataset.groundSurvey='regional'}
-  if(active){const t=sat((performance.now()-start)/2000);un.publicEncoding.value.z=t*t*(3-2*t);return}
+  if(active){const now=performance.now();if(inspect===true)start=Math.min(start,now-2000);const t=sat((now-start)/2000);un.publicEncoding.value.z=t*t*(3-2*t);return}
   if(!s||pending||performance.now()<retry)return
   // A packed offline file has no implicit network fallback. Only named embedded assets count.
   const embedded=globalThis.maps, uri=embedded?.[s.key+'Ground']
@@ -95,7 +95,7 @@ export function surveyGround(T,un,canvas,allowed){
    if(disposed||ctrl.signal.aborted||wanted!==s)return
    const texture=new T.DataTexture(a,s.W,s.H,T.RGFormat);texture.magFilter=texture.minFilter=T.LinearFilter;texture.unpackAlignment=1;texture.needsUpdate=true
    active={s,a,texture,tail,tested:false,roots:null};start=performance.now();un.publicDEM.value=texture;un.publicRect.value.set(s.x,s.y,s.ix,s.iy);un.publicEncoding.value.set(s.base,255*s.step,0)
-   canvas.dataset.groundSurvey=s.key+'-dtm5'
+   canvas.dataset.groundSurvey=s.key+'-dtm5';onStaged()
   })().catch(()=>{if(!ctrl.signal.aborted){retry=performance.now()+30000;canvas.dataset.groundSurvey='regional-fallback'}}).finally(()=>{if(abort===ctrl)pending=false})
  }
  return {update, get revision(){return active?active.s.key+':'+Math.floor(8*un.publicEncoding.value.z):''},
