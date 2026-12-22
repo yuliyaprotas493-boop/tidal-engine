@@ -471,6 +471,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
+    // V33: Biome-specific high-altitude atmospheric optics
+    // (22-degree ice-crystal solar halo in cold/alpine/tundra skies + warm mineral dust corona in arid skies)
+    let sun_vis = smoothstep(0.02, 0.14, sun_dir.y) * precip_suppress * (1.0 - dens * 0.70);
+    if (biome.biome_fx.y > 0.30 && sun_vis > 0.02) {
+        // cos(22 deg) = 0.9272
+        let halo22 = exp(-pow((sun_cos - 0.9272) / 0.016, 2.0)) * smoothstep(0.30, 0.85, biome.biome_fx.y);
+        let alt_boost = 0.55 + 0.45 * smoothstep(140.0, 620.0, cam_pos.y);
+        let halo_tint = mix(srgb_to_linear(vec3<f32>(0.96, 0.90, 0.82)), srgb_to_linear(vec3<f32>(0.84, 0.93, 1.0)), smoothstep(0.918, 0.938, sun_cos));
+        col += halo_tint * halo22 * 0.075 * alt_boost * sun_vis * clamp(scene.sun_color_intensity.w, 0.2, 1.3);
+    }
+    if (biome.biome_fx.x > 0.30 && sun_vis > 0.02) {
+        let dust_corona = pow(sun_cos, 7.0) * 0.095 * smoothstep(0.30, 0.85, biome.biome_fx.x) * (1.0 - smoothstep(0.20, 0.65, elev));
+        col += srgb_to_linear(vec3<f32>(1.0, 0.84, 0.62)) * dust_corona * sun_vis * clamp(scene.sun_color_intensity.w, 0.2, 1.3);
+    }
+
     // Subtle crisp solar aureole (suppressed under heavy rain/snow/overcast)
     let sun_core = pow(sun_cos, 220.0) * 0.28 + pow(sun_cos, 18.0) * 0.07;
     col += scene.sun_color_intensity.rgb * sun_core * (1.0 - dens * 0.75) * precip_suppress * smoothstep(-0.04, 0.06, sun_dir.y);

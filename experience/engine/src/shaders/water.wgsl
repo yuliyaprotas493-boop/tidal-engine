@@ -321,15 +321,29 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let shad = shadow_factor(wp) * w_cloud_shad;
     let base_lit = (body_col + shallow_lin * caustic * 0.55) * (hemi + sun_direct(ndotl) * shad);
 
-    // 2. Sky + animated cumulus reflection + shoreline boreal forest mirror reflection
+    // 2. V33: Sky + world-locked V30 3D cumulus reflection + 3D outer mountain silhouette reflection
     let refl_dir = reflect(-view_dir, n);
     let r_elev = clamp(refl_dir.y, 0.0, 1.0);
     var sky_refl = mix(biome.sky_horizon.rgb, biome.sky_zenith.rgb, pow(r_elev, 0.65));
-    // Soft reflected Nordic clouds
-    let r_inv = 1.0 / max(refl_dir.y, 0.14);
-    let rp = vec2<f32>(refl_dir.x, refl_dir.z) * r_inv * 0.22 + vec2<f32>(t * 0.0045, t * 0.0016);
-    let r_cloud = smoothstep(0.46, 0.78, fbm3(rp));
-    sky_refl = mix(sky_refl, srgb_to_linear(vec3<f32>(0.88, 0.91, 0.94)), r_cloud * 0.55 * smoothstep(0.04, 0.28, r_elev));
+    // World-locked reflected 3D cumulus clouds (matches V30 cloud deck coordinates)
+    let r_cloud_t = min((560.0 - wp.y) / max(refl_dir.y, 0.10), 6500.0);
+    let r_cloud_xz = wp.xz + refl_dir.xz * r_cloud_t;
+    let r_cq = (r_cloud_xz + vec2<f32>(t * 4.2, t * 1.8)) * 0.00145;
+    let r_cth = clamp(0.52 - biome.sky_horizon.w * 0.16, 0.28, 0.72);
+    let r_cloud = smoothstep(r_cth, r_cth + 0.22, fbm3(r_cq));
+    let r_cloud_col = mix(srgb_to_linear(vec3<f32>(0.58, 0.63, 0.72)), srgb_to_linear(vec3<f32>(0.94, 0.95, 0.97)), 0.55 + 0.45 * max(sun_dir.y, 0.0));
+    sky_refl = mix(sky_refl, r_cloud_col, r_cloud * 0.68 * smoothstep(0.03, 0.24, r_elev));
+    // Reflected distant 3D mountain range silhouette (Alpine / Karst / Nordic fells)
+    if (r_elev < 0.26) {
+        let m_az = atan2(refl_dir.x, -refl_dir.z);
+        let m_ridge = fbm3(vec2<f32>(m_az * 3.2 + 1.7, 0.8)) * 0.65 + fbm3(vec2<f32>(m_az * 7.8 - 2.4, 2.1)) * 0.35;
+        let m_peak_elev = (0.045 + biome.biome_fx.z * 0.115 + biome.biome_fx.z * biome.biome_fx.y * 0.085) * m_ridge;
+        let m_mask = (1.0 - smoothstep(m_peak_elev - 0.018, m_peak_elev + 0.014, r_elev)) * smoothstep(0.005, 0.03, m_peak_elev);
+        let m_base = mix(biome.ground_slope.rgb * 0.52, biome.sky_horizon.rgb * 0.72, 0.38);
+        let m_snow = srgb_to_linear(vec3<f32>(0.82, 0.86, 0.92)) * (0.45 + 0.55 * max(sun_dir.y, 0.0));
+        let snow_cap = smoothstep(m_peak_elev * 0.58, m_peak_elev * 0.92, r_elev) * biome.biome_fx.y;
+        sky_refl = mix(sky_refl, mix(m_base, m_snow, snow_cap * 0.72), m_mask * 0.78);
+    }
     // V21: Biome-reactive shoreline terrain/foliage mirror reflection near shallow banks
     let shore_band = (1.0 - smoothstep(0.02, 0.30, depth)) * (1.0 - smoothstep(0.04, 0.32, r_elev));
     let biome_bank = clamp(biome.ground_main.rgb * 0.48, vec3<f32>(0.03), vec3<f32>(0.35));
@@ -341,12 +355,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let fresnel = clamp(0.02 + 0.98 * pow(1.0 - cos_theta, 5.0), 0.0, 0.96);
     var water_color = mix(base_lit, sky_refl, fresnel);
 
-    // 3. Dual-lobe sun sparkle (tight diamond glint + broad warm sheen)
+    let arid_w = biome.biome_fx.x;
+    // 3. Dual-lobe sun sparkle + V33 backlit wave-crest subsurface scattering (turquoise/emerald glow)
     let half_v = normalize(sun_dir + view_dir);
     let ndoth = max(dot(n, half_v), 0.0);
     let glint_tight = pow(ndoth, 280.0) * 1.15;
     let glint_broad = pow(ndoth, 28.0) * 0.12;
     water_color += scene.sun_color_intensity.rgb * (glint_tight + glint_broad) * scene.sun_color_intensity.w * shad;
+    let back_scatter = pow(max(dot(view_dir, -sun_dir), 0.0), 4.0) * smoothstep(0.45, 0.82, h0) * (1.0 - arid_w * 0.85);
+    let sss_tint = mix(shallow_lin * 1.45, srgb_to_linear(vec3<f32>(0.10, 0.52, 0.48)), 0.45);
+    water_color += sss_tint * back_scatter * 0.42 * clamp(scene.sun_color_intensity.w, 0.2, 1.3) * shad * aa;
 
     // 4. V27: Crystal coastal caustics & wind-driven whitecap foam (Adriatic / Alpine)
     let clarity_pos = max(biome.biome_fx.w, 0.0);
@@ -380,7 +398,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // 6. V27: Sahara cracked salt-pan / sabkha & Sahel braided sandbars
-    let arid_w = biome.biome_fx.x;
     if (arid_w > 0.22) {
         let sabkha_n = fbm3(wp.xz * 0.032 + vec2<f32>(-9.2, 4.8));
         let dry_thresh = mix(0.22, 0.68, arid_w);
@@ -418,12 +435,40 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    // 8. Subtle near-shore water-lap micro-foam (distance-AA'd, suppressed on dry salt-pans)
+    // 8. V33: Rhythmic shoreline wave-lap contour foam + near-shore micro-foam (suppressed on dry salt-pans)
     let foam_n = noise2(wp.xz * 3.8 + vec2<f32>(t * 0.35, -t * 0.22));
-    let foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.58, 0.85, foam_n) * 0.28 * aa * (1.0 - arid_w * 0.75);
-    water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.78, 0.82, 0.80)) * (hemi + sun_direct(ndotl)), foam);
+    let lap_wave = sin(depth * 52.0 - t * 2.4 + foam_n * 3.6);
+    let lap_band = smoothstep(0.68, 0.96, lap_wave) * (1.0 - smoothstep(0.015, 0.13, depth)) * smoothstep(0.004, 0.02, depth);
+    let edge_foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.56, 0.84, foam_n);
+    let foam = clamp(edge_foam * 0.32 + lap_band * 0.26 * wind, 0.0, 0.55) * aa * (1.0 - arid_w * 0.82);
+    water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.84, 0.88, 0.88)) * (hemi + sun_direct(ndotl) * shad), foam);
 
     water_color = apply_fog(water_color, wp);
+
+    // V33: Seamless volumetric crepuscular sunbeams over water (matches terrain_material.wgsl V32)
+    let ray_dir_w = -view_dir;
+    let sun_align_w = max(dot(ray_dir_w, sun_dir), 0.0);
+    let precip_sup_w = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
+    if (sun_dir.y > 0.03 && sun_align_w > 0.25 && dist > 140.0 && precip_sup_w > 0.15) {
+        let march_dw = min(dist, 3400.0);
+        let sun_inv_yw = 1.0 / max(sun_dir.y, 0.14);
+        var beam_lit_w = 0.0;
+        var beam_occ_w = 0.0;
+        let fracs_w = array<f32, 3>(0.28, 0.56, 0.84);
+        let w_cth = clamp(0.52 - biome.sky_horizon.w * 0.16, 0.28, 0.72);
+        for (var k = 0; k < 3; k = k + 1) {
+            let pk = camera.camera_position.xyz + ray_dir_w * (march_dw * fracs_w[k]);
+            let dh = max(560.0 - pk.y, 0.0);
+            let hxz = pk.xz + sun_dir.xz * min(dh * sun_inv_yw, 2200.0);
+            let cd = smoothstep(w_cth, w_cth + 0.22, fbm3((hxz + vec2<f32>(t * 4.2, t * 1.8)) * 0.00145));
+            beam_lit_w += (1.0 - cd) * 0.3333;
+            beam_occ_w += cd * 0.3333;
+        }
+        let broken_w = smoothstep(0.08, 0.34, beam_occ_w) * (1.0 - smoothstep(0.80, 0.98, beam_occ_w));
+        let shaft_w = pow(sun_align_w, 5.0) * smoothstep(140.0, 1400.0, march_dw) * beam_lit_w * broken_w * precip_sup_w;
+        let beam_tint_w = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.92, 0.78)), 0.35);
+        water_color += beam_tint_w * shaft_w * 0.22 * clamp(scene.sun_color_intensity.w, 0.2, 1.3);
+    }
     let edge_r = max(abs(wp.x), abs(wp.z));
     let horizon_fade = max(smoothstep(1400.0, 3600.0, dist), smoothstep(3200.0, 4400.0, edge_r));
     let horizon_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);

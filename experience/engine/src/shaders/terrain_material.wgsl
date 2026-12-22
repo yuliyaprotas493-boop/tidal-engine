@@ -127,8 +127,11 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let mie = pow(sun_align, 6.0) * 0.42 + pow(sun_align, 2.0) * 0.12;
     let fog_col = mix(scene.fog_color_density.rgb, scene.sun_color_intensity.rgb * 0.85, mie * clamp(sun_dir.y * 3.0 + 0.25, 0.0, 1.0));
     let h = max(wp.y - scene.fog_params.z, 0.0);
-    let weight = exp(-scene.fog_params.y * h);
-    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 1.0);
+    // V34: Valley haze hugs low elevations while towering mountain peaks pierce cleanly into crisp alpine air
+    let valley_weight = exp(-max(scene.fog_params.y, 0.0038) * h);
+    let high_air_weight = 0.24 * exp(-0.00055 * h);
+    let weight = max(valley_weight, high_air_weight);
+    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 0.86);
     return mix(fog_col, color, 1.0 - amount);
 }
 
@@ -166,42 +169,60 @@ fn vs_gnoise(p: vec2<f32>) -> f32 {
     return clamp(0.5 + 0.72 * mix(mix(va, vb, u.x), mix(vc, vd, u.x), u.y), 0.0, 1.0);
 }
 
-// V31: True 3D physical vertex mountain ranges, alpine massifs, karst cliffs & desert ergs
-// Strictly 0.0 inside r <= 840 m (preserves 100% of surveyed Finland DEM core, shoreline & props)
+// V34: Monumental Great Barrier Massif + Migratory Valley Pass + Flanking Ranges
+// Strictly 0.0 inside r <= 740 m (preserves 100% of surveyed Finland DEM core, shoreline & props)
 // and 0.0 on water (base_y <= 80.5 m).
 fn outer_mountain_lift(xz: vec2<f32>, base_y: f32) -> f32 {
     let r = length(xz);
-    let land_env = smoothstep(80.5, 86.5, base_y);
-    let ring_in = smoothstep(840.0, 1580.0, r);
+    let land_env = smoothstep(80.5, 85.0, base_y);
+    let ring_in = smoothstep(740.0, 1420.0, r);
     let edge_r = max(abs(xz.x), abs(xz.y));
-    let ring_out = 1.0 - smoothstep(3750.0, 4450.0, edge_r);
+    let ring_out = 1.0 - smoothstep(3900.0, 4500.0, edge_r);
     let env = land_env * ring_in * ring_out;
     if (env <= 0.0005) { return 0.0; }
 
     let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
-    let w1 = vs_gnoise(xz * 0.00062 + vec2<f32>(4.1, -7.3)) - 0.5;
-    let w2 = vs_gnoise(xz * 0.00062 + vec2<f32>(-9.5, 3.8)) - 0.5;
-    let pw = xz * 0.00095 + vec2<f32>(w1, w2) * 1.65;
+    let w1 = vs_gnoise(xz * 0.00052 + vec2<f32>(4.1, -7.3)) - 0.5;
+    let w2 = vs_gnoise(xz * 0.00052 + vec2<f32>(-9.5, 3.8)) - 0.5;
+    let pw = xz * 0.00088 + vec2<f32>(w1, w2) * 1.55;
 
-    // 3-octave ridged multifractal mountain spines (alpine peaks & carved valleys)
+    // 3-octave ridged multifractal mountain spines (sharp arêtes & carved valleys)
     let r1 = 1.0 - abs(vs_gnoise(pw) * 2.0 - 1.0);
     let p2 = rot * pw * 2.12 + vec2<f32>(13.2, -6.7);
     let r2 = 1.0 - abs(vs_gnoise(p2) * 2.0 - 1.0);
     let p3 = rot * p2 * 2.08 + vec2<f32>(-8.4, 15.1);
     let r3 = 1.0 - abs(vs_gnoise(p3) * 2.0 - 1.0);
-    let ridged = r1 * r1 * 0.58 + r2 * r2 * 0.28 + r3 * r3 * 0.14;
+    let ridged = r1 * r1 * 0.56 + r2 * r2 * 0.29 + r3 * r3 * 0.15;
 
-    // Terraced escarpment option for arid/karst/rift biomes + mega sand-dune swells for Egypt
+    // V34 Sculpted Pyramidal Hero Peaks + Sweeping Saddle Cols + Layered Foreground Foothills
+    let d_grand = length(vec2<f32>((xz.x - 760.0) / 1080.0, (xz.y + 2520.0) / 960.0));
+    let d_west  = length(vec2<f32>((xz.x + 1380.0) / 980.0, (xz.y + 2280.0) / 880.0));
+    let d_east  = length(vec2<f32>((xz.x - 2450.0) / 960.0, (xz.y + 2750.0) / 920.0));
+    let d_south = length(vec2<f32>((xz.x + 620.0) / 1150.0, (xz.y - 2650.0) / 980.0));
+    let p_grand = exp(-d_grand * 1.18) * (1.0 - smoothstep(1.35, 2.35, d_grand));
+    let p_west  = exp(-d_west  * 1.22) * (1.0 - smoothstep(1.30, 2.25, d_west)) * 0.84;
+    let p_east  = exp(-d_east  * 1.25) * (1.0 - smoothstep(1.25, 2.20, d_east)) * 0.78;
+    let p_south = exp(-d_south * 1.20) * (1.0 - smoothstep(1.30, 2.25, d_south)) * 0.72;
+    let peaks = max(max(p_grand, p_west), max(p_east, p_south));
+
+    let spine_z = -2480.0 + sin(xz.x * 0.00085) * 280.0;
+    let dz_spine = (xz.y - spine_z) / 760.0;
+    let pass_dx = (xz.x + 280.0) / 460.0;
+    let pass_cut = 1.0 - 0.56 * exp(-pass_dx * pass_dx);
+    let spine_col = exp(-dz_spine * dz_spine) * smoothstep(0.0, -900.0, xz.y) * pass_cut * 0.44;
+    let foothill_band = exp(-pow((r - 1480.0) / 520.0, 2.0)) * 0.28;
+    let outer_ring = exp(-pow((r - 2850.0) / 780.0, 2.0)) * 0.36;
+
     let arid_w = biome.biome_fx.x;
     let snow_w = biome.biome_fx.y;
     let ridge_s = biome.biome_fx.z;
     let mesa = floor(ridged * 4.0) / 4.0 + smoothstep(0.0, 0.35, fract(ridged * 4.0)) * 0.25;
-    let shape = mix(ridged, mesa, arid_w * 0.45);
-    let dune_wave = pow(0.5 + 0.5 * sin(xz.x * 0.0042 + xz.y * 0.0026 + w1 * 4.5), 1.5);
+    let detail = mix(ridged, mesa, arid_w * 0.42);
+    let dune_wave = pow(0.5 + 0.5 * sin(xz.x * 0.0038 + xz.y * 0.0024 + w1 * 4.2), 1.5);
 
-    // Biome-calibrated amplitude: Alpine up to ~580m, Karst/Levant ~290m, Egypt dunes ~155m, Finland fells ~115m
-    let amp = 45.0 + ridge_s * 240.0 + (ridge_s * snow_w) * 340.0;
-    let lift = shape * amp + dune_wave * 95.0 * arid_w;
+    let hero_amp = 620.0 + ridge_s * 760.0 + (ridge_s * snow_w) * 580.0;
+    let base_form = max(max(peaks, spine_col), max(outer_ring, foothill_band));
+    let lift = base_form * (0.56 + 0.64 * detail) * hero_amp + dune_wave * 115.0 * arid_w;
     return lift * env;
 }
 
@@ -608,6 +629,33 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         base = mix(base, mix(clay, puddle, wet), mask);
     }
 
+    // V34: High-altitude geological zonation & analytical massif self-shadowing (height > 190 m)
+    if (height > 190.0) {
+        let m_env = smoothstep(190.0, 340.0, height);
+        let cliff_steep = smoothstep(0.45, 0.82, 1.0 - clamp(n.y, 0.0, 1.0));
+        let strata = 0.74 + 0.26 * sin(height * 0.14 + fbm3_aa(uv_org, 0.006, fp) * 11.0);
+        // Dark striated granite / karst cliff faces vs talus scree
+        let rock_dark = mix(srgb_to_linear(vec3<f32>(0.16, 0.18, 0.21)), srgb_to_linear(biome.ground_slope.rgb) * 0.72, 0.45) * strata;
+        let scree_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.85, rock_dark, 0.40);
+        // Summit snowfields & couloirs (higher snowline in arid biomes, dramatic snow caps in Finland/Alpine/Tundra)
+        let snow_line = mix(420.0, 920.0, biome.biome_fx.x) - biome.biome_fx.y * 170.0;
+        let snow_noise = (fbm3_aa(uv_org, 0.0045, fp) - 0.5) * 140.0;
+        let snow_mask = smoothstep(snow_line, snow_line + 210.0, height + snow_noise)
+            * smoothstep(0.32, 0.68, n.y) * (1.0 - biome.biome_fx.x * 0.82);
+        let snow_albedo = srgb_to_linear(vec3<f32>(0.90, 0.93, 0.97));
+        let m_albedo = mix(mix(scree_col, rock_dark, cliff_steep), snow_albedo, snow_mask);
+        // 2-tap analytical massif self-shadowing so leeward faces drop into dramatic deep slate shadow
+        let sun_h = max(sun_dir.y, 0.15);
+        let s1 = outer_mountain_lift(world.xz + sun_dir.xz * 260.0, 95.0) + 95.0;
+        let s2 = outer_mountain_lift(world.xz + sun_dir.xz * 640.0, 95.0) + 95.0;
+        let occ1 = smoothstep(0.0, 140.0, s1 - (height + 260.0 * sun_h));
+        let occ2 = smoothstep(0.0, 220.0, s2 - (height + 640.0 * sun_h));
+        let m_shad = shad * (1.0 - clamp(max(occ1, occ2) * 0.78, 0.0, 0.80));
+        let m_hemi = mix(hemi * vec3<f32>(0.62, 0.72, 0.92), hemi * 1.15, clamp(n.y, 0.0, 1.0));
+        let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n, sun_dir), 0.0)) * m_shad);
+        base = mix(base, m_lit, m_env);
+    }
+
     var lit_fog = apply_fog(base, world);
 
     // V32: Cool alpine/Nordic valley-floor depth mist separating 3D mountain ridges
@@ -642,9 +690,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     let edge_r = max(abs(world.x), abs(world.z));
-    let horizon_fade = max(smoothstep(1400.0, 3600.0, dist_cam), smoothstep(3200.0, 4400.0, edge_r));
+    // V34: Push horizon dissolve out and protect high mountain summits from being erased into flat fog
+    let peak_clarity = mix(1.0, 0.22, smoothstep(220.0, 760.0, height));
+    let dist_fade = smoothstep(3600.0, 5800.0, dist_cam) * peak_clarity;
+    let tile_fade = smoothstep(3950.0, 4520.0, edge_r);
+    let horizon_fade = max(dist_fade, tile_fade);
     let horizon_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
-    lit_fog = mix(lit_fog, horizon_col, clamp(horizon_fade, 0.0, 1.0));
+    lit_fog = mix(lit_fog, horizon_col, clamp(horizon_fade, 0.0, 0.95));
 
     // V30: Intervening 3D volumetric cloud deck when flying inside or above y = 460..720 m!
     // Looking down from high altitude reveals sunlit floating cumulus clouds between you & the earth.
