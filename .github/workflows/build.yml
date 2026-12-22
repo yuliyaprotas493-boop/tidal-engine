@@ -118,6 +118,8 @@ jobs:
             experience/web/study-habitat.mjs
             experience/web/study-cover.mjs
             experience/web/local-ground.mjs
+            experience/web/survey-ground.mjs
+            experience/web/*-ground.bin.gz
             experience/web/tree-sites.mjs
             experience/web/wood-roof-mask.mjs
             experience/web/trunk-space.mjs
