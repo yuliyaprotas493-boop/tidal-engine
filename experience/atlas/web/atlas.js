@@ -32,6 +32,7 @@ const ESCORT_SEG=[],ESCORT_CUM=[0];
 for(let i=0;i<ESCORT_W.length-1;i++){const d=Math.hypot(ESCORT_W[i+1][0]-ESCORT_W[i][0],ESCORT_W[i+1][1]-ESCORT_W[i][1]);ESCORT_SEG.push(d);ESCORT_CUM.push(ESCORT_CUM[i]+d)}
 const ESCORT_LEN=ESCORT_CUM[ESCORT_CUM.length-1];
 let escort=false,escortPaused=false,escortS=0,escortYawOff=0,escortPitchOff=0,escortHScale=1,escortYawPrev=null;
+let night=false; // 夜航段(集成第六片):S5月落后暗夜→S6黎明降落(示意),复用同一示意段几何,非真实轨迹/非3104个体数据/非跨洲航线
 let audioOn=false; // 空间音频(集成第三片):默认关,合成示意音非真实录音
 let arrivalOpen=false,arrivalPending=false; // 抵达面板(集成第四片)
 function escortLabel(){
@@ -44,16 +45,22 @@ function escortLabel(){
  audioSync(); // 伴飞进/退/暂停即时同步音频,不等120ms tick
 }
 // 进度 HUD 与章节字幕（集成第五片）：数字全由 escortS/ESCORT_LEN 派生，不新增时钟、不写死。
-// 本页真实存在的只有 S3 黄昏伴飞示意段；S5 月落后暗夜、S6 黎明降落（示意）未接入，只明标待接入。
+// S3 黄昏伴飞示意段 16:30→18:45；夜航段（第六片）同一示意段几何复用，示意太阳时 18:45→次日 06:30 过午夜 wrap，
+// S5 月落后暗夜（进度<86%，时钟约04:51前）→S6 黎明降落（示意）（≥86%）。非真实轨迹/非3104个体数据/非跨洲航线，
+// 不冒充完整 11 小时夜航已实现。day 单一源：escortStep 与 hudSync 同式派生，滑杆/时钟/HUD 同帧同值。
 let hudSeg=-1,hudTextCache='',hudFillCache=-1,hudShowCache=null;
-function escortSeg(){const p=escortS/ESCORT_LEN;return escortS>=ESCORT_LEN?3:p<.25?0:p<.75?1:2}
+function escortDay(p){return night?(18.75+11.75*p)%24:16.5+2.25*p} // 夜航 18:45+11.75h=次日06:30,wrap 过午夜
+function escortSeg(){const p=escortS/ESCORT_LEN;if(night)return escortS>=ESCORT_LEN?6:p>=.86?5:4;return escortS>=ESCORT_LEN?3:p<.25?0:p<.75?1:2}
 function subtitleSync(){
  if(!escort)return;
  const seg=escortSeg();hudSeg=seg;
  const snd=audioOn?' · 合成示意音（非真实录音）':'';
  el('subtitle').textContent=
-  seg===3?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放、非3104个体数据）· 点「继续伴飞」重飞，或点其他机位退出'+snd:
-  seg===2?'S3 黄昏伴飞 · 接近示意段终点（非真实轨迹回放、非3104个体数据）· S5 月落后暗夜、S6 黎明降落（示意）尚未接入本页 · 空格'+(escortPaused?'继续':'暂停')+snd:
+  seg===6?'S6 黎明降落（示意）· 夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 点「继续伴飞」回 S3 重飞'+snd:
+  seg===5?'S6 黎明降落（示意）· 接近夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 空格'+(escortPaused?'继续':'暂停')+snd:
+  seg===4?'S5 月落后暗夜（示意）· 同一示意段几何复用（非真实轨迹/3104个体/跨洲航线）· 拖动转向 · 滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
+  seg===3?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放、非3104个体数据）· 点「继续伴飞」重飞，或在抵达面板点「继续夜航 · S5→S6（示意）」'+snd:
+  seg===2?'S3 黄昏伴飞 · 接近示意段终点（非真实轨迹回放、非3104个体数据）· 抵达后可在面板继续夜航 S5→S6（示意）· 空格'+(escortPaused?'继续':'暂停')+snd:
   'S3 黄昏伴飞 · '+(seg===0?'出发段':'伴飞段')+'（示意段，非真实轨迹回放、非3104个体数据）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd;
 }
 function hudSync(){
@@ -62,22 +69,29 @@ function hudSync(){
  if(!show)return;
  if(escortSeg()!==hudSeg)subtitleSync(); // 进度跨段即换章节字幕,不等下次按钮动作
  const p=clamp(escortS/ESCORT_LEN,0,1);
- const mins=Math.round((16.5+2.25*p)*60)%1440;
+ const mins=Math.round(escortDay(p)*60)%1440; // 与 escortStep 同式;夜航过午夜 wrap,滑杆/HUD/天空同值
  const clock=[Math.floor(mins/60),mins%60].map(v=>String(v).padStart(2,'0')).join(':');
  const alt=Math.round(clamp(escortPoint(escortS).pos[2]*escortHScale,300,9000)); // 与 escortStep 同式;滚轮调高后暂停态也准
- const txt='S3 黄昏伴飞（示意段）· 已飞 '+(escortS/1000).toFixed(1)+' / '+(ESCORT_LEN/1000).toFixed(1)+' km · '+Math.round(p*100)+'% · 示意太阳时 '+clock+' · 高度约 '+alt+' m'+(escortS>=ESCORT_LEN?' · 已抵达示意段终点':escortPaused?' · 已暂停':'');
+ const chap=night?(escortSeg()>=5?'S6 黎明降落（示意）':'S5 月落后暗夜（示意）'):'S3 黄昏伴飞（示意段）';
+ const txt=chap+' · 已飞 '+(escortS/1000).toFixed(1)+' / '+(ESCORT_LEN/1000).toFixed(1)+' km · '+Math.round(p*100)+'% · 示意太阳时 '+clock+(night&&mins<1125?'（次日）':'')+' · 高度约 '+alt+' m'+(escortS>=ESCORT_LEN?(night?' · 已抵达夜航示意段终点':' · 已抵达示意段终点'):escortPaused?' · 已暂停':'');
  if(txt!==hudTextCache){hudTextCache=txt;el('hudText').textContent=txt} // 文字变了才写DOM,防每帧抖动
  const fill=Math.round(p*1000)/10;
  if(fill!==hudFillCache){hudFillCache=fill;el('hudFill').style.width=fill+'%'}
 }
-function exitEscort(){if(!escort)return;escort=false;escortPaused=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
+function exitEscort(){if(!escort)return;escort=false;escortPaused=false;night=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);escortLabel();dirty=true}
 function toggleEscortPause(){
- if(escortS>=ESCORT_LEN&&escortPaused){escortS=0;escortYawOff=0;escortPitchOff=0;escortHScale=1}
+ if(escortS>=ESCORT_LEN&&escortPaused){escortS=0;night=false;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null} // 终点重飞一律回 S3 黄昏段(夜航终点同),行为不含糊
  escortPaused=!escortPaused;escortLabel();dirty=true;
 }
 function enterEscort(){
  auto=false;cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false');
- escort=true;escortPaused=false;escortS=0;arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;
+ escort=true;escortPaused=false;escortS=0;night=false;arrivalPending=false;if(arrivalOpen)setArrival(false,false);audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;
+ escortLabel();dirty=true;
+}
+function enterNight(){ // 抵达面板「继续夜航」:同一示意段几何复用,示意太阳时 18:45→次日06:30,非真实轨迹/非跨洲航线
+ if(!escort||night||escortS<ESCORT_LEN)return; // 只从 S3 示意段终点进入,不重复进
+ setArrival(false,false);
+ night=true;escortPaused=false;escortS=0;arrivalPending=false;audioNextWing=0;escortYawOff=0;escortPitchOff=0;escortHScale=1;escortYawPrev=null;hudSeg=-1;
  escortLabel();dirty=true;
 }
 // 空间音频（集成第三片）：WebAudio 合成风声/水声底噪+振翅脉冲，无录音素材，明标合成示意音。
@@ -259,7 +273,7 @@ function escortStep(dt){
  const q=escortPoint(escortS);
  x=q.pos[0];z=q.pos[1];targetHeight=clamp(q.pos[2]*escortHScale,300,9000);
  let ty=q.yaw+escortYawOff;if(escortYawPrev!==null){while(ty-escortYawPrev>Math.PI)ty-=2*Math.PI;while(ty-escortYawPrev<-Math.PI)ty+=2*Math.PI}escortYawPrev=ty;yaw=ty;pitch=clamp(-.23+escortPitchOff,-1.55,.24);
- day=16.5+2.25*escortS/ESCORT_LEN;
+ day=escortDay(escortS/ESCORT_LEN); // S3 16:30→18:45;夜航 18:45→次日06:30 wrap,真驱动天空黄昏→暗夜→黎明
  hudSync();
  if(escortS>=ESCORT_LEN&&!escortPaused){escortPaused=true;escortLabel();showArrival()} // 抵达:自动停住并弹面板(只此转换触发一次;关面板后停终点不重弹,重飞到终点再弹)
  dirty=true;
@@ -309,10 +323,18 @@ function showArrival(){
  if(routesOpen){arrivalPending=true;return} // 两面板不叠开
  // 示意段小结由现有航线参数算出:全长 ESCORT_LEN;时长按 escortStep 速度剖面(75 m/s,末400m减速至15%)积分
  const dur=(ESCORT_LEN-400)/75+(400/75)*Math.log(400/60)+60/11.25;
- el('arrivalSummary').textContent='示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km · 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 16:30 → 18:45（黄昏→暮光）';
+ el('arrivalKicker').textContent=night?'S6 黎明降落（示意）· 夜航示意段终点':'S3 黄昏伴飞 · 示意段终点';
+ el('arrivalSummary').textContent=night
+  ?'夜航示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km（同一示意段几何复用）· 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 18:45 → 次日 06:30（暗夜→黎明）'
+  :'示意段全长约 '+(ESCORT_LEN/1000).toFixed(1)+' km · 伴飞约 '+Math.round(dur)+' 秒 · 示意太阳时 16:30 → 18:45（黄昏→暮光）';
+ el('arrivalChapter').textContent=night
+  ?'夜航段为同一示意段几何复用，非真实轨迹回放、非3104个体数据、不是跨洲航线，不冒充完整 11 小时夜航已实现或真实观测；私有轨迹不入公开仓。3104 白额雁是体验首例、非唯一。「再飞一次」回到 S3 黄昏段重飞。'
+  :'本段为示意段，非真实轨迹回放，私有轨迹不入公开仓；3104 白额雁是体验首例、非唯一。章节衔接：点「继续夜航 · S5→S6（示意）」进入月落后暗夜→黎明降落（同一示意段几何复用，非真实轨迹、非3104个体数据、不是跨洲航线）。';
+ el('arrivalNight').hidden=night; // 夜航终点不再显示继续夜航,防循环;Tab 圈选择器已排除 hidden
  setArrival(true);
 }
-el('arrivalRefly').onclick=()=>{setArrival(false,false);toggleEscortPause();document.activeElement?.blur()}; // 复用现有重飞(终点暂停态空格同款)
+el('arrivalRefly').onclick=()=>{setArrival(false,false);toggleEscortPause();document.activeElement?.blur()}; // 复用现有重飞(终点暂停态空格同款;夜航终点亦回 S3)
+el('arrivalNight').onclick=()=>{enterNight();document.activeElement?.blur()};
 el('arrivalRoutes').onclick=()=>{setArrival(false,false);setRoutes(true)}; // 返回地球/路线总览:关抵达面板,打开路线选择面板
 el('arrivalClose').onclick=()=>setArrival(false); // 关闭:留在终点画面自由看,空格或「继续伴飞」可重飞
 el('arrivalBackdrop').onclick=e=>{if(e.target===el('arrivalBackdrop'))setArrival(false)};
@@ -326,7 +348,7 @@ el('sun').onclick=()=>setHour(12);
 onkeydown=e=>{
  if(e.code==='Escape'&&arrivalOpen){e.preventDefault();setArrival(false);return}
  if(e.code==='Tab'&&arrivalOpen){
-  const btns=[...el('arrivalPanel').querySelectorAll('button:not([disabled])')];
+  const btns=[...el('arrivalPanel').querySelectorAll('button:not([disabled]):not([hidden])')]; // 夜航终点隐藏的继续夜航按钮不进 Tab 圈
   const i=btns.indexOf(document.activeElement);
   e.preventDefault();
   btns[(i+(e.shiftKey?-1:1)+btns.length)%btns.length].focus();
