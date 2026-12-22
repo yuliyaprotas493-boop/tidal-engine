@@ -725,6 +725,38 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <script src="./immersion-hud.js"></script>
 <script src="./acceptance-probe.js"></script>
 
+<script type="importmap">{"imports":{"three":"../flight-studio/lib/three.module.min.js"}}</script>
+<style>
+#journey{position:fixed;inset:0;width:100vw;height:100dvh;max-height:none;max-width:none;border:0;padding:0;margin:0;background:radial-gradient(ellipse at 67% 94%,#855947,#24384a 37%,#09131f 80%);color:#f5f1df;font:14px/1.65 system-ui;overflow:auto}
+#journey [hidden]{display:none!important}
+#journey canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;outline:none}
+#journey header,#journey footer{position:absolute;left:0;right:0;display:block;padding:3vh 5vw;pointer-events:none;text-shadow:0 1px 5px #000}
+#journey header{top:0;background:linear-gradient(#04101ac9,transparent)}
+#journey footer{bottom:0;background:linear-gradient(transparent,#050e19ed);font-variant-numeric:tabular-nums}
+#journey :is(button,select,input,label){pointer-events:auto;cursor:pointer}
+#journey :is(button,select,label){color:#f3f1dd;background:#13212ec9;border:1px solid #c8d4ca66;border-radius:20px;padding:7px 16px;font-size:14px}
+#passageIntro{position:relative;margin:22vh 8vw 12vh;width:min(520px,84vw)}
+#passageIntro h1{font:normal clamp(36px,6vw,82px)/1.15 serif;letter-spacing:.06em;margin:20px 0}
+#passageIntro p{margin:24px 0;color:#d2dce2}
+#passageExit,#passageDistance{float:right}
+#passageRange{width:100%;display:block;accent-color:#e2bb84;margin:12px 0}
+#journey small{display:block;color:#c1cbd3;margin-top:9px}
+#journey strong{color:#ffd79b;letter-spacing:.16em}
+@media(max-width:650px){#passageDistance{float:none;display:block}#journey footer{font-size:12px}}
+</style>
+<dialog id="journey" aria-label="3104 连续夜航">
+<canvas id="passageCanvas" tabindex="0"></canvas>
+<header><button id="passageExit">进入观测站</button><strong>潮汐重影　/　3104</strong><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
+<section id="passageIntro"><strong>11 小时　/　23 次定位</strong><h1>随它飞过这一夜</h1>
+<p>从暮色追到清晨。沿 860 公里的记录连续伴飞，沿途地表随位置变化。选择已核验的 3104 摘录，数据只在本机读取。</p>
+<label tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入定位并启程<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
+<small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。没有文件时可进入观测站自由探索。</small></section>
+<footer id="passageControls" hidden><div id="passageNote"></div><span id="passageTime"></span><span id="passageDistance"></span>
+<input type="range" id="passageRange" min="0" step="1" aria-label="航程时间">
+<button id="passageToggle">暂停</button> <select id="passageSpeed" aria-label="时间倍率"><option value="1">实时</option><option value="60">60 倍</option><option value="180" selected>180 倍</option><option value="720">720 倍</option><option value="1440">1440 倍</option></select>
+<small>上下拖动调整视角 · ESA WorldCover 2021 © ESA / AWS Terrain Tiles · Mapzen · 镜头高度、振翅、植被、光照为模拟</small></footer>
+</dialog>
+
 <script type="module">
 const $=id=>document.getElementById(id);
 let engine=null,points=[],playing=false,reverse=false,flightMode=false,utc=0,last=0,raf=0,measure=false,perfStart=0,frameTimes=[],lastFrame=0,lastUi=0;
@@ -2456,6 +2488,9 @@ async function boot(){
   }
   if(!raf)raf=requestAnimationFrame(tick);
 }
-boot();
+if(!location.search||new URLSearchParams(location.search).has('journey')){
+ const {startPassage}=await import('./passage-ui.js')
+ startPassage({parseTrack,greatCircle,GAP,boot})
+}else boot();
 </script>
 </body></html>

@@ -1,0 +1,79 @@
+// 使用定位时间构建唯一时间轴。距离为大圆弧段之和。
+const rad=Math.PI/180
+const clamp=x=>Math.max(0,Math.min(1,x))
+export function solar(ms,lat,lon){
+ const d=new Date(ms),day=(ms-Date.UTC(d.getUTCFullYear(),0,1))/86400000
+ const g=2*Math.PI*(day-.5)/365
+ const eq=229.18*(.000075+.001868*Math.cos(g)-.032077*Math.sin(g)-.014615*Math.cos(2*g)-.040849*Math.sin(2*g))
+ const dec=.006918-.399912*Math.cos(g)+.070257*Math.sin(g)-.006758*Math.cos(2*g)+.000907*Math.sin(2*g)-.002697*Math.cos(3*g)+.00148*Math.sin(3*g)
+ const h=((day%1)*360+lon+eq/4-180)*rad,p=lat*rad
+ return {up:Math.sin(p)*Math.sin(dec)+Math.cos(p)*Math.cos(dec)*Math.cos(h),
+  az:Math.atan2(-Math.sin(h),Math.tan(dec)*Math.cos(p)-Math.sin(p)*Math.cos(h))}
+}
+export function passage(points,arc,gap){
+ const legs=[]
+ let km=0
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i],dt=b.time-a.time
+  if(!(dt>0))throw Error('定位时间未递增')
+  const x=(b.lon-a.lon)*rad,p=a.lat*rad,q=b.lat*rad
+  const length=dt>gap?0:12742.0176*Math.asin(Math.sqrt(clamp(Math.sin((q-p)/2)**2+Math.cos(p)*Math.cos(q)*Math.sin(x/2)**2)))
+  const yaw=Math.atan2(Math.sin(x)*Math.cos(q),Math.cos(p)*Math.sin(q)-Math.sin(p)*Math.cos(q)*Math.cos(x))
+  legs.push({a,b,dt,length,yaw,km});km+=length
+ }
+ return {km,at(ms){
+  let i=legs.findIndex(l=>ms<=+l.b.time)
+  if(i<0)i=legs.length-1
+  const {a,b,dt,length,yaw,km}=legs[i],t=clamp((ms-a.time)/dt)
+  if(dt>gap&&t>0&&t<1)return null
+  const pos=t===0?a:t===1?b:arc(a,b,t)
+  const next=legs[i+(t>.5?1:-1)]
+  const delta=next&&next.dt<=gap&&dt<=gap?next.yaw-yaw:0
+  const f=clamp(1-Math.min(t,1-t)*dt/240000)
+  const bend=Math.atan2(Math.sin(delta),Math.cos(delta))
+  return {...pos,km:km+length*t,observed:t===0||t===1,speed:dt<=gap?length*3600000/dt:null,
+   yaw:yaw+bend*f*f*.5,bank:bend*(t>.5?1:-1)*f*2,sun:solar(ms,pos.lat,pos.lon)}
+ }}
+}
+
+// 只从指定原始档案提取候选定位。最终仍须通过完整 23 点摘要核对。
+export async function readPassage(file,parse){
+ const bytes=await file.arrayBuffer()
+ const digest=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('')
+ if(!globalThis.crypto?.subtle)throw Error('请通过 localhost 或 HTTPS 验证记录')
+ let text=new TextDecoder().decode(bytes)
+ if(text.startsWith('event-id,visible,timestamp,')){
+  if(await digest(bytes)!=='a082db589c27564fe79f872ede02fedf84bc084afd4c59e5cd002a382893759b')throw Error('原始档案版本不匹配，请使用核验过的 3104 摘录')
+  const rows=[]
+  for(const line of text.split('\n')){
+   if(!line.includes('"3104"'))continue
+   const a=line.split(',',13)
+   if(a[12]!=='"3104"'||a[9]!=='"gps"'||a[10]!=='"Anser albifrons"'||a[1]!=='true')continue
+   const time=Date.parse(a[2].replace(' ','T')+'Z')
+   if(time>=Date.UTC(2014,8,30,17)&&time<Date.UTC(2014,9,1,4,1))rows.push([time,+a[4],+a[3],+a[6]])
+  }
+  text=JSON.stringify(rows.sort((a,b)=>a[0]-b[0]))
+ }
+ const result=parse(text)
+ if(await digest(new TextEncoder().encode(JSON.stringify(result.rows)))!=='c173eaa69ce7991a3228418802cf18547174cbba301bce58661f25f990cf53ef')throw Error('未通过 3104 原始片段校验')
+ return result
+}
+
+// 只报告沿估算路径连续采到的地表，短暂跳色不产生叙事。
+export function fieldNotes(route,start,end,coverAt){
+ const notes=[]
+ let run=0,last='',night=false
+ for(let ms=start;ms<=end;ms+=60000){
+  const p=route.at(ms)
+  if(!p){run=0;last='';continue}
+  const cover=coverAt(p)
+  run=cover===last?run+1:1;last=cover
+  let note=''
+  if(run===4&&cover!=='地表未知')note='连续四次分钟取样经过'+cover
+  if(p.sun.up<-.21&&!night){night=true;note='太阳已低于地平线约 12°，进入深夜光照区间'}
+  if(night&&p.sun.up>-.105){night=false;note='曙光出现，太阳回到地平线下约 6°'}
+  if(Math.abs(p.bank)>.55&&Math.abs(p.bank)<.9)note=p.bank>0?'估算航向向右调整':'估算航向向左调整'
+  if(note&&notes.at(-1)?.note!==note)notes.push({ms,note})
+ }
+ return notes
+}

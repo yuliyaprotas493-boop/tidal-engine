@@ -40,14 +40,14 @@ export class FlightLayer{
   if(this.group){this.scene.remove(this.group);dispose(this.group);this.group=null}
   this.flock=null;this.canvas.hidden=true;this.canvas.dataset.ready=''
  }
- async load(id,lite){
+ async load(id,lite,count=lite?3:5){
   this.clear()
   const seq=this.seq
   const asset=await new GLTFLoader().loadAsync(new URL('./models/'+id+'.glb',import.meta.url).href)
   if(this.seq!==seq){dispose(asset.scene);return}
   const group=this.group=new T.Group()
   this.scene.add(group)
-  const flock=this.flock=new Flock(id,Math.min(lite?3:5,profiles[id][5]))
+  const flock=this.flock=new Flock(id,Math.min(count,profiles[id][5]))
   for(const p of flock.members){
    const body=copyRig(asset.scene)
    const root=p.root=new T.Group()
@@ -65,7 +65,7 @@ export class FlightLayer{
   }
   this.canvas.dataset.ready=id;this.canvas.hidden=false
  }
- draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour}){
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar}){
   const flock=this.flock;if(!flock)return
   if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
   const cam=this.camera
@@ -74,6 +74,7 @@ export class FlightLayer{
   const range=(flock.members.length===1?5.6:flock.members.length===3?9:12)*Math.max(1,1.24/cam.aspect)
   const sunHour=(hour-12)*Math.PI/12
   this.sun.position.set(-Math.sin(sunHour),.15+.46*Math.cos(sunHour),.86*Math.cos(sunHour)-.08).applyAxisAngle(new T.Vector3(0,1,0),yaw)
+  if(solar)this.sun.position.copy(solar)
   this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)
   this.sky.intensity=.26+clamp((this.sun.position.y+.12)*3,0,1.38)
   flock.step(dt,steer,lift,coast)

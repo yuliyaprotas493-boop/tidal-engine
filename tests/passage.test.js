@@ -1,0 +1,39 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const api=import('../experience/web/passage.mjs')
+const point=(time,lon,lat=0)=>({time,lon,lat})
+const linear=(a,b,t)=>point(a.time+t*(b.time-a.time),a.lon+t*(b.lon-a.lon),a.lat+t*(b.lat-a.lat))
+
+test('回放按实际时长累计，实测与插值分开，倒拖不改累计距离',async()=>{
+ const {passage}=await api
+ const route=passage([point(0,0),point(1800000,1),point(5400000,1,1)],linear,5400000)
+ assert.ok(Math.abs(route.km-222.39)<.01)
+ assert.equal(route.at(1800000).observed,true)
+ assert.equal(route.at(5400000).km,route.km)
+ assert.equal(route.at(900000).observed,false)
+ assert.equal(route.at(900000).lon,.5)
+ assert.ok(Math.abs(route.at(1800001).yaw-route.at(1799999).yaw)<.001)
+ assert.ok(route.at(900000).speed>route.at(3600000).speed)
+})
+test('断点不飞越、不计入里程，不生成地表事件',async()=>{
+ const {passage,fieldNotes}=await api
+ const route=passage([point(0,0),point(6600000,10)],linear,5400000)
+ assert.equal(route.km,0)
+ assert.equal(route.at(120000),null)
+ assert.equal(route.at(6600000).observed,true)
+ assert.ok(!fieldNotes(route,0,6600000,()=> '水面').some(n=>n.note.includes('水面')))
+})
+test('按经度计算日夜，保持地表提示跨帧一致',async()=>{
+ const {solar,fieldNotes}=await api
+ const ms=Date.UTC(2020,2,20,12)
+ assert.ok(solar(ms,0,0).up>.99)
+ assert.ok(solar(ms,0,180).up<-.99)
+ const route={at:t=>({sun:{up:1},bank:0})}
+ const notes=fieldNotes(route,0,600000,()=> '森林')
+ assert.equal(notes.length,1)
+ assert.equal(notes[0].ms,180000)
+})
+test('伪造数据不能进入历史航程',async()=>{
+ const {readPassage}=await api
+ await assert.rejects(readPassage(new Blob(['[]']),()=>({rows:[]})),/未通过/)
+})

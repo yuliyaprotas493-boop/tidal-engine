@@ -4,7 +4,7 @@
 
 ## 运行
 
-- 使用包含 WebGPU 的桌面 Chrome/Chromium。仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1 --directory experience`，访问 `http://localhost:8000/web/index.html`。
+- 使用包含 WebGPU 的桌面 Chrome/Chromium。仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1 --directory experience`，访问 `http://localhost:8000/web/?panel=1`。
 - 在页面下方加载真实 Fig1 23 行文件（既有 CSV 或 `[[utc_ms,lat,lon,ellipsoid_height_m],…]` 的 JSON），页面核对规定片段摘要；合成、修改、12 点版不能进入历史伴飞。
 - 已有官方档案 [Movebank DOI](https://doi.org/10.5441/001/1.31c2v92f) 时，取 3104 的 Fig1 r0014 已核实 23 点摘录；不要把原始定位文件复制进 HTTP 目录。也可在安装 pandas 与 NumPy 的本地 Python 运行 `python experience/engine/scripts/restore_fig1_3104.py /path/to/front.csv /outside/web/private-folder`，然后选择输出的 `track-points.json`。脚本只读本地源档并校对原件摘要，不请求网络。
 - 打开 3104 跟随。勾选「拍翼动作 · 示意」，取消则对照固定滑翔。两者共用镜头和轨迹。可暂停、拖动、倍速和倒放；倒放是回看，不是雁在历史中掉头。
@@ -25,3 +25,14 @@
 ## 可复核结果
 
 [验收摘要](3104-motion-qa.json) 记录同机位 A/B、暂停冻结、倍速不改变拍翼节奏、倒放不瞬时扭头，以及真实 11 小时轨迹从首点到末点的连续播放。产物以 Chromium 软件 WebGPU 实测，不是手机或 GPU 帧率结论。地图仅本地加载；不公开原始定位。
+
+## 连续夜航入口
+
+从仓库根目录运行 `python -m http.server 8000 --bind 127.0.0.1 --directory experience`。打开 http://127.0.0.1:8000/web/ 或 /web/?journey=1。使用支持 WebGL 2 的浏览器。选择本机原版 front.csv，或上文的 23 点 track-points.json / CSV。原档先校验文件，再校验定位摘要。读取后自动启程，数据不上传。默认 180 倍速，支持实时、暂停、拖动、重飞和上下转动镜头。原 WebGPU 观测站保留在 /web/?field=1，原科研面板为 /web/?panel=1。两套渲染器分开启动。
+
+- 航线按 UTC 推进，位置沿相邻点大圆弧插值。提示里的速度为整段水平平均地速。镜头在转折处提前转向，不移动定位点。超过 90 分钟的空白不插值。终止于最后一次记录，不据此推断着陆。
+- 只加载一只白额雁。镜头使用固定示意高度 1140 米，模型随镜头近景显示，振翅用独立时钟。太阳方位按 UTC、坐标及年内日序近似计算。无历史风场、降水、捕食或生理数据。航程提示每模拟分钟取样一次，受分辨率及采样误差影响。
+- 两张离线地图覆盖东经 15–33 度、北纬 51–60 度，按北向上经纬网采样。公开地图不含鸟的定位。林冠簇、田块细节、灯光与云均为视觉模拟。未知分类保留未知。
+- land.png 来自 [ESA WorldCover 2021 v200](https://doi.org/10.5281/zenodo.7254221)，© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。从公开 S3 v200/2021/map 的 18 张分幅读取 2250 × 2250 分类概览，最近邻降采样至每幅 600 × 1000，再拼接为 3600 × 3000。时间晚于本次飞行七年。
+- relief.png 来自 [Mapzen Terrain Tiles 托管于 AWS](https://registry.opendata.aws/terrain-tiles/)，[高程数据来源与署名](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)。Terrarium 第 7 级，横向 69–75，纵向 37–42。解码整米高程，重投影至 1536 × 1280 经纬网，裁剪到 0–510 米，量化为 2 米一级，3 × 3 中值滤波。仅用于远景起伏。
+- 验收使用 `node --test tests/*.test.js` 及 `python experience/web/check_passage.py http://127.0.0.1:8000 /path/to/front.csv`。后一项需 Chromium 和 Playwright。禁止提交原始档案或含坐标的测试输出。
