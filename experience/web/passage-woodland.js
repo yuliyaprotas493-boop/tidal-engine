@@ -21,6 +21,10 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
   return g
  }
  const farGeometry=geometry(1),nearGeometry=geometry(26)
+ // One byte per visible far grove; no new texture or fragment sample, private paths allocate none.
+ const standAttr=inputs.canopy?new T.InstancedBufferAttribute(new Uint8Array(capacity),1):null
+ if(standAttr){standAttr.setUsage(T.DynamicDrawUsage);farGeometry.setAttribute('standHeight',standAttr)}
+ let hadSurvey=false
  const cloudInput=Boolean(inputs.weather)
  // Only compile weather code when the world supplies its shared simulation uniform.
  // If disabled or historical gate w==0, original irradiance is returned untouched.
@@ -49,6 +53,7 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
  attribute vec4 grove,genome;
  #else
  attribute vec2 cell;
+ ${standAttr?'attribute float standHeight;':''}
  #endif
  uniform float density;
  varying vec2 tileUV;
@@ -83,7 +88,9 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float span=(20.+stand*14.+seed*22.)*extent;
   float tall=(12.+stand*12.+standHash(ik,4u)*18.)*extent;
   #ifdef VOLUME
-  span=genome.z;tall=genome.w;
+  span=genome.z;tall=${standAttr?'abs(genome.w)':'genome.w'};
+  #else
+  ${standAttr?'if(standHeight>1.)tall=(standHeight-1.)*.25*extent;':''}
   #endif
   // Swizzle headings and orientation in physical metres, including steep
   // overflight. Every slice is fixed in the world; none turns with the head.
@@ -170,6 +177,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   altitude=groundHeight(st+rel*.001*scaleUV,loc);
   vec2 p=vec2(dot(loc,vec2(heading.y,-heading.x)),dot(loc,heading))*1000.;
   float hs=span*v.r/10.,vs=tall*m.z/52.;
+  ${standAttr?'if(genome.w<0.)hs*=clamp(sqrt(max(0.,tall)/(12.+stand*12.+standHash(ik,4u)*18.)),.35,1.);':''}
   // width in voxels / exemplar width (10), then physical width per voxel.
 
   vec3 ctr=vec3(p.x,altitude-eye+26.*vs,-p.y);
@@ -338,11 +346,18 @@ if(sp>.78){
     if(!blocked)ordinary++
     const t=Math.max(0,Math.min(1,(r1-Math.sqrt(d2))/.16))
     const seed=standSeed(a,b,inputs.grain,inputs.alpine),cap=inputs.alpine?1-T.MathUtils.smoothstep(inputs.floor(a,b)+canopyGrain(inputs.grain,a,b)*72,1270,1480):1
-    pattern.setXYZW(used,seed.atlas+8*(blocked>>>13),seed.angle,seed.span*cap,seed.height*cap)
+    const cm=inputs.canopy?.code(a,b)||0
+    pattern.setXYZW(used,seed.atlas+8*(blocked>>>13),seed.angle,seed.span*cap,(cm>1?-(cm-1)*.25:seed.height)*cap)
     near.setXYZW(used++,a,b,blocked&8191,.002+.998*t*t*(3-2*t))
     const last=--far;positions.array[2*i]=positions.array[2*last];positions.array[2*i+1]=positions.array[2*last+1]
     positions.array[2*last]=a;positions.array[2*last+1]=b
    }
+  }
+  if(standAttr&&(inputs.canopy.active||hadSurvey)){
+   if(inputs.canopy.active)for(let k=0;k<far;k++)standAttr.array[k]=inputs.canopy.code(positions.array[k*2],positions.array[k*2+1])
+   else standAttr.array.fill(0)
+   // A later view can expose more far instances: clear the entire prior GPU range on exit.
+   upload(standAttr,inputs.canopy.active?far:capacity);hadSurvey=inputs.canopy.active
   }
   const view=clearance<72?treeFrustum(yaw,pitch,roll,aspect,Math.tan(.33),cameraPlanes):null
   if(clearance<72)for(const {s,x,z} of field.around(u,v,35)){

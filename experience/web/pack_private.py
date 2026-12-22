@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','survey-ground.mjs','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','study-cover.mjs','study-habitat.mjs','local-ground.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','survey-ground.mjs','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','study-cover.mjs','stand-survey.mjs','study-habitat.mjs','local-ground.mjs']]
 if public:files+=[web/'passage-flyway.mjs',web/'passage-flyway.js']
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
@@ -76,6 +76,7 @@ if public:
     maps['streets']=uri((web/'koeru-streets.bin.gz').read_bytes(),'application/gzip')
     maps['estoniaStructure']=uri((web/'estonia-structure.webp').read_bytes(),'image/webp')
     maps['woodRoof']=uri((web/'koeru-wood-roofs.bin.gz').read_bytes(),'application/gzip')
+    maps['riisaCanopy']=uri((web/'riisa-canopy-2023.bin').read_bytes(),'application/octet-stream')
     maps['riisaCover']=uri((web/'riisa-worldcover-2021.png').read_bytes(),'image/png')
     maps['village']=uri((web/'tutorial-villages.glb.gz').read_bytes(),'application/gzip')
 maps['woodland']=uri((web/'woodland.webp').read_bytes(),'image/webp')

@@ -43,12 +43,12 @@ async function imageClasses(signal){
 
 // In-flight work is generation-scoped: late decode cannot resurrect a departed map.
 // CPU and GPU switch in the same render update, not independently in asynchronous callbacks.
-export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onStaged=()=>{}){
+export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onStaged=()=>{},region={size:SIZE,near:nearby,cell:studyCell}){
  let job=null,staged=null,active=null,notBefore=0,failures=0,closed=false,blend=0,lastPaint=0
  function clear(){if(job){job.abort();job=null}staged=null;if(active){publish(null);active=null}blend=0;failures=0;notBefore=0}
  function update(lon,lat,agl,dt=0,inspect=false){
   if(enabled!==true||closed)return 0
-  if(!Number.isFinite(agl)||!nearby(lon,lat,3300)||agl>4000){if(job||staged||active||failures)clear();return 0}
+  if(!Number.isFinite(agl)||!region.near(lon,lat,3300)||agl>4000){if(job||staged||active||failures)clear();return 0}
   if(staged){publish(staged);active=staged;staged=null;lastPaint=clock()}
   if(active){
    // Publishing a verified map is visual, not a simulation or UTC clock operation.
@@ -57,17 +57,17 @@ export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onS
    blend=inspect===true?1:Math.min(1,blend+Math.min(.25,Math.max(wall,dt||0))/.60)
    return blend*blend*(3-2*blend)
   }
-  if(!job&&failures<3&&clock()>=notBefore&&nearby(lon,lat,1550)&&agl<=2400){
+  if(!job&&failures<3&&clock()>=notBefore&&region.near(lon,lat,1550)&&agl<=2400){
    const request=job=new AbortController()
    Promise.resolve().then(()=>load(request.signal)).then(raw=>{
     if(request!==job||closed)return
-    if(!(raw instanceof Uint8Array)||raw.length!==SIZE)throw Error('Incomplete study layer')
+    if(!(raw instanceof Uint8Array)||raw.length!==region.size)throw Error('Incomplete study layer')
     staged=raw;job=null;onStaged()
    }).catch(()=>{if(request===job&&!closed){job=null;failures++;notBefore=clock()+(failures===1?2000:12000)}})
   }
   return 0
  }
- return {update,sample(lon,lat){if(!active)return 0;const i=studyCell(lon,lat);return i<0?0:active[i]},dispose(){closed=true;clear()}}
+ return {update,sample(lon,lat){if(!active)return 0;const i=region.cell(lon,lat);return i<0?0:active[i]},dispose(){closed=true;clear()}}
 }
 export function riisaStudyCover(T,publicTeaching,onStaged){
  // No upper-layer allocation or network on private playback; one shared 1x1 unknown.
