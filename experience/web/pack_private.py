@@ -18,7 +18,7 @@ def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
 files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','survey-ground.mjs','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','study-cover.mjs','study-habitat.mjs','local-ground.mjs']]
-files+=[web/'passage-flyway.mjs',web/'passage-flyway.js']
+if public:files+=[web/'passage-flyway.mjs',web/'passage-flyway.js']
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):
