@@ -10,6 +10,94 @@
 
 use glam::Vec3;
 
+#[inline]
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+fn fract_gl(x: f32) -> f32 {
+    x - x.floor()
+}
+
+#[inline]
+fn vs_hash22(px: f32, py: f32) -> (f32, f32) {
+    let mut p3x = fract_gl(px * 0.1031);
+    let mut p3y = fract_gl(py * 0.1030);
+    let mut p3z = fract_gl(px * 0.0973);
+    let d = p3x * (p3y + 33.33) + p3y * (p3z + 33.33) + p3z * (p3x + 33.33);
+    p3x += d;
+    p3y += d;
+    p3z += d;
+    let hx = fract_gl((p3x + p3y) * p3z);
+    let hy = fract_gl((p3x + p3z) * p3y);
+    let ang = hx * 6.2831853 + hy * 1.7320508;
+    (ang.cos(), ang.sin())
+}
+
+#[inline]
+fn vs_gnoise(px: f32, py: f32) -> f32 {
+    let ix = px.floor();
+    let iy = py.floor();
+    let fx = px - ix;
+    let fy = py - iy;
+    let ux = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
+    let uy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
+    let (ax, ay) = vs_hash22(ix, iy);
+    let (bx, by) = vs_hash22(ix + 1.0, iy);
+    let (cx, cy) = vs_hash22(ix, iy + 1.0);
+    let (dx, dy) = vs_hash22(ix + 1.0, iy + 1.0);
+    let va = ax * fx + ay * fy;
+    let vb = bx * (fx - 1.0) + by * fy;
+    let vc = cx * fx + cy * (fy - 1.0);
+    let vd = dx * (fx - 1.0) + dy * (fy - 1.0);
+    let m0 = va + (vb - va) * ux;
+    let m1 = vc + (vd - vc) * ux;
+    (0.5 + 0.72 * (m0 + (m1 - m0) * uy)).clamp(0.0, 1.0)
+}
+
+/// CPU mirror of `outer_mountain_lift` in `terrain_material.wgsl` (V31/V32).
+/// Strictly 0.0 inside `r <= 840 m` (preserves 100% of surveyed Finland DEM core)
+/// and strictly 0.0 on water (`base_y <= 80.5 m`).
+pub fn outer_mountain_lift(x: f32, z: f32, base_y: f32, biome_fx: [f32; 4]) -> f32 {
+    let r = (x * x + z * z).sqrt();
+    let land_env = smoothstep(80.5, 86.5, base_y);
+    let ring_in = smoothstep(840.0, 1580.0, r);
+    let edge_r = x.abs().max(z.abs());
+    let ring_out = 1.0 - smoothstep(3750.0, 4450.0, edge_r);
+    let env = land_env * ring_in * ring_out;
+    if env <= 0.0005 {
+        return 0.0;
+    }
+
+    let w1 = vs_gnoise(x * 0.00062 + 4.1, z * 0.00062 - 7.3) - 0.5;
+    let w2 = vs_gnoise(x * 0.00062 - 9.5, z * 0.00062 + 3.8) - 0.5;
+    let pwx = x * 0.00095 + w1 * 1.65;
+    let pwz = z * 0.00095 + w2 * 1.65;
+
+    // 3-octave ridged multifractal mountain spines (matches WGSL mat2x2(0.80, -0.60, 0.60, 0.80))
+    let r1 = 1.0 - (vs_gnoise(pwx, pwz) * 2.0 - 1.0).abs();
+    let p2x = (0.80 * pwx + 0.60 * pwz) * 2.12 + 13.2;
+    let p2z = (-0.60 * pwx + 0.80 * pwz) * 2.12 - 6.7;
+    let r2 = 1.0 - (vs_gnoise(p2x, p2z) * 2.0 - 1.0).abs();
+    let p3x = (0.80 * p2x + 0.60 * p2z) * 2.08 - 8.4;
+    let p3z = (-0.60 * p2x + 0.80 * p2z) * 2.08 + 15.1;
+    let r3 = 1.0 - (vs_gnoise(p3x, p3z) * 2.0 - 1.0).abs();
+    let ridged = r1 * r1 * 0.58 + r2 * r2 * 0.28 + r3 * r3 * 0.14;
+
+    let arid_w = biome_fx[0];
+    let snow_w = biome_fx[1];
+    let ridge_s = biome_fx[2];
+    let mesa = (ridged * 4.0).floor() / 4.0 + smoothstep(0.0, 0.35, fract_gl(ridged * 4.0)) * 0.25;
+    let shape = ridged + (mesa - ridged) * (arid_w * 0.45);
+    let dune_wave = (0.5 + 0.5 * (x * 0.0042 + z * 0.0026 + w1 * 4.5).sin()).powf(1.5);
+
+    let amp = 45.0 + ridge_s * 240.0 + (ridge_s * snow_w) * 340.0;
+    let lift = shape * amp + dune_wave * 95.0 * arid_w;
+    lift * env
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct StructureBox {
     pub cx: f32,
@@ -301,5 +389,50 @@ mod tests {
         }
         assert!(body.airspeed_mps > 28.0, "dive should accelerate airspeed: {}", body.airspeed_mps);
         assert!(body.roll.abs() > 0.12, "turn should produce aerodynamic bank roll: {}", body.roll);
+    }
+
+    #[test]
+    fn outer_mountain_lift_zero_inside_core_and_on_water() {
+        let alpine_fx = [0.0, 0.85, 0.95, 0.0];
+        assert_eq!(outer_mountain_lift(0.0, 0.0, 95.0, alpine_fx), 0.0);
+        assert_eq!(outer_mountain_lift(580.0, 580.0, 110.0, alpine_fx), 0.0);
+        assert_eq!(outer_mountain_lift(2400.0, -1800.0, 79.3, alpine_fx), 0.0);
+    }
+
+    #[test]
+    fn outer_mountain_lift_raises_alpine_peaks_and_flight_clears_them() {
+        let alpine_fx = [0.0, 0.85, 0.95, 0.0];
+        let mut max_lift = 0.0_f32;
+        let mut peak_xz = (2200.0_f32, 0.0_f32);
+        for ix in -8..=8 {
+            for iz in -8..=8 {
+                let x = ix as f32 * 350.0;
+                let z = iz as f32 * 350.0;
+                let lift = outer_mountain_lift(x, z, 95.0, alpine_fx);
+                if lift > max_lift {
+                    max_lift = lift;
+                    peak_xz = (x, z);
+                }
+            }
+        }
+        assert!(max_lift > 180.0, "Alpine outer peaks should rise >180m, got {}", max_lift);
+
+        let ground = |x: f32, z: f32| 95.0 + outer_mountain_lift(x, z, 95.0, alpine_fx);
+        let peak_y = ground(peak_xz.0, peak_xz.1);
+        let mut body = SpatialBody::new(Vec3::new(peak_xz.0, peak_y - 30.0, peak_xz.1), 0.0, -0.3);
+        let inp = SpatialInput {
+            forward: 1.0,
+            role: 2,
+            soaring: true,
+            water_level_m: 79.3,
+            eye_height_m: 1.62,
+            world_half_m: 4500.0,
+            ..Default::default()
+        };
+        for _ in 0..30 {
+            body.step(0.03, inp, &[], ground);
+        }
+        let g_after = ground(body.position.x, body.position.z);
+        assert!(body.position.y >= g_after + 1.5, "flight clipped mountain: y={} ground={}", body.position.y, g_after);
     }
 }

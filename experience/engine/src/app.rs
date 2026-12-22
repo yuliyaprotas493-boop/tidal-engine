@@ -1396,7 +1396,15 @@ impl Engine {
                 world_half_m: TILE_HALF_M,
             };
             let terrain = &self.terrain;
-            self.spatial.step(dt, inp, &barn_obstacles, |x, z| terrain.sample_height(x, z));
+            let active_biome_fx = crate::biome::BiomeUniform::lerp(
+                crate::biome::BiomeUniform::for_biome(self.biome_from),
+                crate::biome::BiomeUniform::for_biome(self.active_biome),
+                self.biome_blend_t,
+            ).biome_fx;
+            self.spatial.step(dt, inp, &barn_obstacles, |x, z| {
+                let base_y = terrain.sample_height(x, z);
+                base_y + crate::spatial_physics::outer_mountain_lift(x, z, base_y, active_biome_fx)
+            });
             self.position = self.spatial.position;
             self.yaw = self.spatial.yaw;
             self.soaring_alt_m = self.spatial.soaring_alt_m;
