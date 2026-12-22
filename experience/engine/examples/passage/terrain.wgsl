@@ -196,3 +196,63 @@ struct Bough{@builtin(position) pos:vec4f,@location(0) uv:vec2f,@location(1) loc
  }else{let x=textureSampleLevel(crownAtlas,samp,i.uv,0.);if(x.a<.32){discard;}tint=select(select(vec3f(.027,.056,.034),vec3f(.042,.064,.039),b.y>.5),vec3f(.091,.093,.043),b.y>1.5)*(.47+1.12*x.r);}
  return vec4f(srgb(tint*b.w*(.65+.40*b.z)*mix(vec3f(.13,.20,.29),vec3f(1.05,1.,.94),f.wx2.y)),1.);
 }
+
+// Shared 62-joint authored glTF palette. Input is the exact current public subject.
+struct BirdPose{model:mat4x4f,bind:mat4x4f,invBind:mat4x4f,joints:array<mat4x4f,62>};
+@group(1) @binding(0) var<uniform> birdPose:BirdPose;
+struct Plumage{base:vec4f,properties:vec4f};
+@group(2) @binding(0) var colourMap:texture_2d<f32>;
+@group(2) @binding(1) var normalMap:texture_2d<f32>;
+@group(2) @binding(2) var birdSampler:sampler;
+@group(2) @binding(3) var<uniform> plumage:Plumage;
+struct BirdVertex{@location(0) point:vec3f,@location(1) normal:vec3f,@location(2) uv:vec2f,@location(3) colour:vec4f,@location(4) j:vec4u,@location(5) w:vec4f};
+struct FlightSkin{@builtin(position) pos:vec4f,@location(0) p:vec3f,@location(1) n:vec3f,@location(2) uv:vec2f,@location(3) colour:vec4f};
+@vertex fn bird_vs(i:BirdVertex)->FlightSkin{
+ let m=birdPose.invBind*(birdPose.joints[i.j.x]*i.w.x+birdPose.joints[i.j.y]*i.w.y+birdPose.joints[i.j.z]*i.w.z+birdPose.joints[i.j.w]*i.w.w)*birdPose.bind;
+ let world=birdPose.model*m*vec4f(i.point,1.);
+ let nn=(m*vec4f(i.normal,0.)).xyz;let a=birdPose.model[0].xyz;let b=birdPose.model[1].xyz;let c=birdPose.model[2].xyz;
+ var o:FlightSkin;let clip=f.clipFromCamera*world;o.pos=vec4f(clip.xy,.5*(clip.z+clip.w),clip.w);o.p=world.xyz;o.n=mat3x3f(cross(b,c),cross(c,a),cross(a,b))*nn*sign(dot(a,cross(b,c)));o.uv=i.uv;o.colour=i.colour;return o;
+}
+
+// AgX relative display transform from Three r173 under its MIT licence, as used in the actual game.
+// Ground/sky have their own calibrated display transform; do not apply this twice to those layers.
+fn birdAgX(rgb:vec3f)->vec3f{
+ let into=mat3x3f(vec3f( 0.856627153315983, 0.137318972929847, 0.11189821299995 ),
+  vec3f( 0.0951212405381588, 0.761241990602591, 0.0767994186031903 ),
+  vec3f( 0.0482516061458583, 0.101439036467562, 0.811302368396859 ))*mat3x3f(vec3f( 0.6274, 0.0691, 0.0164 ),
+ vec3f( 0.3293, 0.9195, 0.0880 ),
+ vec3f( 0.0433, 0.0113, 0.8956 ));let outof=mat3x3f(vec3f( 1.6605, -0.1246, -0.0182 ),
+ vec3f( -0.5876, 1.1329, -0.1006 ),
+ vec3f( -0.0728, -0.0083, 1.1187 ));
+ var x=clamp((log2(max(into*rgb,vec3f(1e-10)))+12.47393)/16.499999,vec3f(0.),vec3f(1.));let xx=x*x;let xxxx=xx*xx;
+ x=15.5*xxxx*xx-40.14*xxxx*x+31.96*xxxx-6.868*xx*x+.4298*xx+.1191*x-.00232;
+ return clamp(outof*pow(max(mat3x3f(vec3f( 1.1271005818144368, -0.1413297634984383, -0.14132976349843826 ),
+  vec3f( -0.11060664309660323, 1.157823702216272, -0.11060664309660294 ),
+  vec3f( -0.016493938717834573, -0.016493938717834257, 1.2519364065950405 ))*x,vec3f(0.)),vec3f(2.2)),vec3f(0.),vec3f(1.));
+}
+fn birdDirect(normal:vec3f,view:vec3f,l:vec3f,c:vec3f,base:vec3f,rough:f32,f0:f32)->vec3f{
+ let nl=clamp(dot(normal,l),0.,1.);let nv=clamp(dot(normal,view),0.,1.);let h=normalize(l+view);let nh=clamp(dot(normal,h),0.,1.);let vh=clamp(dot(view,h),0.,1.);
+ let a2=pow(rough,4.);let gv=nl*sqrt(a2+(1.-a2)*nv*nv);let gl=nv*sqrt(a2+(1.-a2)*nl*nl);
+ let den=nh*nh*(a2-1.)+1.;let V=.5/max(1e-6,gv+gl);let D=.318309886*a2/(den*den);
+ let F=f0+(1.-f0)*exp2((-5.55473*vh-6.98316)*vh);
+ return nl*c*(base*.318309886+vec3f(F*V*D));
+}
+@fragment fn bird_fs(i:FlightSkin,@builtin(front_facing) facing:bool)->@location(0) vec4f{
+ let texel=textureSample(colourMap,birdSampler,i.uv);let m=plumage.properties;
+ let nm=textureSample(normalMap,birdSampler,i.uv).xyz*2.-1.;let base=texel.rgb*plumage.base.rgb*i.colour.rgb;
+ let n=normalize(i.n)*select(-1.,1.,facing);let ex=dpdx(i.p);let ey=dpdy(i.p);let tx=dpdx(i.uv);let ty=dpdy(i.uv);
+ let a=cross(ey,n);let b=cross(n,ex);let t=a*tx.x+b*ty.x;let bt=a*tx.y+b*ty.y;
+ let inv=inverseSqrt(max(1e-12,max(dot(t,t),dot(bt,bt))));let norm=normalize(n*nm.z+(t*nm.x*m.y+bt*nm.y*m.z)*inv);
+ let sun=normalize(vec3f(f.sun.x*f.dimensions.z-f.sun.z*f.eye.w,f.sun.y,-f.sun.x*f.eye.w-f.sun.z*f.dimensions.z));let view=normalize(-i.p);let y=f.sun.y;
+ let day=clamp((y+.16)/.34,0.,1.);let dusk=exp(-((y+.035)*(y+.035))/.007);
+ let lower=vec3f(.16+.36*day,.17+.28*day,.22+.13*day);
+ let upper=vec3f(.49+.28*day+.19*dusk,.63+.22*day,.90+.05*day);
+ let irradiance=mix(lower,upper,.5+.5*norm.y)*(1.18+.32*day);
+ let cover=smoothstep(.37,.90,f.wx.x)*(.89+.11*clamp(f.wx.z/4.8,0.,1.));
+ let cloudDirect=1.-.88*cover*(1.-smoothstep(f.wx2.x*1000.-80.,f.wx2.x*1000.+150.,f.eye.y));
+ let c=vec3f(1.,.86-.4*dusk,.7-.51*dusk)*clamp(y*8.,0.,2.3)*cloudDirect;
+ let geomRough=max(abs(dpdx(n)),abs(dpdy(n)));let rough=min(1.,max(.0525,m.x)+max(geomRough.x,max(geomRough.y,geomRough.z)));let f0=clamp(m.w,0.,1.);
+ let rim=normalize(vec3f(sun.x,.38+.22*abs(y),sun.z));let rimColor=vec3f(.43+.64*dusk,.64+.12*dusk,1.-.49*dusk)*(1.17*(1.-day));
+ let lit=base*irradiance*.318309886+birdDirect(norm,view,sun,c,base,rough,f0)+birdDirect(norm,view,rim,rimColor,base,rough,f0);
+ return vec4f(srgb(birdAgX(lit)),1.);
+}

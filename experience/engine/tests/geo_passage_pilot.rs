@@ -4,14 +4,18 @@ mod visible;
 
 #[test]
 fn measured_surface_shader_validates() {
-    let source = include_str!("../examples/passage/terrain.wgsl");
-    let module = naga::front::wgsl::parse_str(source).expect("pilot shader parses");
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(&module)
-    .expect("pilot shader validates");
+    for source in [
+        include_str!("../examples/passage/terrain.wgsl"),
+        include_str!("../examples/passage/glb_mips.wgsl"),
+    ] {
+        let module = naga::front::wgsl::parse_str(source).expect("pilot shader parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("pilot shader validates");
+    }
 }
 
 #[test]

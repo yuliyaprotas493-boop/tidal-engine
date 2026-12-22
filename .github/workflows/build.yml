@@ -113,6 +113,7 @@ jobs:
             experience/web/geo-pilot.html
             experience/web/geo-wood-sites.mjs
             experience/web/geo-pilot-flight.mjs
+            experience/web/geo-hero.mjs
             experience/web/geo-pilot-poses.json
             experience/web/geo-pilot-pkg/passage_geo_pilot.js
             experience/web/geo-pilot-pkg/passage_geo_pilot_bg.wasm

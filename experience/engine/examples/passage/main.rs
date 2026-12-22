@@ -1,5 +1,6 @@
 #![cfg(target_arch = "wasm32")]
 mod bark;
+mod bird;
 #[path = "../../src/geo_surface.rs"]
 mod geo_surface;
 mod visible;
@@ -42,6 +43,10 @@ pub struct GroundPass {
     lut: Texture,
     uniform: Buffer,
     woodland: wood::Wood,
+    bird: Option<bird::Bird>,
+    module: ShaderModule,
+    format: TextureFormat,
+    sampler: Sampler,
     depth: TextureView,
     w: u32,
     h: u32,
@@ -413,6 +418,10 @@ fn prepare_survey_pass(
     )?;
     Ok(GroundPass {
         woodland,
+        bird: None,
+        module,
+        format: config.format,
+        sampler: sp,
         surface,
         dev,
         q,
@@ -429,7 +438,48 @@ fn prepare_survey_pass(
 }
 #[wasm_bindgen]
 impl GroundPass {
-    /// Writes new geographic sites once; camera-only redraws reuse the same GPU buffer.
+    /// Lazy: terrain-only users never allocate the full glTF pipeline, texture chains or vertex buffers.
+    pub fn reset_bird(&mut self) {
+        self.bird = None;
+    }
+    pub fn bird_map(
+        &mut self,
+        width: u32,
+        height: u32,
+        srgb: bool,
+        rgba: &[u8],
+    ) -> Result<i32, JsValue> {
+        self.bird
+            .get_or_insert_with(|| {
+                bird::Bird::new(
+                    &self.dev,
+                    self.format,
+                    &self.module,
+                    &self.uniform,
+                    &self.sampler,
+                )
+            })
+            .image(&self.dev, &self.q, width, height, srgb, rgba)
+    }
+    pub fn bird_part(
+        &mut self,
+        vertex: &[u8],
+        indices: &[u32],
+        colour: i32,
+        normal: i32,
+        factors: &[f32],
+    ) -> Result<u32, JsValue> {
+        self.bird
+            .as_mut()
+            .ok_or_else(|| err("No bird textures"))?
+            .part(&self.dev, vertex, indices, colour, normal, factors)
+    }
+    pub fn bird_pose(&mut self, frame: &[f32]) -> Result<(), JsValue> {
+        self.bird
+            .as_mut()
+            .ok_or_else(|| err("No bird geometry"))?
+            .pose(&self.q, frame)
+    }
     pub fn set_template(&mut self, vertices: &[f32], indices: &[u16]) -> Result<(), JsValue> {
         self.woodland.bark.template(&self.dev, vertices, indices)
     }
@@ -561,6 +611,9 @@ impl GroundPass {
                 p.draw(0..(right - left + 1) * 2, 0..top - bottom);
             }
             self.woodland.draw(&mut p);
+            if let Some(bird) = &self.bird {
+                bird.draw(&mut p);
+            }
         }
         self.q.submit([enc.finish()]);
         self.q.present(frame);

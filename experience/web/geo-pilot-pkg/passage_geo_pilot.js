@@ -16,6 +16,90 @@ export class GroundPass {
         wasm.__wbg_groundpass_free(ptr, 0);
     }
     /**
+     * @param {number} width
+     * @param {number} height
+     * @param {boolean} srgb
+     * @param {Uint8Array | number[]} rgba
+     * @returns {number}
+     */
+    bird_map(width, height, srgb, rgba) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +width;
+            const val3 = +height;
+            const val4 = +srgb;
+            const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.groundpass_bird_map(retptr, this.__wbg_ptr, val2, val3, val4, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return r0;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {Uint8Array | number[]} vertex
+     * @param {Uint32Array | number[]} indices
+     * @param {number} colour
+     * @param {number} normal
+     * @param {Float32Array | number[]} factors
+     * @returns {number}
+     */
+    bird_part(vertex, indices, colour, normal, factors) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val4 = +colour;
+            const val5 = +normal;
+            let ptr0, len0, ptr1, len1, ptr2, len2;
+            try {
+                ptr0 = passArray8ToWasm0(vertex, wasm.__wbindgen_export);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_export);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passArrayF32ToWasm0(factors, wasm.__wbindgen_export);
+                len2 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 4, 4); }
+                if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 4, 4); }
+                if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.groundpass_bird_part(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, val4, val5, ptr2, len2);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            if (r2) {
+                throw takeFromExternrefTable0(r1);
+            }
+            return r0 >>> 0;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
+     * @param {Float32Array | number[]} frame
+     */
+    bird_pose(frame) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArrayF32ToWasm0(frame, wasm.__wbindgen_export);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.groundpass_bird_pose(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            if (r1) {
+                throw takeFromExternrefTable0(r0);
+            }
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {Float64Array | number[]} pose
      * @param {Float64Array | number[]} wx
      * @param {Uint8Array | number[]} sky
@@ -53,6 +137,12 @@ export class GroundPass {
         }
     }
     /**
+     * Lazy: terrain-only users never allocate the full glTF pipeline, texture chains or vertex buffers.
+     */
+    reset_bird() {
+        wasm.groundpass_reset_bird(this.__wbg_ptr);
+    }
+    /**
      * @param {Float32Array | number[]} sites
      * @returns {number}
      */
@@ -74,7 +164,6 @@ export class GroundPass {
         }
     }
     /**
-     * Writes new geographic sites once; camera-only redraws reuse the same GPU buffer.
      * @param {Float32Array | number[]} vertices
      * @param {Uint16Array | number[]} indices
      */
@@ -495,7 +584,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_572(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_595(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -607,6 +696,9 @@ function __wbg_get_imports() {
         __wbg_set_base_mip_level_38d21b3f72b1110b: function(arg0, arg1) {
             arg0.baseMipLevel = arg1 >>> 0;
         },
+        __wbg_set_beginning_of_pass_write_index_5760dd556c807a29: function(arg0, arg1) {
+            arg0.beginningOfPassWriteIndex = arg1 >>> 0;
+        },
         __wbg_set_binding_2a0bed71de1fe704: function(arg0, arg1) {
             arg0.binding = arg1 >>> 0;
         },
@@ -700,6 +792,9 @@ function __wbg_get_imports() {
         __wbg_set_dst_factor_342de52a23947801: function(arg0, arg1) {
             arg0.dstFactor = __wbindgen_enum_GpuBlendFactor[arg1];
         },
+        __wbg_set_end_of_pass_write_index_38547bb3bf00561d: function(arg0, arg1) {
+            arg0.endOfPassWriteIndex = arg1 >>> 0;
+        },
         __wbg_set_entries_83553e0d824e7225: function(arg0, arg1, arg2) {
             arg0.entries = getArrayJsValueViewFromWasm0(arg1, arg2);
         },
@@ -747,6 +842,9 @@ function __wbg_get_imports() {
         },
         __wbg_set_height_ae24c2f7d580ae0a: function(arg0, arg1) {
             arg0.height = arg1 >>> 0;
+        },
+        __wbg_set_label_3128cf7873e92d5b: function(arg0, arg1, arg2) {
+            arg0.label = getStringFromWasm0(arg1, arg2);
         },
         __wbg_set_label_31c19a3edc4c1ffc: function(arg0, arg1, arg2) {
             arg0.label = getStringFromWasm0(arg1, arg2);
@@ -853,6 +951,9 @@ function __wbg_get_imports() {
         __wbg_set_primitive_a63d47cd359ade98: function(arg0, arg1) {
             arg0.primitive = arg1;
         },
+        __wbg_set_query_set_492cb67282ac7efd: function(arg0, arg1) {
+            arg0.querySet = arg1;
+        },
         __wbg_set_r_60e468c45c11fe98: function(arg0, arg1) {
             arg0.r = arg1;
         },
@@ -901,14 +1002,23 @@ function __wbg_get_imports() {
         __wbg_set_stencil_back_8326bd82f1da7921: function(arg0, arg1) {
             arg0.stencilBack = arg1;
         },
+        __wbg_set_stencil_clear_value_46dba0a9445d0b04: function(arg0, arg1) {
+            arg0.stencilClearValue = arg1 >>> 0;
+        },
         __wbg_set_stencil_front_575bafa45e8771d7: function(arg0, arg1) {
             arg0.stencilFront = arg1;
+        },
+        __wbg_set_stencil_load_op_79497f0241045cfd: function(arg0, arg1) {
+            arg0.stencilLoadOp = __wbindgen_enum_GpuLoadOp[arg1];
         },
         __wbg_set_stencil_read_mask_87d971c444123137: function(arg0, arg1) {
             arg0.stencilReadMask = arg1 >>> 0;
         },
         __wbg_set_stencil_read_only_fa00b471cdfbdf2c: function(arg0, arg1) {
             arg0.stencilReadOnly = arg1 !== 0;
+        },
+        __wbg_set_stencil_store_op_6c546a97e2c32943: function(arg0, arg1) {
+            arg0.stencilStoreOp = __wbindgen_enum_GpuStoreOp[arg1];
         },
         __wbg_set_stencil_write_mask_47e59137a091b37c: function(arg0, arg1) {
             arg0.stencilWriteMask = arg1 >>> 0;
@@ -930,6 +1040,9 @@ function __wbg_get_imports() {
         },
         __wbg_set_texture_cb63e74fbc1881b2: function(arg0, arg1) {
             arg0.texture = arg1;
+        },
+        __wbg_set_timestamp_writes_8e405402c9aa6a30: function(arg0, arg1) {
+            arg0.timestampWrites = arg1;
         },
         __wbg_set_topology_d0d6b2cf48db34a3: function(arg0, arg1) {
             arg0.topology = __wbindgen_enum_GpuPrimitiveTopology[arg1];
@@ -1029,23 +1142,23 @@ function __wbg_get_imports() {
             arg0.writeTexture(arg1, getArrayU8FromWasm0(arg2, arg3), arg4, arg5);
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 28, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_507);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 27, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_532);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 8, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2424);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("GPUDevice")], shim_idx: 3, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2453);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 8, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2424_8);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("any")], shim_idx: 3, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2453_12);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 8, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2424_9);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("undefined")], shim_idx: 3, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_2453_13);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0) {
@@ -1078,14 +1191,14 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_572(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_572(arg0, arg1, arg2, arg3);
+function __wasm_bindgen_func_elem_595(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_595(arg0, arg1, arg2, arg3);
 }
 
-function __wasm_bindgen_func_elem_507(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_532(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_507(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_532(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1096,10 +1209,10 @@ function __wasm_bindgen_func_elem_507(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_2424(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_2453(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_2424(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_2453(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1110,10 +1223,10 @@ function __wasm_bindgen_func_elem_2424(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_2424_8(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_2453_12(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_2424_8(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_2453_12(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1124,10 +1237,10 @@ function __wasm_bindgen_func_elem_2424_8(arg0, arg1, arg2) {
     }
 }
 
-function __wasm_bindgen_func_elem_2424_9(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_2453_13(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_2424_9(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_2453_13(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1324,6 +1437,14 @@ function getUint16ArrayMemory0() {
     return cachedUint16ArrayMemory0;
 }
 
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+    }
+    return cachedUint32ArrayMemory0;
+}
+
 let cachedUint8ArrayMemory0 = null;
 function getUint8ArrayMemory0() {
     if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
@@ -1376,6 +1497,13 @@ function makeMutClosure(arg0, arg1, f) {
 function passArray16ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 2, 2) >>> 0;
     getUint16ArrayMemory0().set(arg, ptr / 2);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArray32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getUint32ArrayMemory0().set(arg, ptr / 4);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
@@ -1482,6 +1610,7 @@ function __wbg_finalize_init(instance, module) {
     cachedFloat32ArrayMemory0 = null;
     cachedFloat64ArrayMemory0 = null;
     cachedUint16ArrayMemory0 = null;
+    cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;
