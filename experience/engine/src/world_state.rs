@@ -28,7 +28,7 @@ pub struct HeightSample {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BodyState {
-    pub geo: GeoCoord,
+    pub geo: Option<GeoCoord>, // None when a replay sample is missing.
     pub height: HeightSample,
     /// Local velocity m/s [east, up, south]; None when not derivable (no zero-velocity faking).
     pub velocity_local_mps: Option<[f64; 3]>,
@@ -60,7 +60,7 @@ pub struct WorldState {
     pub utc_ms: i64,
     pub subject_id: &'static str, // e.g. "3104"
     pub subject: BodyState,
-    pub camera_geo: GeoCoord,
+    pub camera_geo: Option<GeoCoord>, // A compressed display-camera offset is not a GPS fix.
     pub camera_yaw_rad: f64,
     pub camera_pitch_rad: f64,
     pub camera_velocity_local_mps: Option<[f64; 3]>,
@@ -161,7 +161,7 @@ impl WorldState {
         format!(
             "{{\"schema_version\":{},\"frame_seq\":{},\"utc_ms\":{},\"subject_id\":\"{}\",             \"subject\":{{\"lat_deg\":{},\"lon_deg\":{},\"height\":{{\"ellipsoidal_m\":{},\"orthometric_m\":{},\"agl_m\":{}}},\"velocity_local_mps\":{}}},             \"camera\":{{\"yaw_rad\":{},\"pitch_rad\":{},\"velocity_local_mps\":{}}},\"sun\":{},             \"env\":{{\"wind_speed_mps\":{},\"forest_cover\":{},\"grass_cover\":{},\"stream_dist_m\":{},\"lake_dist_m\":{},\"ground_orthometric_m\":{}}},             \"motion\":{{\"phase\":{},\"utc_ms\":{},\"bird_pos_local\":{}}},\"origin_epoch\":{},\"camera_geo\":{{\"lat_deg\":{},\"lon_deg\":{}}}}}",
             self.schema_version, self.frame_seq, self.utc_ms, self.subject_id,
-            self.subject.geo.lat_deg, self.subject.geo.lon_deg,
+            opt_f(self.subject.geo.map(|g| g.lat_deg)), opt_f(self.subject.geo.map(|g| g.lon_deg)),
             opt_f(self.subject.height.ellipsoidal_m), opt_f(self.subject.height.orthometric_m),
             opt_f(self.subject.height.agl_m), opt_v(self.subject.velocity_local_mps),
             self.camera_yaw_rad, self.camera_pitch_rad, opt_v(self.camera_velocity_local_mps),
@@ -171,7 +171,7 @@ impl WorldState {
             opt_f(self.motion.phase),
             self.motion.utc_ms.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
             opt_v(self.motion.bird_pos_local), self.origin.epoch,
-            self.camera_geo.lat_deg, self.camera_geo.lon_deg)
+            opt_f(self.camera_geo.map(|g| g.lat_deg)), opt_f(self.camera_geo.map(|g| g.lon_deg)))
     }
 }
 

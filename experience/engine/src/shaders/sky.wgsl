@@ -242,7 +242,10 @@ fn cloud_density(p: vec2<f32>) -> f32 {
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
-    output.clip_position = camera.view_proj * vec4<f32>(input.position, 1.0);
+    // A direction (w=0) ignores camera translation. Pin z=w at the far
+    // clip plane; the sky pass does not write depth or obscure real terrain.
+    let clip = camera.view_proj * vec4<f32>(input.position, 0.0);
+    output.clip_position = vec4<f32>(clip.xy, clip.w, clip.w);
     output.normal = input.normal;
     output.color = input.color;
     output.world_position = input.position;
@@ -253,7 +256,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let cam_pos = camera.camera_position.xyz;
-    let view_dir = normalize(input.world_position - cam_pos);
+    let view_dir = normalize(input.world_position);
     let sun_dir = normalize(camera.sun_exposure.xyz);
     let elev = clamp(view_dir.y, 0.0, 1.0);
     let sun_cos = max(dot(view_dir, sun_dir), 0.0);

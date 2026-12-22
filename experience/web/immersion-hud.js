@@ -44,6 +44,8 @@
     sahel:    Object.freeze({ bg: 'rgba(28, 20, 14, 0.78)', contour: 'rgba(222, 162, 104, 0.19)', grid: 'rgba(240, 210, 172, 0.07)' })
   });
 
+  var SCALEBAR_METRES = [50, 100, 250, 500, 1000, 2000];
+
   function formatDistM(d) {
     if (d == null || !isFinite(d)) return '';
     return d >= 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m';
@@ -318,7 +320,7 @@
           trigger(
             'replay-3104',
             '真实记录 · S04 / 3104',
-            '2014-09-30 17:00 UTC 起飞 · 11 小时跨越约 860 km，整夜零次进入模拟观测圈。',
+            '2014-09-30 17:00 UTC 起的定位截段 · 11 小时跨越约 860 km，整夜零次进入模拟观测圈。',
             nowMs,
             false
           );
@@ -537,14 +539,11 @@
     var zoomMode = opts.zoomMode === 'basin' ? 'basin' : 'auto';
     var cx = w / 2, cy = h / 2;
     var scale = 0.92;
-    var scaleLabel = '50 m';
     if (zoomMode === 'basin') {
       scale = 0.017;
-      scaleLabel = '2 km';
     } else if (aglM !== null && aglM > 180) {
       var tZoom = Math.min(1, (aglM - 180) / 520);
       scale = 0.92 * (1 - tZoom) + 0.022 * tZoom;
-      scaleLabel = scale < 0.06 ? '1 km' : scale < 0.25 ? '250 m' : '50 m';
     }
     var px = radar.player[0], pz = radar.player[1], pyaw = radar.player[2];
     var mapPt = function (x, z) { return [cx + (x - px) * scale, cy + (z - pz) * scale]; };
@@ -635,18 +634,21 @@
     ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Cartographic scalebar (bottom-left)
+    // Use the same pixels/metre as mapPt. Keep a readable ruler through auto-zoom.
+    var rulerM = SCALEBAR_METRES.find(function (m) { return m * scale >= 25; }) || 2000;
+    var barEnd = 8 + rulerM * scale;
+    var scaleLabel = rulerM >= 1000 ? (rulerM / 1000) + ' km' : rulerM + ' m';
     ctx.strokeStyle = 'rgba(237, 232, 214, 0.55)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(8, h - 9); ctx.lineTo(34, h - 9);
+    ctx.moveTo(8, h - 9); ctx.lineTo(barEnd, h - 9);
     ctx.moveTo(8, h - 12); ctx.lineTo(8, h - 9);
-    ctx.moveTo(34, h - 12); ctx.lineTo(34, h - 9);
+    ctx.moveTo(barEnd, h - 12); ctx.lineTo(barEnd, h - 9);
     ctx.stroke();
     ctx.fillStyle = 'rgba(237, 232, 214, 0.72)';
     ctx.font = '500 8.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(scaleLabel, 38, h - 7);
+    ctx.fillText(scaleLabel, barEnd + 4, h - 7);
 
     // Subtle wind strength badge (top-right inside minimap) when weather wind is present
     var windVal = num(opts.wind);

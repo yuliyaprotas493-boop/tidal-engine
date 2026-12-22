@@ -168,44 +168,37 @@ pub fn ellipsoid_colored_n(
     rings: u32,
     slices: u32,
 ) {
+    if rings == 0 || slices == 0 {
+        return;
+    }
+    let ring = |j: u32| {
+        let p = -std::f32::consts::FRAC_PI_2 + j as f32 * std::f32::consts::PI / rings as f32;
+        let y = center.y + radii.y * p.sin();
+        // Shade the rounded world-space Y, exactly as for each original vertex.
+        let t = ((y - center.y) / radii.y * 0.5 + 0.5).clamp(0.0, 1.0);
+        let color = crate::render::srgb_to_linear(lerp3(col_low, col_high, t));
+        (p.cos(), y, color)
+    };
+    let radii_sq = radii * radii;
+    let vertex = |(cp, y, color): (f32, f32, [f32; 3]), ca: f32, sa: f32| {
+        let p = Vec3::new(center.x + radii.x * cp * ca, y, center.z + radii.z * cp * sa);
+        let n = ((p - center) / radii_sq).normalize_or_zero();
+        Vertex::new_linear(p.to_array(), n.to_array(), color)
+    };
+    let mut lower = ring(0);
     for j in 0..rings {
-        let p0 = -std::f32::consts::FRAC_PI_2 + j as f32 * std::f32::consts::PI / rings as f32;
-        let p1 = -std::f32::consts::FRAC_PI_2 + (j + 1) as f32 * std::f32::consts::PI / rings as f32;
-        for i in 0..slices {
-            let a0 = i as f32 * std::f32::consts::TAU / slices as f32;
-            let a1 = (i + 1) as f32 * std::f32::consts::TAU / slices as f32;
-            let pt = |p: f32, a: f32| {
-                center
-                    + Vec3::new(
-                        radii.x * p.cos() * a.cos(),
-                        radii.y * p.sin(),
-                        radii.z * p.cos() * a.sin(),
-                    )
-            };
-            let a = pt(p0, a0);
-            let b = pt(p0, a1);
-            let c = pt(p1, a1);
-            let d = pt(p1, a0);
-            let nrm = |p: Vec3| {
-                Vec3::new(
-                    (p.x - center.x) / (radii.x * radii.x),
-                    (p.y - center.y) / (radii.y * radii.y),
-                    (p.z - center.z) / (radii.z * radii.z),
-                )
-                .normalize_or_zero()
-            };
-            let shade = |p: Vec3| {
-                let t = ((p.y - center.y) / radii.y * 0.5 + 0.5).clamp(0.0, 1.0);
-                [
-                    col_low[0] + (col_high[0] - col_low[0]) * t,
-                    col_low[1] + (col_high[1] - col_low[1]) * t,
-                    col_low[2] + (col_high[2] - col_low[2]) * t,
-                ]
-            };
-            for p in [a, b, c, a, c, d] {
-                out.push(Vertex::new(p.to_array(), nrm(p).to_array(), shade(p)));
-            }
+        let upper = ring(j + 1);
+        let mut a = vertex(lower, 1.0, 0.0);
+        let mut d = vertex(upper, 1.0, 0.0);
+        for i in 1..=slices {
+            let az = i as f32 * std::f32::consts::TAU / slices as f32;
+            let (ca, sa) = (az.cos(), az.sin());
+            let b = vertex(lower, ca, sa);
+            let c = vertex(upper, ca, sa);
+            out.extend_from_slice(&[a, b, c, a, c, d]);
+            (a, d) = (b, c);
         }
+        lower = upper;
     }
 }
 

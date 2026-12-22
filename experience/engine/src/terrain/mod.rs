@@ -5,6 +5,7 @@
 //! centred at the local origin and spans 100 m in X and Z.
 
 mod martini;
+pub mod relief;
 pub use martini::{
     BoundarySteps, HeightGrid, HeightGridError, MartiniRtin, TinErrorStats, TinMesh,
 };
@@ -88,6 +89,9 @@ pub struct Terrain {
     bounds: TileBounds,
     rtin: Option<MartiniRtin>,
     surface: Vec<Vec<[[f32;3];3]>>,
+    display_fx: [f32;4],
+    regular_side:u32,
+    regular: Vec<(f32,[f32;3])>,
 }
 
 impl Terrain {
@@ -97,7 +101,7 @@ impl Terrain {
             seed,
             bounds: TileBounds::FINLAND_SAMPLE,
             rtin: None,
-            surface: Vec::new(),
+            surface: Vec::new(), display_fx: [0.0;4], regular_side:0, regular:Vec::new(),
         }
     }
 
@@ -126,7 +130,7 @@ impl Terrain {
             seed: 0,
             bounds,
             rtin: Some(MartiniRtin::new(grid)),
-            surface: Vec::new(),
+            surface: Vec::new(), display_fx: [0.0;4], regular_side:0, regular:Vec::new(),
         })
     }
 
@@ -208,6 +212,7 @@ impl Terrain {
     }
 
     pub fn bind_surface(&mut self, tris: impl Iterator<Item=[[f32;3];3]>) {
+        self.regular_side=0; self.regular.clear();
         self.surface = vec![Vec::new();4096];
         for tri in tris {
             let cells = tri.map(|v| self.cell(v[0],v[2]));
@@ -221,7 +226,53 @@ impl Terrain {
         }
     }
 
+    /// Vertices are row-major, with each quad split NW-SW-NE / NE-SW-SE
+    /// exactly as in mesh(). Four floats per unique vertex; no per-frame table rewrite.
+    fn regular_hit(&self, x: f32, z: f32) -> Option<([usize; 3], f32, f32)> {
+        let side = self.regular_side as usize;
+        if side < 2 || !(self.bounds.min_x..=self.bounds.max_x).contains(&x)
+            || !(self.bounds.min_z..=self.bounds.max_z).contains(&z) { return None; }
+        let pos = |p: f32, lo: f32, hi: f32| {
+            let u = ((p - lo) / (hi - lo)) * (side - 1) as f32;
+            let i = (u as usize).min(side - 2);
+            // The uploaded grid is quantized to f32 at each coordinate in mesh().
+            // Measure local distances between those exact endpoints rather than
+            // treating its rounded coordinates as an ideal uniform lattice.
+            let coord = |n: usize| if n == side - 1 { hi }
+                else { lo + (hi - lo) * n as f32 / (side - 1) as f32 };
+            let a = coord(i);
+            (i, ((p - a) / (coord(i + 1) - a)).clamp(0.0, 1.0))
+        };
+        let (ix, fx) = pos(x, self.bounds.min_x, self.bounds.max_x);
+        let (iz, fz) = pos(z, self.bounds.min_z, self.bounds.max_z);
+        let nw = iz * side + ix;
+        Some(if fx + fz <= 1.0 {
+            ([nw, nw + 1, nw + side], fx, fz)
+        } else {
+            ([nw + side + 1, nw + side, nw + 1], 1.0 - fx, 1.0 - fz)
+        })
+    }
+    pub fn bind_regular(&mut self, side: u32, vertices: Vec<(f32, [f32; 3])>) {
+        assert!(side >= 2 && vertices.len() == side as usize * side as usize);
+        self.regular_side = side;
+        self.regular = vertices;
+        self.surface.clear();
+    }
+    pub fn set_display_fx(&mut self, fx: [f32;4]) { self.display_fx = fx; }
+
+    /// Barycentric material basis for the stationary canopy, so its shadow and
+    /// colour follow the same surface throughout an ecology transition.
+    pub fn presentation_anchor(&self, x:f32, z:f32) -> Option<(f32, [f32;3])> {
+        let (tri,s,t) = self.regular_hit(x,z)?;
+        let [(a,ra),(b,rb),(c,rc)] = tri.map(|i| self.regular[i]);
+        let basis = std::array::from_fn(|k| ra[k] + s*(rb[k]-ra[k]) + t*(rc[k]-ra[k]));
+        Some((a + s*(b-a) + t*(c-a),basis))
+    }
     pub fn mesh_y(&self, x:f32,z:f32) -> Option<f32> {
+        if let Some((tri,u,v))=self.regular_hit(x,z) {
+            let [a,b,c]=tri.map(|i| { let (y,b)=self.regular[i]; y+relief::lift(b,self.display_fx) });
+            return Some(a+u*(b-a)+v*(c-a));
+        }
         let (i,j) = self.cell(x,z);
         for &[a,b,c] in self.surface.get(j*64+i)? {
             let ux=b[0]-a[0]; let uz=b[2]-a[2];
@@ -312,6 +363,25 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn regular_contacts_interpolate_both_triangle_planes_not_bilinear_source() {
+        let mut t = Terrain::finland_sample(123);
+        let raw = t.source_height(12.5,12.5);
+        let pts = vec![(10.,[0.0;3]),(25.,[0.3,0.01,0.0]),(50.,[0.1,0.02,0.8]),(135.,[0.2,0.10,0.3])];
+        t.bind_regular(2,pts.clone());
+        for fx in [[0.0,0.0,0.0,0.0],[1.0,0.2,0.3,0.0],[0.4,0.7,0.65,0.0]] {
+            t.set_display_fx(fx);
+            let y: Vec<_> = pts.iter().map(|&(p,b)|p+relief::lift(b,fx)).collect();
+            for (x,z,ids,w) in [(-25.,-25.,[0,1,2],[0.5,0.25,0.25]),(12.5,12.5,[3,2,1],[0.25,0.375,0.375]),(50.,50.,[3,2,1],[1.,0.,0.]),(-50.,50.,[0,1,2],[0.,0.,1.])] {
+                let expected: f32=ids.into_iter().zip(w).map(|(i,w)|y[i]*w).sum();
+                assert!((t.sample_height(x,z)-expected).abs()<0.0001);
+                let (b,c)=t.presentation_anchor(x,z).unwrap();
+                assert!((b+relief::lift(c,fx)-expected).abs()<0.011);
+            }
+        }
+        assert_eq!(t.source_height(12.5,12.5),raw);
+        assert_eq!(t.mesh_y(51.,51.),None);
+    }
     #[test]
     fn mesh_height_interpolates_and_preserves_source() {
         let mut terrain = Terrain::finland_sample(23);

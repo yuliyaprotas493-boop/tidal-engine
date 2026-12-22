@@ -21,8 +21,6 @@ const TILE_EXTENT_M: f32 = 9_126.2617;
 const TILE_HALF_M: f32 = TILE_EXTENT_M * 0.5;
 const DEM_SPACING_M: f32 = TILE_EXTENT_M / 128.0;
 
-/// Martini RTIN error threshold for the rendered terrain mesh (metres).
-const DEM_ERROR_M: f32 = 2.0;
 /// Horizontal eye height above the sampled ground (metres).
 const EYE_HEIGHT_M: f32 = 1.62;
 /// Default look pitch (radians). Ref 01-Finland puts the far meadow horizon at
@@ -47,10 +45,12 @@ const DEFAULT_WIND_STRENGTH: f32 = 0.6;
 /// anchored over the real-DEM lake. y is a fixed display offset, never altitude.
 const REPLAY_SPAN_M: f32 = 220.0;
 const REPLAY_Y_OFFSET_M: f32 = 18.0;
-const REPLAY_ANCHOR_XZ: [f32; 2] = [1620.0, 950.0];
+// Local display location only. The 220 m replay + 25 m camera margin lies
+// entirely within rendered grid faces whose three source vertices are below the 80.5 m
+// relief cutoff. Changing biome therefore cannot drive a ridge through the
+// fixed 18 m display deck. No geographic fix or measured height is altered.
+const REPLAY_ANCHOR_XZ: [f32; 2] = [880.0, 890.0];
 
-const SKY_RADIUS_M: f32 = 14_000.0;
-const SKY_TOP_M: f32 = 4_500.0;
 const SCENE_CLEAR: wgpu::Color = wgpu::Color { r: 0.50, g: 0.58, b: 0.64, a: 1.0 };
 
 thread_local! {
@@ -59,6 +59,7 @@ thread_local! {
 }
 
 struct Engine {
+    canvas: HtmlCanvasElement,
     _instance: wgpu::Instance,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -119,9 +120,13 @@ struct Engine {
     sun_phase: f32,
     flow_speed: f32,
     wind_strength: f32,
-    last_time: f64,
-    last_render_time: f64,
-    frame_count: u64,
+    last_time: Option<f64>,
+    // Fraction of a 60 Hz ecology tick carried to the next animation callback.
+    ecology_ticks: f64,
+    flock_mesh_dirty: bool,
+    frame_count: u64, // draw submissions (includes snapshots)
+    world_frame_seq: u64, // simulation callbacks, never capture renders
+    presented_frames: u64,
     last_surface_status: &'static str,
     info: String,
     // Real measured scene counts (reported by metrics_json).
@@ -241,7 +246,7 @@ impl LiveFlockMesh {
                 * Quat::from_rotation_x(-bird.pitch)
                 * Quat::from_rotation_z(bird.bank);
             let scale = 1.45_f32;
-            let ground_y = terrain.sample_height(bird.position.x, bird.position.z);
+            let ground_y = if bird.grounded { terrain.sample_height(bird.position.x, bird.position.z) } else { 0.0 };
             for (i, local) in self.local.iter().enumerate() {
                 let base = Vec3::from_array(local.position);
                 let norm = Vec3::from_array(local.normal);
@@ -271,9 +276,7 @@ impl LiveFlockMesh {
                 let dst = &mut self.world[offset + i];
                 dst.position = wp.to_array();
                 dst.normal = (rot * n).normalize_or_zero().to_array();
-                dst.color = local.color;
                 dst.aux = if bird.grounded { (wp.y - ground_y).max(0.0) } else { 8.0 };
-                dst.uv = local.uv;
             }
         }
         self.mesh.update_dynamic(queue, &self.world);
@@ -363,16 +366,22 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
             .unwrap_or(wgpu::CompositeAlphaMode::Auto),
         view_formats: vec![],
     };
+    // WebGPU accepts invalid shader/pipeline handles asynchronously. Do not
+    // publish RENDERING for an invalid pipeline or count its blank frames.
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let state = RenderState::new(&device, &surface, config);
     let mut renderer = SceneRenderer::new(&device, format);
+    if let Some(err) = validation.pop().await {
+        return Err(JsValue::from_str(&format!("WebGPU renderer initialization: {err}")));
+    }
 
     // ---- Real DEM terrain (raw f32 heights, never modified) ------------------
     let mut terrain = load_real_terrain();
-    let (terrain_vertices, terrain_triangles) = build_terrain_mesh(&terrain);
+    let (terrain_vertices, terrain_triangles) = build_terrain_mesh(&mut terrain);
     let terrain_mesh = SceneMesh::new(&device, &terrain_vertices)
         .map_err(|e| JsValue::from_str(&format!("terrain ({} verts): {e}", terrain_vertices.len())))?;
 
-    let (sky_vertices, _) = build_sky_dome();
+    let (sky_vertices, _) = build_sky_box();
     let sky_mesh = SceneMesh::new(&device, &sky_vertices)
         .map_err(|e| JsValue::from_str(e))?;
 
@@ -383,8 +392,7 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         Some(SceneMesh::new(&device, &water_vertices).map_err(|e| JsValue::from_str(&format!("water ({} verts): {e}", water_vertices.len())))?)
     };
 
-    terrain.bind_surface(terrain_vertices.chunks_exact(3)
-        .map(|t| [t[0].position,t[1].position,t[2].position]));
+    terrain.set_display_fx(crate::biome::BiomeUniform::for_biome(crate::biome::BiomeId::Finland).biome_fx);
     let (grass_vertices, grass_triangles) = crate::scene::ground::build_grass(&terrain);
     let grass_mesh = if grass_vertices.is_empty() {
         None
@@ -463,6 +471,7 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
 
     let ground = terrain.sample_height(0.0, 3.0);
     let engine = Engine {
+        canvas,
         _instance: instance,
         surface,
         device,
@@ -522,9 +531,12 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         sun_phase: 0.36,
         flow_speed: DEFAULT_FLOW_SPEED,
         wind_strength: DEFAULT_WIND_STRENGTH,
-        last_time: 0.0,
-        last_render_time: 0.0,
+        last_time: None,
+        ecology_ticks: 0.0,
+        flock_mesh_dirty: true,
         frame_count: 0,
+        world_frame_seq: 0,
+        presented_frames: 0,
         last_surface_status: "Starting",
         info: format!("{} / {:?}", info.name, info.backend),
         terrain_triangles,
@@ -555,6 +567,7 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
             ENGINE.with(|slot| {
                 if let Some(e) = slot.borrow_mut().as_mut() {
                     e.live_flock_mesh = LiveFlockMesh::new(&e.device, asset).ok();
+                    e.flock_mesh_dirty = true;
                 }
             });
         }
@@ -790,35 +803,17 @@ pub fn world_state_json() -> String {
     ENGINE.with(|slot| {
         let binding = slot.borrow();
         let Some(e) = binding.as_ref() else { return "{}".into(); };
+        // The observer camera and the historical track use different frames. A
+        // missing fix is not the Finland anchor, or an input for measured sunlight.
         let (utc_ms, geo, ellip_h) = if e.replay_follow {
-            if let Some(r) = &e.replay {
-                match r.track.sample(e.replay_utc_ms) {
-                    crate::replay::ReplaySample::Observed(f) => (
-                        e.replay_utc_ms,
-                        crate::world_state::GeoCoord { lat_deg: f.lat_deg, lon_deg: f.lon_deg },
-                        f.height_m,
-                    ),
-                    crate::replay::ReplaySample::Estimated { lat_deg, lon_deg, height_m, .. } => (
-                        e.replay_utc_ms,
-                        crate::world_state::GeoCoord { lat_deg, lon_deg },
-                        height_m,
-                    ),
-                    crate::replay::ReplaySample::NoData { .. } => (e.replay_utc_ms, e.world_origin.anchor, None),
-                }
-            } else {
-                (e.sky_utc_ms, e.world_origin.anchor, None)
-            }
+            let (_, lat, lon, h) = replay_readout(e.replay.as_ref().map(|r| r.track.sample(e.replay_utc_ms)));
+            (e.replay_utc_ms, lat.zip(lon).map(|(lat_deg, lon_deg)| crate::world_state::GeoCoord { lat_deg, lon_deg }), h)
         } else {
-            (
-                e.sky_utc_ms,
-                crate::world_state::GeoCoord {
-                    lat_deg: e.flyway_lat_deg as f64,
-                    lon_deg: 30.322952,
-                },
-                None,
-            )
+            (e.sky_utc_ms, Some(crate::world_state::GeoCoord {
+                lat_deg: e.flyway_lat_deg as f64, lon_deg: 30.322952,
+            }), None)
         };
-        let sun = crate::sky_lighting::lighting_snapshot(geo.lat_deg, geo.lon_deg, utc_ms).map(|l| {
+        let sun = geo.and_then(|g| crate::sky_lighting::lighting_snapshot(g.lat_deg, g.lon_deg, utc_ms)).map(|l| {
             crate::world_state::SunState {
                 direction_local: l.direction_local,
                 elevation_rad: l.elevation_rad,
@@ -828,7 +823,7 @@ pub fn world_state_json() -> String {
         });
         let ws = crate::world_state::WorldState {
             schema_version: 1,
-            frame_seq: e.frame_count,
+            frame_seq: e.world_frame_seq,
             utc_ms,
             subject_id: if e.replay_follow { "3104" } else { "observer" },
             subject: crate::world_state::BodyState {
@@ -840,18 +835,14 @@ pub fn world_state_json() -> String {
                 },
                 velocity_local_mps: None,
             },
-            camera_geo: geo,
+            camera_geo: if e.replay_follow { None } else { geo },
             camera_yaw_rad: e.yaw as f64,
             camera_pitch_rad: e.pitch as f64,
             camera_velocity_local_mps: None,
             sun,
             env: crate::world_state::EnvironmentState::default(),
             origin: e.world_origin,
-            motion: crate::world_state::MotionState {
-                phase: e.replay_bird.as_ref().map(|b| b.phase as f64),
-                utc_ms: e.replay_follow.then_some(e.replay_utc_ms),
-                bird_pos_local: e.follow_pose.map(|p| [p.target.x as f64, p.target.y as f64, p.target.z as f64]),
-            },
+            motion: e.replay_motion_snapshot(),
         };
         ws.to_json()
     })
@@ -867,6 +858,7 @@ pub fn set_biome(index: u32) {
             e.biome_blend_t = 0.0;
             e.biome_auto_advance = true;
             e.flyway_lat_deg = target.latitude_deg();
+            e.sync_display_ground();
         }
     });
 }
@@ -888,6 +880,7 @@ pub fn set_biome_blend(a: u32, b: u32, t: f32) {
         e.active_biome = crate::biome::BiomeId::from_index(b);
         e.biome_blend_t = t.clamp(0.0, 1.0);
         e.biome_auto_advance = false;
+        e.sync_display_ground();
     });
 }
 
@@ -903,6 +896,7 @@ pub fn set_flyway_latitude(lat_deg: f32) -> String {
         e.biome_blend_t = t;
         e.biome_auto_advance = false;
         e.flyway_lat_deg = lat;
+        e.sync_display_ground();
     });
     let dom = if t < 0.5 { north } else { south };
     format!(
@@ -1076,6 +1070,7 @@ pub fn replay_snapshot_json() -> String {
             return r#"{"loaded":false,"state":"unavailable"}"#.into();
         };
         let (state, lat, lon, height) = replay_readout(Some(r.track.sample(e.replay_utc_ms)));
+        let motion = e.replay_motion_snapshot();
         serde_json::json!({
             "loaded": true, "utc_ms": e.replay_utc_ms, "state": state,
             "lat": lat, "lon": lon, "height_m": height,
@@ -1084,15 +1079,17 @@ pub fn replay_snapshot_json() -> String {
             "following": e.replay_follow,
             "bird_mesh_ready": e.replay_bird.is_some(),
             "bird_mesh_loading": e.replay_bird_loading,
-            "bird_visible": e.replay_follow && e.replay_bird_visible && state != "nodata",
+            "bird_visible": motion.bird_pos_local.is_some(),
             "bird_triangles": e.replay_bird.as_ref().map_or(0, |bird| bird.mesh.vertex_count() / 3),
             "motion_enabled": e.replay_motion_enabled,
-            "motion_playing": (e.replay_motion_playing || e.replay_auto) && e.replay_follow && state != "nodata",
+            "motion_playing": (e.replay_motion_playing || e.replay_auto) && motion.phase.is_some(),
             "motion_ready": e.replay_bird.as_ref().is_some_and(|bird|bird.rig.is_some()),
-            "motion_phase": e.replay_bird.as_ref().map(|bird|bird.phase),
-            "motion_max_vertex_delta_m": e.replay_bird.as_ref().map(|bird|bird.max_deformation_m),
-            "bird_heading_rad": e.replay_bird.as_ref().and_then(|bird|bird.yaw),
-            "bird_bank_rad": e.replay_bird.as_ref().and_then(|bird|bird.last_transform.map(|key|key.2)),
+            "motion_phase": motion.phase,
+            "motion_utc_ms": motion.utc_ms,
+            "bird_pos_local": motion.bird_pos_local,
+            "motion_max_vertex_delta_m": e.replay_bird.as_ref().filter(|_| motion.bird_pos_local.is_some()).map(|bird|bird.max_deformation_m),
+            "bird_heading_rad": e.replay_bird.as_ref().filter(|_| motion.bird_pos_local.is_some()).and_then(|bird|bird.yaw),
+            "bird_bank_rad": e.replay_bird.as_ref().filter(|_| motion.bird_pos_local.is_some()).and_then(|bird|bird.last_transform.map(|key|key.2)),
         }).to_string()
     })
 }
@@ -1212,7 +1209,7 @@ pub async fn snapshot_rgba() -> Result<Vec<u8>, JsValue> {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let scope = e.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let time_s = e.last_render_time / 1000.0;
+        let time_s = e.last_time.unwrap_or(0.0) / 1000.0;
         e.render_to(&view, time_s);
         let padded_row = (width * 4).div_ceil(256) * 256;
         let buffer = e.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1269,6 +1266,13 @@ pub async fn snapshot_rgba() -> Result<Vec<u8>, JsValue> {
     Ok(out)
 }
 
+/// Counts actual surface present calls, excluding offscreen renders and failed acquisitions.
+/// Not a GPU-completion or display scanout measurement. Resets on engine replacement.
+#[wasm_bindgen]
+pub fn get_presented_frames() -> f64 {
+    ENGINE.with(|slot| slot.borrow().as_ref().map_or(0.0, |e| e.presented_frames as f64))
+}
+
 #[wasm_bindgen]
 pub fn metrics_json() -> String {
     ENGINE.with(|slot| slot.borrow().as_ref().map(|e| {
@@ -1308,19 +1312,44 @@ fn schedule_frame() {
     }
 }
 
-impl Engine {
-    fn frame(&mut self, now: f64) {
-        let dt = if self.last_time == 0.0 { 0.0 } else { ((now - self.last_time) / 1000.0).clamp(0.0, 0.25) as f32 };
-        self.last_time = now;
-        // Render every animation frame (no artificial FPS cap; R1 M-3): a fixed
-        // cap would make the 720p FPS reading equal to the cap, not GPU headroom.
-        let frame_dt = ((now - self.last_render_time) / 1000.0).clamp(0.0, 0.25) as f32;
-        self.last_render_time = now;
+mod ecology_clock;
+use ecology_clock::ecology_step_count;
 
+impl Engine {
+    // A seek can change UTC between animation frames. A held camera focus
+    // (or the previous bird pose) must not be published as a current bird.
+    fn replay_motion_snapshot(&self) -> crate::world_state::MotionState {
+        let current = self.replay_follow && self.replay_bird_visible
+            && self.last_replay_frame_utc_ms == Some(self.replay_utc_ms);
+        let pose = self.replay_bird.as_ref().filter(|_| current).and_then(|b| b.last_transform);
+        crate::world_state::MotionState {
+            utc_ms: pose.map(|_| self.replay_utc_ms),
+            phase: pose.and_then(|(_, _, _, phase)| phase.map(f64::from)),
+            bird_pos_local: pose.map(|(p, _, _, _)| [f64::from(p.x), f64::from(p.y), f64::from(p.z)]),
+        }
+    }
+
+    fn current_biome_uniform(&self)->crate::biome::BiomeUniform {
+        crate::biome::BiomeUniform::lerp(
+            crate::biome::BiomeUniform::for_biome(self.biome_from),
+            crate::biome::BiomeUniform::for_biome(self.active_biome),self.biome_blend_t)
+    }
+    fn sync_display_ground(&mut self) {self.terrain.set_display_fx(self.current_biome_uniform().biome_fx);}
+    fn frame(&mut self, now: f64) {
+        self.world_frame_seq += 1;
+        let elapsed_s = self.last_time.replace(now)
+            .map_or(0.0, |prev| ((now - prev) / 1000.0).clamp(0.0, 0.25));
+        let dt = elapsed_s as f32;
+
+        let ecology_steps = ecology_step_count(&mut self.ecology_ticks, elapsed_s);
+        if ecology_steps > 0 && self.biome_auto_advance && self.biome_blend_t < 1.0 {
+            for _ in 0..ecology_steps { self.biome_blend_t = (self.biome_blend_t + 0.06).min(1.0); }
+            self.sync_display_ground();
+        }
         self.replay_bird_visible = false;
         if let (true, Some(r)) = (self.replay_follow, self.replay.as_ref()) {
             if self.replay_auto {
-                let step = (frame_dt.max(dt) * 60_000.0) as i64;
+                let step = (dt * 60_000.0) as i64;
                 self.replay_utc_ms += if self.replay_reverse { -step } else { step };
                 if self.replay_utc_ms > r.track.end_utc_ms() {
                     self.replay_utc_ms = r.track.start_utc_ms();
@@ -1370,6 +1399,7 @@ impl Engine {
                 self.biome_blend_t = t;
                 self.biome_auto_advance = false;
                 self.flyway_lat_deg = next_lat;
+                self.sync_display_ground();
             }
             // Keep spatial body synced with external look/teleport/role setters
             self.spatial.position = self.position;
@@ -1396,15 +1426,7 @@ impl Engine {
                 world_half_m: TILE_HALF_M,
             };
             let terrain = &self.terrain;
-            let active_biome_fx = crate::biome::BiomeUniform::lerp(
-                crate::biome::BiomeUniform::for_biome(self.biome_from),
-                crate::biome::BiomeUniform::for_biome(self.active_biome),
-                self.biome_blend_t,
-            ).biome_fx;
-            self.spatial.step(dt, inp, &barn_obstacles, |x, z| {
-                let base_y = terrain.sample_height(x, z);
-                base_y + crate::spatial_physics::outer_mountain_lift(x, z, base_y, active_biome_fx)
-            });
+            self.spatial.step(dt, inp, &barn_obstacles, |x, z| terrain.sample_height(x, z));
             self.position = self.spatial.position;
             self.yaw = self.spatial.yaw;
             self.soaring_alt_m = self.spatial.soaring_alt_m;
@@ -1413,11 +1435,14 @@ impl Engine {
             }
         }
 
+        for _ in 0..ecology_steps {
+            self.step_ecology();
+        }
         if !self.present_enabled {
             return;
         }
-        let w = canvas_dimension("scene", true);
-        let h = canvas_dimension("scene", false);
+        let w = self.canvas.width().max(1);
+        let h = self.canvas.height().max(1);
         let _ = self.state.resize(&self.device, &self.surface, w, h);
         match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => { self.last_surface_status = "Success"; self.draw_frame(frame, false, now / 1000.0); }
@@ -1430,10 +1455,60 @@ impl Engine {
         }
     }
 
+    // Fixed-rate CPU simulation, independent of capture count and refresh rate.
+    // At most 15 ticks after a hidden-tab stall; geometry uploads only at draw time.
+    fn step_ecology(&mut self) {
+        let step_dt = 1.0 / 60.0;
+        let dom_biome_now = if self.biome_auto_advance || self.biome_blend_t >= 0.5 {
+            self.active_biome
+        } else {
+            self.biome_from
+        };
+        if !self.replay_follow {
+            self.microclimate.set_biome(dom_biome_now);
+            self.microclimate.step(step_dt);
+            self.wind_strength = self.microclimate.wind_strength();
+            self.flow_speed = self.microclimate.flow_speed();
+            self.mist_on = self.microclimate.mist_active();
+        }
+        if !self.replay_follow {
+            let obs_xz = [self.position.x, self.position.z];
+            // Harsh storm/snow encourages cruising birds to seek wetland shelter earlier.
+            if self.microclimate.encourages_shelter()
+                && self.flock_lifecycle.phase() == crate::flock_lifecycle::LifecyclePhase::CruiseFlight
+                && self.flock_lifecycle.phase_time() > 6.0
+            {
+                let terrain = &self.terrain;
+                self.flock_lifecycle.advance_phase(|x, z| terrain.sample_height(x, z));
+            }
+            // Role stamina dynamics: climbing/sprinting drains stamina, gliding/ground restores it.
+            if self.player_role == 0 {
+                self.player_stamina = 1.0;
+            } else if self.fly_vertical > 0.1 || self.forward.abs() > 0.85 {
+                let drain = if self.player_role == 2 { 0.05 } else { 0.08 };
+                self.player_stamina = (self.player_stamina - step_dt * drain).max(0.05);
+            } else {
+                let regen = if self.soaring_alt_m < 10.0 { 0.16 } else { 0.07 };
+                self.player_stamina = (self.player_stamina + step_dt * regen).min(1.0);
+            }
+            // Playing as Hawk swooping low near the wetland directly flushes the flock.
+            if self.player_role == 2 && self.soaring_alt_m < 26.0 {
+                let w = self.flock_lifecycle.wetland_target();
+                if (self.position.x - w[0]).hypot(self.position.z - w[2]) < 26.0 {
+                    self.flock_lifecycle.trigger_disturbance(obs_xz);
+                }
+            }
+            let terrain = &self.terrain;
+            self.flock_lifecycle.step(step_dt, obs_xz, |x, z| terrain.sample_height(x, z));
+        }
+        self.flock_mesh_dirty |= !self.replay_follow;
+    }
+
     fn draw_frame(&mut self, frame: wgpu::SurfaceTexture, reconfigure: bool, time_s: f64) {
         let output = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.render_to(&output, time_s);
         self.queue.present(frame);
+        self.presented_frames += 1;
         if reconfigure { self.surface.configure(&self.device, self.state.config()); }
     }
 
@@ -1508,30 +1583,7 @@ impl Engine {
         let near_m = if self.soaring_mode { 0.85 } else { 0.25 };
         let projection = Mat4::perspective_rh(fov, width / height, near_m, 20_000.0);
         let view_proj = projection * view;
-        let dt_step = (self.last_time - self.last_render_time).clamp(0.0, 0.05) as f32;
-        let step_dt = if dt_step > 0.0001 { dt_step } else { 1.0 / 60.0 };
-        let dom_biome_now = if self.biome_auto_advance || self.biome_blend_t >= 0.5 {
-            self.active_biome
-        } else {
-            self.biome_from
-        };
-        if !self.replay_follow {
-            self.microclimate.set_biome(dom_biome_now);
-            self.microclimate.step(step_dt);
-            self.wind_strength = self.microclimate.wind_strength();
-            self.flow_speed = self.microclimate.flow_speed();
-            self.mist_on = self.microclimate.mist_active();
-        }
-        let mut biome_u = {
-            if self.biome_auto_advance && self.biome_blend_t < 1.0 {
-                self.biome_blend_t = (self.biome_blend_t + 0.06).min(1.0);
-            }
-            crate::biome::BiomeUniform::lerp(
-                crate::biome::BiomeUniform::for_biome(self.biome_from),
-                crate::biome::BiomeUniform::for_biome(self.active_biome),
-                self.biome_blend_t,
-            )
-        };
+        let mut biome_u = self.current_biome_uniform();
         let (mc_sun_att, mc_fog_mult, mc_fog_start, mc_fog_falloff, mc_fog_tint, mc_precip) = if !self.replay_follow {
             self.microclimate.apply_to_biome(&mut biome_u);
             (
@@ -1578,42 +1630,20 @@ impl Engine {
         // Field mode: real DEM terrain + lake + grass + field props.
         // 3104 mode: lake + sky + compressed track only (field props belong to a
         // different geographic place and are hidden to avoid mixing scenes).
-        let mut props: Vec<&SceneMesh> = Vec::with_capacity(self.prop_meshes.len() + usize::from(self.replay.is_some()) + self.lane_night_meshes.len() + self.model_lods.len());
+        let prop_capacity = if self.replay_follow {
+            2 // track and optional bird, irrespective of the active field's object count
+        } else {
+            self.prop_meshes.len() + self.lane_night_meshes.len() + self.model_lods.len() + 1
+        };
+        let mut props: Vec<&SceneMesh> = Vec::with_capacity(prop_capacity);
         let mut model_lod0 = 0usize;
         let mut model_lod1 = 0usize;
         let mut model_tris = 0usize;
-        if !self.replay_follow {
-            let obs_xz = [self.position.x, self.position.z];
-            // Harsh storm/snow encourages cruising birds to seek wetland shelter earlier.
-            if self.microclimate.encourages_shelter()
-                && self.flock_lifecycle.phase() == crate::flock_lifecycle::LifecyclePhase::CruiseFlight
-                && self.flock_lifecycle.phase_time() > 6.0
-            {
-                let terrain = &self.terrain;
-                self.flock_lifecycle.advance_phase(|x, z| terrain.sample_height(x, z));
-            }
-            // Role stamina dynamics: climbing/sprinting drains stamina, gliding/ground restores it.
-            if self.player_role == 0 {
-                self.player_stamina = 1.0;
-            } else if self.fly_vertical > 0.1 || self.forward.abs() > 0.85 {
-                let drain = if self.player_role == 2 { 0.05 } else { 0.08 };
-                self.player_stamina = (self.player_stamina - step_dt * drain).max(0.05);
-            } else {
-                let regen = if self.soaring_alt_m < 10.0 { 0.16 } else { 0.07 };
-                self.player_stamina = (self.player_stamina + step_dt * regen).min(1.0);
-            }
-            // Playing as Hawk swooping low near the wetland directly flushes the flock.
-            if self.player_role == 2 && self.soaring_alt_m < 26.0 {
-                let w = self.flock_lifecycle.wetland_target();
-                if (self.position.x - w[0]).hypot(self.position.z - w[2]) < 26.0 {
-                    self.flock_lifecycle.trigger_disturbance(obs_xz);
-                }
-            }
-            let terrain = &self.terrain;
-            self.flock_lifecycle.step(step_dt, obs_xz, |x, z| terrain.sample_height(x, z));
+        if self.flock_mesh_dirty && !self.replay_follow {
             if let Some(flock_mesh) = &mut self.live_flock_mesh {
                 let instances = self.flock_lifecycle.instances();
                 flock_mesh.update(&self.queue, &instances, &self.terrain);
+                self.flock_mesh_dirty = false;
             }
         }
         if self.replay_follow {
@@ -1690,16 +1720,6 @@ fn light_view_proj(camera: Vec3, sun_dir: Vec3) -> Mat4 {
     proj * Mat4::from_translation(Vec3::new(offset.x, offset.y, 0.0)) * view
 }
 
-fn canvas_dimension(id: &str, horizontal: bool) -> u32 {
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(id))
-        .and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok())
-        .map(|c| if horizontal { c.width() } else { c.height() })
-        .unwrap_or(1)
-        .max(1)
-}
-
 // ---------------------------------------------------------------------------
 // Real DEM terrain
 // ---------------------------------------------------------------------------
@@ -1715,13 +1735,10 @@ fn load_real_terrain() -> Terrain {
         .expect("real DEM tile bounds must be valid")
 }
 
-/// Martini RTIN mesh (2.0 m error threshold) using real DEM vertex positions and
-/// raw elevations, expanded to a flat triangle list with area-weighted smooth
-/// normals. Vertex color is neutral [1,1,1]: shading is fully procedural.
-fn build_terrain_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
-    // V34: Full 128x128 regular grid (32,768 tris, exact 129x129 real DEM alignment)
-    // Ensures dense 71 m vertex resolution across the full 9.1 km tile so outer 3D mountain
-    // massifs, arêtes, cliffs, and migratory passes have crisp physical geometry (no RTIN starvation).
+/// V36 regular 192×192 grid. Preserve the existing terrain triangle order, raw
+/// elevations and analytical normals; pack biome-independent relief coefficients
+/// in the neutral terrain colour slot shared with the contact sampler.
+fn build_terrain_mesh(terrain: &mut Terrain) -> (Vec<Vertex>, usize) {
     let grid = terrain.mesh(tile_bounds(), 192);
     let vertex_count = grid.vertices.len();
     let mut normals = vec![Vec3::ZERO; vertex_count];
@@ -1737,44 +1754,40 @@ fn build_terrain_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
         if v.y < 0.0 { v = -v; }
         *n = v;
     }
+    let basis: Vec<_> = grid.vertices.iter().copied().map(crate::terrain::relief::basis).collect();
     let mut out = Vec::with_capacity(grid.indices.len());
-    for tri in grid.indices.chunks_exact(3) {
-        for &i in tri {
-            let p = grid.vertices[i as usize];
-            out.push(Vertex::new(p, normals[i as usize].to_array(), [1.0, 1.0, 1.0]));
-        }
+    for &index in &grid.indices {
+        let i = index as usize;
+        out.push(Vertex::new_linear(grid.vertices[i], normals[i].to_array(), basis[i]));
     }
+    terrain.bind_regular(grid.side_vertices, grid.vertices.into_iter().zip(basis)
+        .map(|(v, b)| (v[1], b)).collect());
     (out, grid.indices.len() / 3)
 }
 
 // ---------------------------------------------------------------------------
-// Sky dome (world-space geometry; color computed in sky.wgsl)
+// Camera-centred background directions, not terrain or measured geography.
 // ---------------------------------------------------------------------------
 
-fn build_sky_dome() -> (Vec<Vertex>, usize) {
-    let around = 36u32;
-    let rings = 16u32;
-    let radius = SKY_RADIUS_M;
-    let top = SKY_TOP_M;
-    let mut out = Vec::with_capacity((around * rings * 6) as usize);
-    let point = |a: f32, t: f32| Vec3::new(radius * a.cos() * t.cos(), top * a.sin(), radius * a.cos() * t.sin());
-    for r in 0..rings {
-        let a0 = (r as f32 / rings as f32) * std::f32::consts::FRAC_PI_2;
-        let a1 = ((r + 1) as f32 / rings as f32) * std::f32::consts::FRAC_PI_2;
-        for i in 0..around {
-            let t0 = i as f32 / around as f32 * std::f32::consts::TAU;
-            let t1 = (i + 1) as f32 / around as f32 * std::f32::consts::TAU;
-            let p00 = point(a0, t0);
-            let p01 = point(a0, t1);
-            let p10 = point(a1, t0);
-            let p11 = point(a1, t1);
-            // Winding faces inward (seen from inside the dome); cull_mode is None.
-            push_tri(&mut out, p00, p01, p10, Vec3::Y, [0.42, 0.54, 0.55]);
-            push_tri(&mut out, p01, p11, p10, Vec3::Y, [0.42, 0.54, 0.55]);
+fn build_sky_box() -> (Vec<Vertex>, usize) {
+    // World-space ray directions at the corners of a closed cube. The shader
+    // rotates them into clip space without translation and pins depth to far.
+    let mut out = Vec::with_capacity(36);
+    for (normal, u, v) in [
+        (Vec3::X, Vec3::Y, Vec3::Z),
+        (Vec3::Y, Vec3::Z, Vec3::X),
+        (Vec3::Z, Vec3::X, Vec3::Y),
+    ] {
+        for centre in [normal, -normal] {
+            for d in [
+                centre - u - v, centre + u - v, centre + u + v,
+                centre - u - v, centre + u + v, centre - u + v,
+            ] {
+                out.push(Vertex::new_linear(d.to_array(), [0.0; 3], [0.0; 3]));
+            }
         }
     }
-    let triangles = out.len() / 3;
-    (out, triangles)
+    (out, 12)
 }
 
 // ---------------------------------------------------------------------------
@@ -1794,7 +1807,7 @@ fn build_water_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
     let coord = |i: usize| -half + i as f32 * step;
     let sample_row = |z: f32, row: &mut [f32]| {
         for (c, h) in row.iter_mut().enumerate() {
-            *h = terrain.sample_height(coord(c), z);
+            *h = terrain.source_height(coord(c), z);
         }
     };
     let mut heights = [[0.0_f32; DEM_SIDE as usize]; 2];
@@ -1833,10 +1846,6 @@ fn build_water_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
 // ---------------------------------------------------------------------------
 // Generic mesh helpers (world-space, per-vertex color, baked AO via color)
 // ---------------------------------------------------------------------------
-
-fn push_tri(out: &mut Vec<Vertex>, a: Vec3, b: Vec3, c: Vec3, normal: Vec3, color: [f32; 3]) {
-    for p in [a, b, c] { out.push(Vertex::new(p.to_array(), normal.to_array(), color)); }
-}
 
 fn face_col(out: &mut Vec<Vertex>, a: Vec3, b: Vec3, c: Vec3, d: Vec3,
             ca: [f32; 3], cb: [f32; 3], cc: [f32; 3], cd: [f32; 3]) {

@@ -31,13 +31,8 @@ use wgpu::{
 
 const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth32Float;
 
-const SKY_WGSL: &str = include_str!("../shaders/sky.wgsl");
-const TERRAIN_WGSL: &str = include_str!("../shaders/terrain_material.wgsl");
-const WATER_WGSL: &str = include_str!("../shaders/water.wgsl");
-const GRASS_WGSL: &str = include_str!("../shaders/grass.wgsl");
-const ATMOSPHERE_WGSL: &str = include_str!("../shaders/atmosphere.wgsl");
-const NIGHT_LANES_WGSL: &str = include_str!("../shaders/night_lanes.wgsl");
-const SHADOW_WGSL: &str = include_str!("../shaders/shadow.wgsl");
+mod shader_sources;
+use shader_sources::*;
 const SHADOW_MAP_SIZE: u32 = 2048;
 
 /// `CameraUniform` is 96 bytes: view_proj (64) + sun_exposure (16) + camera_position (16).

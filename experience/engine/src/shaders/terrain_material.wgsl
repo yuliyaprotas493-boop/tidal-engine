@@ -238,7 +238,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
     var pos = input.position;
     var norm = normalize(input.normal);
-    let lift0 = outer_mountain_lift(pos.xz, pos.y);
+    let lift0 = display_lift(input.color, biome.biome_fx);
     if (lift0 > 0.01) {
         let eps = 36.0;
         let lift_x = outer_mountain_lift(pos.xz + vec2<f32>(eps, 0.0), pos.y);
@@ -248,7 +248,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     }
     output.clip_position = camera.view_proj * vec4<f32>(pos, 1.0);
     output.normal = norm;
-    output.color = input.color;
+    output.color = vec3<f32>(1.0); // Terrain colours were neutral; attribute now supplies the shared geometry basis.
     output.world_position = pos;
     output.aux = input.aux;
     return output;

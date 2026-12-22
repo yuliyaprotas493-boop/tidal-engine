@@ -1,6 +1,8 @@
 // 只保留当前纹理槽号和一批待上传块，所有数据就绪后才切换原点。
 function decodeB64(text) {
- const raw = atob(text.replace(/\s/g, ''));
+ const clean = text.replace(/\s/g, '');
+ if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(clean);
+ const raw = atob(clean);
  const bytes = new Uint8Array(raw.length);
  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
  return bytes;
@@ -24,7 +26,9 @@ export class WindowGrid {
   let stream;
   const b64Res=await fetch('tiles/'+key+'.gz.b64',{signal:sig});
   if(b64Res.ok){
-   stream=new Response(decodeB64(await b64Res.text())).body;
+   const bytes=decodeB64(await b64Res.text());
+   // Response(bytes) copies the whole ArrayBuffer; this stream owns the only reference.
+   stream=new ReadableStream({start(c){c.enqueue(bytes);c.close()}});
   }else{
    const gzRes=await fetch('tiles/'+key+'.gz',{signal:sig});
    if(!gzRes.ok)throw Error('读取失败 '+key);

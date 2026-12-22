@@ -57,7 +57,7 @@ jobs:
 
       - name: Run Rust unit tests (engine)
         shell: bash
-        run: cargo test --manifest-path experience/engine/Cargo.toml
+        run: cargo test --locked --manifest-path experience/engine/Cargo.toml
 
       - name: Run JS contract & Atlas integrity tests
         shell: bash
@@ -100,18 +100,20 @@ jobs:
         shell: bash
         run: bash experience/atlas/build.sh
 
-      - name: Upload web artifacts
+      - name: Stage a clean standalone site and check both runtime modules
+        run: |
+          python3 tools/release/stage.py "$RUNNER_TEMP/tidal-site"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/tidal-site" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:8765/web/
+          node tools/release/smoke.mjs http://127.0.0.1:8765/
+          node --experimental-vm-modules tools/release/module-graph.mjs http://127.0.0.1:8765/
+
+      - name: Upload verified web artifacts
         uses: actions/upload-artifact@v4
         with:
           name: tidal-engine-web-${{ github.sha }}
-          path: |
-            experience/web/index.html
-            experience/web/pkg/tidal_engine.js
-            experience/web/pkg/tidal_engine_bg.wasm
-            experience/atlas/web/index.html
-            experience/atlas/web/atlas.js
-            experience/atlas/web/stream.js
-            experience/atlas/web/tidal_atlas.js
-            experience/atlas/web/tidal_atlas_bg.wasm.b64
+          path: ${{ runner.temp }}/tidal-site/
           if-no-files-found: error
           retention-days: 14

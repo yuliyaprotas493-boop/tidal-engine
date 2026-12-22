@@ -572,7 +572,13 @@ fn bake_lod(asset: &ParsedAsset, lod: u8, spec: &Spec, terrain: &Terrain) -> Opt
             }
         }
     } else {
-        let verts = map.get(spec.part)?;
+        // Most variant nodes share a name across LODs. The tower, hide and M02
+        // instead author distinct _LOD0/_LOD1 node names in the two files.
+        let verts = map.get(spec.part).or_else(|| {
+            if lod != 1 { return None; }
+            let stem = spec.part.strip_suffix("_LOD0")?;
+            map.get(&format!("{stem}_LOD1"))
+        })?;
         selected.push((spec.part, [0.0; 3], verts));
     }
     if selected.is_empty() {
@@ -594,7 +600,9 @@ fn bake_lod(asset: &ParsedAsset, lod: u8, spec: &Spec, terrain: &Terrain) -> Opt
     let base_y = if spec.ground_anchor { gy - min_y * spec.scale } else { gy };
     let (s, c) = spec.yaw_deg.to_radians().sin_cos();
     let total: usize = selected.iter().map(|(_, _, v)| v.len()).sum();
-    let mut out = Vec::with_capacity(total);
+    // Six contact-shadow vertices are appended after grounding. Reserve them
+    // now: growing a full mesh just for the shadow would reallocate each LOD.
+    let mut out = Vec::with_capacity(total + if spec.item == "M01" { 6 } else { 0 });
     for (_, t, verts) in &selected {
         for v in verts.iter() {
             let lx = v.position[0] + t[0];
@@ -627,21 +635,27 @@ fn bake_lod(asset: &ParsedAsset, lod: u8, spec: &Spec, terrain: &Terrain) -> Opt
 }
 
 // 地面阴影与鸟共用绘制批次。负红色通道保留给专用材质。
-fn ground_bird(verts: &mut Vec<Vertex>, spec: &Spec, terrain: &Terrain) -> Option<f32> {
-    let y = terrain.mesh_y(spec.x,spec.z)?;
-    let bottom = verts.iter().map(|v| v.position[1]).fold(f32::INFINITY,f32::min);
-    let shift = y-bottom;
-    for v in verts.iter_mut() { v.position[1] += shift; }
-    let (sin,cos) = spec.yaw_deg.to_radians().sin_cos();
-    for (u,v) in [(-1.,-1.),(-1.,1.),(1.,1.),(-1.,-1.),(1.,1.),(1.,-1.)] {
-        let a = u*0.24*spec.scale;
-        let b = v*0.43*spec.scale;
-        let x = spec.x + a*cos + b*sin;
-        let z = spec.z - a*sin + b*cos;
-        let h = terrain.mesh_y(x,z).unwrap_or(y);
-        verts.push(Vertex::new_linear([x,h+0.006,z],[0.,1.,0.],[-2.,u,v]));
+fn ground_bird_pair(lod0: &mut Vec<Vertex>, lod1: &mut Vec<Vertex>, spec: &Spec, terrain: &Terrain) -> Option<f32> {
+    let y = terrain.mesh_y(spec.x, spec.z)?;
+    let (sin, cos) = spec.yaw_deg.to_radians().sin_cos();
+    // A single footprint in world coordinates, shared by both LODs.
+    let corners = [(-1., -1.), (-1., 1.), (1., 1.), (1., -1.)].map(|(u, v)| {
+        let a = u * 0.24 * spec.scale;
+        let b = v * 0.43 * spec.scale;
+        let x = spec.x + a * cos + b * sin;
+        let z = spec.z - a * sin + b * cos;
+        let h = terrain.mesh_y(x, z).unwrap_or(y);
+        Vertex::new_linear([x, h + 0.006, z], [0., 1., 0.], [-2., u, v])
+    });
+    let [a, b, c, d] = corners;
+    for verts in [lod0, lod1] {
+        // The two meshes can have different minima; do not share this shift.
+        let bottom = verts.iter().map(|v| v.position[1]).fold(f32::INFINITY, f32::min);
+        let shift = y - bottom;
+        for v in verts.iter_mut() { v.position[1] += shift; }
+        verts.extend_from_slice(&[a, b, c, a, c, d]);
     }
-    Some(y-terrain.source_height(spec.x,spec.z))
+    Some(y - terrain.source_height(spec.x, spec.z))
 }
 
 /// Fetch + parse + bake every placement for the current stage.
@@ -720,8 +734,7 @@ pub async fn load_model_bundle(terrain: &Terrain) -> ModelBundle {
             }
         };
         if spec.item == "M01" {
-            if let Some(dy) = ground_bird(&mut v0,spec,terrain) {
-                ground_bird(&mut v1,spec,terrain);
+            if let Some(dy) = ground_bird_pair(&mut v0, &mut v1, spec, terrain) {
                 offsets.push([spec.x, spec.z, dy]);
             } else {
                 errors.push(format!("M01 无地面 {},{}",spec.x,spec.z));
@@ -789,4 +802,34 @@ async fn finish_png_rgba(promise: js_sys::Promise) -> Option<(u32, u32, Vec<u8>)
     ctx.draw_image_with_image_bitmap(&bmp, 0.0, 0.0).ok()?;
     let img_data = ctx.get_image_data(0.0, 0.0, w as f64, h as f64).ok()?;
     Some((w, h, img_data.data().0))
+}
+
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+
+    #[test]
+    fn both_lods_share_the_footprint_not_their_mesh_minimum() {
+        let mut terrain = Terrain::finland_sample(42);
+        terrain.bind_surface([[[-3., 1., -3.], [4., 4., -3.], [0., 2., 6.]]].into_iter());
+        let spec = Spec::ground("M01", "BarnacleGoose_Standing", 0., 0., 35., 1.2, 0.);
+        let vertex = |y| Vertex::new([0., y, 0.], [0., 1., 0.], [1.; 3]);
+        let mut near = vec![vertex(-2.), vertex(1.)];
+        let mut far = vec![vertex(1.), vertex(5.)];
+        let height = terrain.mesh_y(0., 0.).unwrap();
+        assert_eq!(ground_bird_pair(&mut near, &mut far, &spec, &terrain), Some(height - terrain.source_height(0., 0.)));
+        for (mesh, min_y) in [(&near, -2.), (&far, 1.)] {
+            assert_eq!(mesh.len(), 8);
+            assert_eq!(mesh[0].position[1], min_y + (height - min_y));
+        }
+        for (a, b) in near[2..].iter().zip(&far[2..]) {
+            assert_eq!(bytemuck::bytes_of(a), bytemuck::bytes_of(b));
+            assert_eq!(a.color[0], -2., "shadow material sentinel must survive colour conversion");
+            let [x, y, z] = a.position;
+            assert_eq!(y, terrain.mesh_y(x, z).unwrap() + 0.006);
+        }
+        // An unbound terrain must leave both LODs untouched.
+        assert!(ground_bird_pair(&mut near, &mut far, &spec, &Terrain::finland_sample(42)).is_none());
+        assert_eq!((near.len(), far.len()), (8, 8));
+    }
 }
