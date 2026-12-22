@@ -36,6 +36,7 @@ export class FlightLayer{
   this.canvas=canvas;this.scene=new T.Scene();this.camera=new T.PerspectiveCamera(42,1,.08,200)
   this.r=new T.WebGLRenderer({canvas,alpha:true,antialias})
   this.r.toneMapping=T.AgXToneMapping
+  this.acceptsDomeLight=true
   this.sky=new T.HemisphereLight(0xe4edf9,0xc3b99a,1.4)
   this.sun=new T.DirectionalLight(0xffe6be,2.1)
   this.scene.add(this.sky,this.sun)
@@ -75,7 +76,7 @@ export class FlightLayer{
   }
   this.canvas.dataset.ready=id;this.canvas.hidden=false
  }
- draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,flightPose=null,sunTransmission=1,drift=0,follow=0,roll=0,side=0,rangeScale=1,chase=null}){
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,skyDome=null,flightPose=null,sunTransmission=1,drift=0,follow=0,roll=0,side=0,rangeScale=1,chase=null}){
   const flock=this.flock;if(!flock)return
   if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
   const cam=this.camera
@@ -86,14 +87,12 @@ export class FlightLayer{
   this.sun.position.set(-Math.sin(sunHour),.15+.46*Math.cos(sunHour),.86*Math.cos(sunHour)-.08).applyAxisAngle(new T.Vector3(0,1,0),yaw)
   if(solar){
    this.sun.position.copy(solar)
-   // 低照度镜头的冷色轮廓补光，独立于天文太阳方向。
-   if(!this.rim){
-    this.rim=new T.DirectionalLight(0xb1d9ff,1)
-    this.scene.add(this.rim)
-   }
-   // 用地平线余光引导轮廓方向，环视时不让高光跟着镜头走。
+   if(!skyDome){
+    // Historical/standalone compatibility only, not the public simulated world.
+    if(!this.rim){this.rim=new T.DirectionalLight(0xb1d9ff,1);this.scene.add(this.rim)}
     this.rim.position.set(solar.x,.38+.22*Math.abs(solar.y),solar.z)
-   this.rim.intensity=1.17*(1-clamp((solar.y+.16)/.34,0,1))
+    this.rim.intensity=1.17*(1-clamp((solar.y+.16)/.34,0,1))
+   }else if(this.rim)this.rim.intensity=0
   }
   this.sun.intensity=clamp(this.sun.position.y*8,0,2.3)*sunTransmission
   this.sky.intensity=.26+clamp((this.sun.position.y+.12)*3,0,1.38)
@@ -102,9 +101,36 @@ export class FlightLayer{
    const dusk=Math.exp(-((solar.y+.035)**2)/.007)
    this.sky.color.setRGB(.49+.28*light+.19*dusk,.63+.22*light,.90+.05*light)
    this.sky.groundColor.setRGB(.16+.36*light,.17+.28*light,.22+.13*light)
-   this.rim.color.setRGB(.43+.64*dusk,.64+.12*dusk,1.-.49*dusk)
+   if(this.rim)this.rim.color.setRGB(.43+.64*dusk,.64+.12*dusk,1.-.49*dusk)
    this.sky.intensity=1.18+light*.32
    this.sun.color.setRGB(1,.86-.4*dusk,.7-.51*dusk)
+   this.sky.position.set(0,1,0)
+   if(skyDome){
+    // Maintain the existing daytime exposure. Twilight has one direct sun,
+    // and only diffuse sky after sundown. No synthetic moon or edge light.
+    const mix=skyDome.blend
+    if(mix>0){
+     // Direct-normal solar radiation is attenuated along its real slant path.
+     // Do not multiply by horizontal projection again: the surface shader
+     // already evaluates N dot L, including on the sunward breast/wing edge.
+     const disk=T.MathUtils.smoothstep(solar.y,-.00465,.00465)
+     const e=2.3*disk*sunTransmission
+     this.sun.intensity+=(e-this.sun.intensity)*mix
+     this.sun.color.r+=(skyDome.directR-this.sun.color.r)*mix
+     this.sun.color.g+=(.86*skyDome.directG-this.sun.color.g)*mix
+     this.sun.color.b+=(.70*skyDome.directB-this.sun.color.b)*mix
+     const y=skyDome.y
+     const chroma=.54*(.60+.40*sunTransmission),k=skyDome.scale
+     const r=k*(y+(skyDome.r-y)*chroma),g=k*(y+(skyDome.g-y)*chroma),b=k*(y+(skyDome.b-y)*chroma)
+     const old=this.sky.intensity,keep=old*(1-mix)
+     this.sky.color.multiplyScalar(keep);this.sky.groundColor.multiplyScalar(keep)
+     this.sky.color.r+=mix*r;this.sky.color.g+=mix*g;this.sky.color.b+=mix*b
+     // Dark diffuse terrain return, not a new light on the underside.
+     this.sky.groundColor.r+=mix*r*.21;this.sky.groundColor.g+=mix*g*.19;this.sky.groundColor.b+=mix*b*.17
+     const lean=clamp(skyDome.lean,0,.5)*mix*sunTransmission
+     this.sky.position.set(solar.x*lean,1,solar.z*lean);this.sky.intensity=1
+    }
+   }
   }
   flock.step(dt,steer,lift,coast)
   for(const p of flock.members){
