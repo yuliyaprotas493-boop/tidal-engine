@@ -8,6 +8,13 @@ import {FlightLayer} from '../flight-studio/flock.js'
 // Optional near detail never blocks the first scene: the old far flock
 // is used until both the optional module and compact index table are ready.
 const companionDither='fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))'
+// A packed page imports this module from data:, which is not a usable URL base.
+// Keep lookup inside async code: an absent/corrupt optional detail must never stop the frame.
+async function wingmateIndices(){
+ const r=await fetch(globalThis.maps?.wingmate||new URL('./wingmate.idx',import.meta.url))
+ if(!r.ok)throw Error('wingmate index unavailable')
+ return r.arrayBuffer()
+}
 function lazyWingmates(layer){
  let near=null,pending=false,dead=false,retryAfter=0
  return {
@@ -15,7 +22,7 @@ function lazyWingmates(layer){
    if(near)return near.draw(q,point,attitude,time,dt,pixels,inView)
    if(!dead&&!pending&&inView&&pixels>16&&(!retryAfter||performance.now()>=retryAfter)){
     pending=true
-    Promise.all([import('./wingmates.js'),fetch(new URL('./wingmate.idx',import.meta.url)).then(r=>{if(!r.ok)throw Error('wingmate index unavailable');return r.arrayBuffer()})])
+    Promise.all([import('./wingmates.js'),wingmateIndices()])
      .then(([m,b])=>{if(!dead)near=m.nearWingmates(layer,b,companionDither)}).catch(()=>{retryAfter=performance.now()+30000}).finally(()=>{pending=false})
    }return 0
   },
