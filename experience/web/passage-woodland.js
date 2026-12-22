@@ -2,7 +2,7 @@
 // stand. Slice the same volume along the best-conditioned world axis. Four
 // alpha-cut slabs give true parallax at ground clearance; retain the distant
 // stand atlas. Compatible with WebGL2 without raymarching or depth sorting.
-export function drawWoodland(T,surface,capacity,wide=false){
+export function drawWoodland(T,surface,capacity,wide=false,weather=false){
  const max=320
  const positions=new T.InstancedBufferAttribute(new Float32Array(2*capacity),2)
  const near=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
@@ -20,7 +20,21 @@ export function drawWoodland(T,surface,capacity,wide=false){
   return g
  }
  const farGeometry=geometry(1),nearGeometry=geometry(4)
- const vertex=`
+ const cloudInput=weather
+ // Only compile weather code when the world supplies its shared simulation uniform.
+ // If disabled or historical gate w==0, original irradiance is returned untouched.
+ const weatherDecl=cloudInput?`
+ float woodCover(){return weatherAir.w*smoothstep(.37,.90,weatherAir.x)*(.89+.11*clamp(weatherAir.z/4.8,0.,1.));}
+ vec3 diffuseWood(){return mix(vec3(.065,.10,.15),vec3(.49,.56,.61),daylight);}
+ `:''
+ const cloudLight=(base,moments=true)=>cloudInput?`
+  float closedSky=woodCover();if(closedSky>0.){
+    colourScale=mix(colourScale,(${base})*diffuseWood(),closedSky);
+    colourScale*=1.-.10*closedSky*clamp(weatherAir.y,0.,1.);
+    ${moments?'lightXY*=1.-.88*closedSky;':''}
+  }
+ `:''
+ const vertex=`${weatherDecl}
  #ifdef VOLUME
  attribute vec4 grove;
  #else
@@ -87,6 +101,7 @@ export function drawWoodland(T,surface,capacity,wide=false){
   lightXY=vec2(dot(bx,solar),dot(bz,solar))*daylight;
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
+  ${cloudLight('exposure*(.65+.42*cube.y)')}
   gl_Position=projectionMatrix*viewMatrix*vec4(p.x,altitude-eye-1.+tall*cube.y,-p.y,1.);
  }`
  const fragment=`
