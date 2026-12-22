@@ -36,6 +36,7 @@ struct BiomeUniform {
     sky_horizon: vec4<f32>,
     sky_zenith: vec4<f32>,
     bounce_and_tint: vec4<f32>,
+    biome_fx: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
@@ -318,9 +319,29 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     albedo = mix(albedo, wetland, clamp(visual_wetness * 0.76 + (1.0 - smoothstep(0.22, 0.48, macro_b)) * visual_wetness * 0.24, 0.0, 1.0));
     albedo = mix(albedo, shallow, pale_band * 0.78);
     albedo = mix(albedo, rock, rock_factor);
-    // V23: Geological strata banding on exposed cliffs (Alpine/Adriatic/Egypt)
-    let strata_band = 0.5 + 0.5 * sin(world.y * 2.4 + macro_a * 3.0);
-    albedo = mix(albedo, albedo * mix(0.84, 1.14, strata_band), rock_factor * 0.45);
+    // V26: Multi-scale geological strata + vertical erosion gullies on exposed cliffs
+    let strata_warp = world.y * (2.2 + biome.biome_fx.z * 1.4) + macro_a * 3.4 + value_noise(world.xz * 0.08) * 1.6;
+    let strata_band = 0.5 + 0.5 * sin(strata_warp);
+    let gully = 1.0 - smoothstep(0.0, 0.24, abs(value_noise(vec2<f32>(world.x * 0.14 + world.z * 0.11, world.y * 0.05)) * 2.0 - 1.0));
+    albedo = mix(albedo, albedo * mix(0.76, 1.18, strata_band) * (1.0 - gully * 0.22), rock_factor * (0.42 + 0.36 * biome.biome_fx.z));
+
+    // V26: Google-Earth satellite-grade biome macro land-cover signatures
+    // (a) Nile Delta / Egypt: knife-edge emerald irrigated oasis ribbon hugging low water vs golden wind-sculpted desert dunes
+    let nile_oasis = smoothstep(0.70, 0.95, biome.biome_fx.x) * (1.0 - smoothstep(80.5, 85.2, height + (macro_a - 0.5) * 2.4));
+    let oasis_green = mix(vec3<f32>(0.11, 0.27, 0.09), vec3<f32>(0.22, 0.38, 0.14), patch_n);
+    albedo = mix(albedo, oasis_green, nile_oasis * 0.82);
+
+    // (b) European Alps: fiery golden-orange autumn larch slope belt (Engadine photo) mixed with dark spruce canopy
+    let alpine_w = smoothstep(0.60, 0.80, biome.biome_fx.y) * smoothstep(0.80, 0.98, biome.biome_fx.z);
+    let larch_band = alpine_w * smoothstep(80.5, 86.0, height) * (1.0 - smoothstep(106.0, 122.0, height)) * (1.0 - rock_factor * 0.75);
+    let larch_mix = smoothstep(0.32, 0.76, value_noise(world.xz * 0.11 + vec2<f32>(4.2, -9.1)));
+    let larch_col = mix(vec3<f32>(0.14, 0.22, 0.11), vec3<f32>(0.76, 0.44, 0.08), larch_mix);
+    albedo = mix(albedo, larch_col, larch_band * 0.68);
+
+    // (c) Adriatic Karst: warm terra-rossa red-soil pockets tucked into pale limestone strata
+    let karst_w = smoothstep(0.75, 0.98, biome.biome_fx.w) * smoothstep(0.60, 0.78, biome.biome_fx.z);
+    let terra_rossa = karst_w * smoothstep(0.58, 0.84, macro_b) * (1.0 - rock_factor * 0.55);
+    albedo = mix(albedo, vec3<f32>(0.46, 0.22, 0.13), terra_rossa * 0.46);
     // V23: Arctic ice-wedge polygon ridges (~14 m) & Wadden sinuous tidal rivulets
     let poly_a = abs(value_noise(world.xz * 0.075) * 2.0 - 1.0);
     let poly_b = abs(value_noise(world.xz * 0.075 + vec2<f32>(19.4, -13.7)) * 2.0 - 1.0);
@@ -371,9 +392,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let wet_fresnel = pow(1.0 - max(dot(normal, to_cam_dir), 0.0), 3.4) * wet_sheen * (0.38 + rain_w * 0.45);
     let half_t = normalize(sun_dir + to_cam_dir);
     let wet_spec = pow(max(dot(normal, half_t), 0.0), mix(48.0, 96.0, rain_w)) * wet_sheen * (0.28 + rain_w * 0.35) * shad;
-    let lit = albedo * (hemi + sun_direct(ndotl) * shad)
+    // V25: Micro-facet desert quartz sand glint & Arctic/Alpine snow diamond-dust sparkle
+    let glint_cell = value_noise(world.xz * 14.5 + vec2<f32>(camera.camera_position.x * 0.05, camera.camera_position.z * 0.05));
+    let sparkle = step(0.89, glint_cell) * pow(max(dot(normal, half_t), 0.0), 64.0) * micro_aa * shad;
+    let sand_sparkle = sparkle * biome.biome_fx.x * 0.45;
+    let snow_sparkle = sparkle * (snow_mask + biome.biome_fx.y * 0.35) * 0.65;
+    // Cool ambient sky tint in snow hollows + slope-cavity AO for deeper 3D relief
+    let cavity_ao = mix(0.84, 1.06, smoothstep(0.18, 0.82, macro_b));
+    let snow_hemi = mix(hemi, hemi * vec3<f32>(0.84, 0.94, 1.12), snow_mask * 0.65);
+    let lit = albedo * cavity_ao * (snow_hemi + sun_direct(ndotl) * shad)
         + mix(scene.ambient_occlusion.rgb, biome.sky_horizon.rgb, 0.45) * wet_fresnel
-        + scene.sun_color_intensity.rgb * (rim + wet_spec * scene.sun_color_intensity.w);
+        + scene.sun_color_intensity.rgb * (rim + (wet_spec + sand_sparkle + snow_sparkle) * scene.sun_color_intensity.w);
     let dist = length(world - camera.camera_position.xyz);
         // 斑块与草丝锚定世界坐标，远处淡出细节。
     let uv = world.xz;

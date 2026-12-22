@@ -43,6 +43,7 @@ struct BiomeUniform {
     sky_horizon: vec4<f32>,
     sky_zenith: vec4<f32>,
     bounce_and_tint: vec4<f32>,
+    biome_fx: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
@@ -251,12 +252,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         n = normalize(n0);
     }
 
-    // V24: Fix double-gamma on linear biome.ground_main & blend root-to-tip with biome dry-tip palette
+    // V25: Root-to-tip biome-matched grass palette (fresh base -> sun-cured/frosted tips, single sRGB->linear)
     let nz = noise2(wp.xz * 0.35 + vec2<f32>(0.0, scene.time_params.x * 0.05));
     let macro_g = noise2(wp.xz * 0.045 + vec2<f32>(11.2, -7.4));
     let tip_blend = clamp(input.aux, 0.0, 1.0);
-    let bio_base = mix(biome.ground_main.rgb * 1.18, biome.ground_high.rgb * 1.10, tip_blend * 0.55 + macro_g * 0.25);
-    let bio_tint = mix(bio_base, input.color, clamp(biome.ground_high.w * 0.85, 0.18, 0.88));
+    let bio_root = biome.ground_main.rgb * 1.32;
+    let bio_tip  = biome.ground_high.rgb * 1.24;
+    let bio_base = mix(bio_root, bio_tip, tip_blend * 0.58 + macro_g * 0.24);
+    let bio_tint = mix(bio_base, input.color, clamp(biome.ground_high.w * 0.82, 0.18, 0.86));
     let albedo = bio_tint * (0.90 + 0.20 * nz);
 
     let hemi = hemisphere_ambient(n);

@@ -40,6 +40,7 @@ struct BiomeUniform {
     sky_horizon: vec4<f32>,
     sky_zenith: vec4<f32>,
     bounce_and_tint: vec4<f32>,
+    biome_fx: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
@@ -132,12 +133,20 @@ fn hemisphere_ambient(n: vec3<f32>) -> vec3<f32> {
 fn sun_direct(ndotl: f32) -> vec3<f32> {
     return scene.sun_color_intensity.rgb * ndotl * scene.sun_color_intensity.w;
 }
+// V26: Physical directional Rayleigh (cool) + Mie (warm sun-forward) aerial perspective
 fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
-    let dist = length(wp - camera.camera_position.xyz);
+    let to_pt = wp - camera.camera_position.xyz;
+    let dist = length(to_pt);
+    let vdir = to_pt / max(dist, 0.001);
+    let sdir = normalize(camera.sun_exposure.xyz);
+    let sun_cos = max(dot(vdir, sdir), 0.0);
     let h = max(wp.y - scene.fog_params.z, 0.0);
     let weight = exp(-scene.fog_params.y * h);
     let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * scene.fog_color_density.w * weight), 0.0, 1.0);
-    return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
+    let rayleigh_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.44);
+    let mie_glow = scene.sun_color_intensity.rgb * (pow(sun_cos, 5.0) * 0.28 + pow(sun_cos, 18.0) * 0.22) * clamp(biome.sky_zenith.w, 0.4, 1.6);
+    let scatter_col = rayleigh_col + mie_glow * smoothstep(-0.04, 0.14, sdir.y);
+    return mix(scatter_col, color, 1.0 - amount);
 }
 
 struct VertexInput {
@@ -281,19 +290,92 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         cloud_col = mix(cloud_col, CLOUD_LIT_TOP, smoothstep(0.72, 1.0, lit_w));
         cloud_col = mix(cloud_col, vec3<f32>(0.22, 0.25, 0.30), rain_w * 0.52);
         cloud_col = mix(cloud_col, vec3<f32>(0.76, 0.81, 0.88), snow_w * 0.48);
-        // Subtle warm solar rim on cloud edges facing the sun
-        let c_lin = srgb_to_linear(cloud_col) + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.26 * (1.0 - rain_w * 0.75));
-        col = mix(col, c_lin, dens * 0.94);
+        // V25: Warm golden-hour under-cloud glow + stronger Mie silver-lining halo
+        let low_sun = (1.0 - smoothstep(0.02, 0.36, sun_dir.y)) * smoothstep(-0.10, 0.04, sun_dir.y);
+        let sunset_glow = vec3<f32>(1.05, 0.44, 0.22) * low_sun * (0.28 + 0.52 * pow(sun_cos, 2.0)) * (1.0 - lit_w * 0.45);
+        let c_lin = srgb_to_linear(cloud_col)
+            + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.38 * (1.0 - rain_w * 0.75))
+            + sunset_glow * 0.32 * (1.0 - rain_w * 0.75) * (1.0 - snow_w * 0.5);
+        col = mix(col, c_lin, dens * 0.95);
     }
 
-    // 4. V21/V24: Horizon aerial perspective + slanting rain shafts / drifting snow veils visible at all altitudes
-    let haze = pow(1.0 - elev, 4.0);
-    let mist_uv = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 1.8 + scene.time_params.x * 0.0025, elev * 14.0);
-    let mist_band = smoothstep(0.32, 0.78, fbm5(mist_uv)) * pow(1.0 - elev, 5.5) * 0.26;
-    let fog_haze_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
-    let dust_warm = mix(fog_haze_col, fog_haze_col * vec3<f32>(1.12, 1.02, 0.88), clamp((biome.sky_horizon.r - biome.sky_horizon.b) * 2.2, 0.0, 1.0));
-    col = mix(col, dust_warm, clamp(haze * clamp(0.68 * biome.sky_zenith.w, 0.35, 0.94) + mist_band, 0.0, 0.96));
 
+    // 3b. V25: Night starfield + Milky Way + high-latitude Arctic/Boreal Aurora Borealis
+    let night_w = (1.0 - smoothstep(-0.06, 0.10, sun_dir.y));
+    if (night_w > 0.01 && elev > 0.04) {
+        let star_grid = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 46.0, elev * 92.0);
+        let cell = floor(star_grid);
+        let f = fract(star_grid) - vec2<f32>(0.5);
+        let rnd = hash21(cell);
+        let twinkle = 0.65 + 0.35 * sin(scene.time_params.x * (2.2 + rnd * 4.5) + rnd * 40.0);
+        let star_pt = (1.0 - smoothstep(0.02, 0.18, length(f))) * step(0.955, rnd) * twinkle * smoothstep(0.05, 0.25, elev);
+        let star_tint = mix(vec3<f32>(0.78, 0.88, 1.0), vec3<f32>(1.0, 0.92, 0.78), hash21(cell + vec2<f32>(13.7, 5.2)));
+        col += star_tint * star_pt * night_w * (1.0 - dens * 0.85) * 1.15;
+
+        // Subtle Arctic/Boreal Aurora curtains (strong in Tundra, soft in Finland, off in Alpine/tropics)
+        let aurora_lat = biome.biome_fx.y * (1.0 - smoothstep(0.60, 0.90, biome.biome_fx.z));
+        if (aurora_lat > 0.12 && elev > 0.08 && elev < 0.72) {
+            let au_x = atan2(view_dir.x, -view_dir.z) * 2.4 + scene.time_params.x * 0.045;
+            let wave1 = sin(au_x * 2.1 + fbm5(vec2<f32>(au_x * 0.6, scene.time_params.x * 0.03)) * 3.2);
+            let curtain = exp(-abs(elev - (0.28 + 0.10 * wave1)) * 11.0);
+            let shimmer = 0.55 + 0.45 * value_noise(vec2<f32>(au_x * 6.5, elev * 8.0 - scene.time_params.x * 0.12));
+            let au_col = mix(vec3<f32>(0.06, 0.88, 0.48), vec3<f32>(0.42, 0.16, 0.82), smoothstep(0.22, 0.52, elev));
+            col += au_col * curtain * shimmer * aurora_lat * night_w * (1.0 - dens * 0.65) * 0.55;
+        }
+    }
+
+    // 4. V25: Multi-layer distant horizon mountain / mesa / ridge silhouettes (eliminates empty edge beyond 9.13 km tile)
+    let fog_haze_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
+    let dust_warm = mix(fog_haze_col, fog_haze_col * vec3<f32>(1.14, 1.02, 0.86), clamp((biome.sky_horizon.r - biome.sky_horizon.b) * 2.2, 0.0, 1.0));
+    let ridge_scale = biome.biome_fx.z;
+    if (ridge_scale > 0.05 && view_dir.y > -0.02 && view_dir.y < 0.24) {
+        let az_h = atan2(view_dir.x, -view_dir.z);
+        let mesa_w = biome.biome_fx.x;
+        let bio_snow = biome.biome_fx.y;
+        let sun_side = 0.45 + 0.55 * sun_cos;
+        let alpenglow = vec3<f32>(1.05, 0.54, 0.36) * (1.0 - smoothstep(0.02, 0.35, sun_dir.y)) * smoothstep(-0.08, 0.05, sun_dir.y);
+
+        // Far range (~65 km): tallest silhouettes, heavy aerial perspective
+        let f_raw = fbm5(vec2<f32>(az_h * 2.6 + 1.7, 0.42));
+        let f_sharp = mix(pow(f_raw, 1.35), clamp(floor(f_raw * 4.5) / 4.5 + 0.14, 0.0, 1.0), mesa_w * 0.65);
+        let h_far = (0.018 + 0.105 * ridge_scale) * f_sharp;
+        if (view_dir.y < h_far) {
+            let snow_line = smoothstep(max(h_far,0.001) * 0.62, max(h_far,0.001) * 0.92, view_dir.y) * bio_snow;
+            var far_col = mix(dust_warm * 0.72, biome.ground_slope.rgb * 0.55 + dust_warm * 0.55, 0.45);
+            far_col = mix(far_col, srgb_to_linear(vec3<f32>(0.90, 0.93, 0.97)) * (0.45 + 0.55 * sun_side) + alpenglow * 0.35, snow_line * 0.72);
+            col = mix(far_col, dust_warm, 0.62);
+        }
+
+        // Mid range (~32 km): richer geological contrast & sunlit rim
+        let m_raw = fbm5(vec2<f32>(az_h * 4.4 - 3.1, 1.85));
+        let m_sharp = mix(m_raw, smoothstep(0.28, 0.62, m_raw) * 0.85, mesa_w * 0.60);
+        let h_mid = (0.010 + 0.068 * ridge_scale) * m_sharp;
+        if (view_dir.y < h_mid) {
+            let ridge_rim = smoothstep(h_mid - 0.010, h_mid, view_dir.y);
+            var mid_col = mix(biome.ground_slope.rgb * 0.42, biome.ground_main.rgb * 0.34, 1.0 - ridge_scale * 0.6);
+            mid_col = mid_col * (0.65 + 0.55 * sun_side) + alpenglow * ridge_rim * 0.28;
+            col = mix(mid_col, dust_warm, 0.44);
+        }
+
+        // Near foothill / forest-belt silhouette (~14 km)
+        let n_raw = fbm5(vec2<f32>(az_h * 8.2 + 5.4, 3.20));
+        let h_near = (0.005 + 0.032 * ridge_scale) * n_raw;
+        if (view_dir.y < h_near) {
+            let near_col = biome.ground_main.rgb * (0.28 + 0.24 * sun_side);
+            col = mix(near_col, dust_warm, 0.26);
+        }
+    }
+
+    // 5. Biome-reactive horizon aerial perspective + low-altitude Harmattan dust / coastal sea-mist bands
+    let haze = pow(1.0 - elev, 4.2);
+    let mist_uv = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 1.8 + scene.time_params.x * 0.0025, elev * 14.0);
+    let mist_band = smoothstep(0.32, 0.78, fbm5(mist_uv)) * pow(1.0 - elev, 5.5) * 0.24;
+    col = mix(col, dust_warm, clamp(haze * clamp(0.62 * biome.sky_zenith.w, 0.30, 0.88) + mist_band, 0.0, 0.92));
+    if (view_dir.y < 0.0) {
+        col = dust_warm;
+    }
+
+    // 6. Weather: slanting rain shafts / drifting snow veils at all altitudes
     let precip_sky = camera.camera_position.w;
     if (precip_sky > 0.05) {
         // Slanting distant rain curtains descending from storm clouds to horizon
@@ -316,8 +398,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Subtle crisp solar aureole (suppressed under heavy rain/snow/overcast)
-    let sun_core = pow(sun_cos, 180.0) * 0.18 + pow(sun_cos, 16.0) * 0.05;
+    let sun_core = pow(sun_cos, 220.0) * 0.28 + pow(sun_cos, 18.0) * 0.07;
     let precip_suppress = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
-    col += scene.sun_color_intensity.rgb * sun_core * (1.0 - dens * 0.75) * precip_suppress;
+    col += scene.sun_color_intensity.rgb * sun_core * (1.0 - dens * 0.75) * precip_suppress * smoothstep(-0.04, 0.06, sun_dir.y);
     return output_color(col);
 }

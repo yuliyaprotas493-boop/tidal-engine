@@ -40,6 +40,7 @@ struct BiomeUniform {
     sky_horizon: vec4<f32>,
     sky_zenith: vec4<f32>,
     bounce_and_tint: vec4<f32>,
+    biome_fx: vec4<f32>,
 };
 @group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
@@ -197,6 +198,35 @@ fn fbm3(p: vec2<f32>) -> f32 {
     return acc;
 }
 
+
+// V26: Compact 3x3 Voronoi cellular metric -> vec3(d1, edge_dist = d2 - d1, cell_hash)
+fn voronoi_cell(p: vec2<f32>) -> vec3<f32> {
+    let n = floor(p);
+    let f = fract(p);
+    var md1 = 8.0;
+    var md2 = 8.0;
+    var cid = 0.0;
+    for (var j: i32 = -1; j <= 1; j++) {
+        for (var i: i32 = -1; i <= 1; i++) {
+            let g = vec2<f32>(f32(i), f32(j));
+            let cell = n + g;
+            let o = vec2<f32>(hash21(cell), hash21(cell + vec2<f32>(41.7, 17.3)));
+            let r = g + o - f;
+            let d = dot(r, r);
+            if (d < md1) {
+                md2 = md1;
+                md1 = d;
+                cid = o.x;
+            } else if (d < md2) {
+                md2 = d;
+            }
+        }
+    }
+    let d1 = sqrt(md1);
+    let d2 = sqrt(md2);
+    return vec3<f32>(d1, d2 - d1, cid);
+}
+
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
@@ -313,9 +343,82 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let glint_broad = pow(ndoth, 28.0) * 0.12;
     water_color += scene.sun_color_intensity.rgb * (glint_tight + glint_broad) * scene.sun_color_intensity.w * shad;
 
-    // 4. Subtle near-shore water-lap micro-foam
+    // 4. V26: Crystal coastal caustics & wind-driven whitecap foam (Adriatic / Alpine)
+    let clarity_pos = max(biome.biome_fx.w, 0.0);
+    if (clarity_pos > 0.15) {
+        let vc1 = voronoi_cell(wp.xz * 0.65 + vec2<f32>(t * 0.16, -t * 0.12));
+        let vc2 = voronoi_cell(wp.xz * 0.92 + vec2<f32>(-t * 0.13, t * 0.19));
+        let c_net = (1.0 - smoothstep(0.0, 0.16, vc1.y)) * (1.0 - smoothstep(0.0, 0.18, vc2.y));
+        let crystal_caustic = c_net * (1.0 - smoothstep(0.04, 0.48, depth)) * clarity_pos * aa;
+        water_color += shallow_lin * crystal_caustic * 0.95 * (0.4 + 0.6 * shad);
+        // Open-water whitecap crests on gusty swells
+        let crest = smoothstep(0.66, 0.86, h0 * wind_gust) * smoothstep(0.18, 0.55, depth) * clarity_pos * 0.42;
+        water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.90, 0.94, 0.96)) * (hemi + sun_direct(ndotl) * shad), crest);
+    }
+
+    // 5. V26: Wadden Sea dendritic tidal mudflat fingers, silt plumes & marsh duckweed
+    let marsh_w = max(-biome.biome_fx.w, 0.0);
+    if (marsh_w > 0.15) {
+        let warp_m = fbm3(wp.xz * 0.022 + vec2<f32>(5.1, -3.7));
+        let dendritic = abs(fbm3(wp.xz * 0.065 + vec2<f32>(warp_m * 2.6, -warp_m * 2.1)) * 2.0 - 1.0);
+        let tidal_creek = 1.0 - smoothstep(0.02, 0.16, dendritic);
+        let bar_n = fbm3(wp.xz * 0.045 + vec2<f32>(3.4, -7.1));
+        let tidal_ripple = 0.5 + 0.5 * sin(wp.x * 1.8 + wp.z * 0.9 + bar_n * 6.0);
+        let mudflat_mask = smoothstep(0.44, 0.70, bar_n + (0.38 - depth) * 1.18) * (1.0 - smoothstep(0.24, 0.52, depth)) * (1.0 - tidal_creek * 0.82) * marsh_w;
+        let mud_albedo = mix(biome.ground_low.rgb * 0.78, biome.ground_high.rgb * 0.74, tidal_ripple * 0.55);
+        let mud_wet_spec = pow(ndoth, 42.0) * 0.28 * shad + sky_refl * 0.26;
+        let mud_lit = mud_albedo * (hemi + sun_direct(ndotl) * shad) + mud_wet_spec;
+        water_color = mix(water_color, mud_lit, clamp(mudflat_mask * 0.90, 0.0, 0.92));
+        let duck_n = fbm3(wp.xz * 0.42 + vec2<f32>(t * 0.02, -t * 0.01));
+        let duck_mask = smoothstep(0.64, 0.82, duck_n) * (1.0 - smoothstep(0.08, 0.34, depth)) * marsh_w * 0.48;
+        let duck_col = srgb_to_linear(vec3<f32>(0.24, 0.34, 0.14)) * (hemi + sun_direct(ndotl) * shad);
+        water_color = mix(water_color, duck_col, duck_mask);
+    }
+
+    // 6. V25: Sahara cracked salt-pan / sabkha & Sahel braided sandbars (ends 'Finland lake in desert' illusion)
+    let arid_w = biome.biome_fx.x;
+    if (arid_w > 0.22) {
+        let sabkha_n = fbm3(wp.xz * 0.032 + vec2<f32>(-9.2, 4.8));
+        // Deepest pockets stay oasis water; shallow/mid basins become sun-baked cracked salt-pan / braided silt
+        let dry_thresh = mix(0.22, 0.68, arid_w);
+        let sabkha_mask = (1.0 - smoothstep(dry_thresh - 0.18, dry_thresh + 0.14, depth + (sabkha_n - 0.5) * 0.24)) * smoothstep(0.22, 0.65, arid_w);
+        if (sabkha_mask > 0.01) {
+            let crack_v = voronoi_cell(wp.xz * 0.52);
+            let crack_line = 1.0 - smoothstep(0.015, 0.085, crack_v.y);
+            let salt_rim = smoothstep(0.06, 0.20, crack_v.y) * (1.0 - smoothstep(0.20, 0.42, crack_v.y));
+            let silt_base = mix(biome.ground_main.rgb * 1.04, biome.ground_high.rgb * 1.12, sabkha_n);
+            let salt_crust = srgb_to_linear(vec3<f32>(0.86, 0.82, 0.74));
+            var dry_col = mix(silt_base, salt_crust, salt_rim * 0.45 * arid_w);
+            dry_col *= mix(1.0, 0.46, crack_line * 0.85);
+            // Crystalline salt-crust micro-glint
+            let salt_glint = pow(max(dot(vec3<f32>(0.0, 1.0, 0.0), half_v), 0.0), 90.0) * step(0.84, noise2(wp.xz * 8.5)) * 0.35 * arid_w * aa;
+            let dry_lit = dry_col * (hemi + sun_direct(max(sun_dir.y, 0.0)) * shad) + scene.sun_color_intensity.rgb * salt_glint;
+            water_color = mix(water_color, dry_lit, clamp(sabkha_mask * 0.96, 0.0, 0.98));
+        }
+    }
+
+    // 7. V26: Arctic drift-ice floes & Alpine glacial shore-ice shelf
+    let ice_w = biome.biome_fx.y;
+    if (ice_w > 0.35) {
+        let drift_uv = wp.xz * 0.085 + flow * (-t * 0.015);
+        let ice_v = voronoi_cell(drift_uv);
+        // Tundra: scattered drifting pack-ice floes; Alpine: shore-hugging crystalline glacial shelf
+        let shore_ice = 1.0 - smoothstep(0.08, 0.38, depth);
+        let floe_prob = mix(shore_ice * 0.92, clamp(0.38 + shore_ice * 0.55, 0.0, 0.92), smoothstep(0.80, 0.94, ice_w));
+        let has_floe = step(1.0 - floe_prob, ice_v.z);
+        let floe_body = smoothstep(0.04, 0.14, ice_v.y) * has_floe * smoothstep(0.35, 0.72, ice_w);
+        let cyan_rim = smoothstep(0.01, 0.06, ice_v.y) * (1.0 - smoothstep(0.06, 0.16, ice_v.y)) * has_floe * smoothstep(0.35, 0.72, ice_w);
+        if (floe_body > 0.01 || cyan_rim > 0.01) {
+            let snow_top = srgb_to_linear(vec3<f32>(0.88, 0.92, 0.96)) * (0.90 + 0.16 * noise2(wp.xz * 0.8));
+            let ice_cyan = srgb_to_linear(vec3<f32>(0.36, 0.74, 0.84));
+            let ice_lit = mix(ice_cyan, snow_top, floe_body) * (hemi * vec3<f32>(0.90, 0.96, 1.06) + sun_direct(max(sun_dir.y, 0.0)) * shad);
+            water_color = mix(water_color, ice_lit, clamp(max(floe_body * 0.96, cyan_rim * 0.72), 0.0, 0.96));
+        }
+    }
+
+    // 8. Subtle near-shore water-lap micro-foam (suppressed on dry salt-pans)
     let foam_n = noise2(wp.xz * 3.8 + vec2<f32>(t * 0.35, -t * 0.22));
-    let foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.58, 0.85, foam_n) * 0.28;
+    let foam = (1.0 - smoothstep(0.0, 0.045, depth)) * smoothstep(0.58, 0.85, foam_n) * 0.28 * (1.0 - arid_w * 0.75);
     water_color = mix(water_color, srgb_to_linear(vec3<f32>(0.78, 0.82, 0.80)) * (hemi + sun_direct(ndotl)), foam);
 
     water_color = apply_fog(water_color, wp);
