@@ -1,11 +1,11 @@
-import {roofIndex} from './passage-roofs.mjs'
+import {roofIndex,visibleSiteIndices} from './passage-roofs.mjs'
 import * as T from 'three'
 import {GLTFLoader} from '../flight-studio/lib/GLTFLoader.js'
 const west=25.84,east=26.075,south=58.92,north=59.05
 const inside=(lon,lat)=>lon>west+.0006&&lon<east-.0006&&lat>south+.0004&&lat<north-.0004
 const nx=(east-west)*111320*Math.cos((south+north)*Math.PI/360), nz=(north-south)*111320
 export function settlements(scene,uniforms,common,canvas,enabled){
- let collision=null
+ let collision=null,writeVisibility=null
  const unusedCast=uniforms.siteCast?.value;
  let caster=null
  function solarFootprint(renderer,p){
@@ -180,7 +180,7 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   g.setAttribute('position',new T.BufferAttribute(coords,3,true));g.setAttribute('uv',new T.BufferAttribute(anchors,2,true))
   active=new T.BufferAttribute(new Uint32Array(faces),1);active.setUsage(T.DynamicDrawUsage);g.setIndex(active);g.setDrawRange(0,0)
   model=new T.Mesh(g,material);model.frustumCulled=false;model.renderOrder=-1;scene.add(model)
-  groups=cells;bank=indices;collision=roofIndex(coords,anchors,bank,groups);canvas.dataset.village='ready'
+  groups=cells;bank=indices;writeVisibility=visibleSiteIndices(groups,bank,active);collision=roofIndex(coords,anchors,bank,groups);canvas.dataset.village='ready'
  }
  function update(lon,lat,yaw){
   if(!enabled||disposed)return
@@ -192,17 +192,11 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   const key=Math.floor(x/125)+'/'+Math.floor(z/125)+'/'+Math.round(yaw*12);
   if(key===last)return
   last=key
-  let end=0;const ex=Math.sin(yaw),ez=-Math.cos(yaw)
-  for(const t of groups){
-   const dx=t.x-x,dz=t.z-z,depth=dx*ex+dz*ez,cross=dx*ez-dz*ex;
-   if(depth< -900||dx*dx+dz*dz>3900*3900||Math.abs(cross)>1500+Math.max(0,depth)*1.05)continue
-   active.array.set(bank.subarray(t.start,t.start+t.count),end);end+=t.count
-  }
-  active.clearUpdateRanges();active.addUpdateRange(0,end);active.needsUpdate=true;model.geometry.setDrawRange(0,end);model.visible=end>0
+  const end=writeVisibility(x,z,yaw);model.geometry.setDrawRange(0,end);model.visible=end>0
   canvas.dataset.siteTriangles=String(end/3)
  }
  function unload(){
-  ++epoch;collision=null;if(caster){caster.g.dispose();caster.mat.dispose();caster.target.dispose();caster=null;uniforms.siteCast.value=unusedCast;uniforms.siteCastPower.value=0;delete canvas.dataset.shadowBuilds}abort?.abort();abort=null;asked=false;retry=0;bank=active=null;groups=[];last='';
+  ++epoch;collision=null;writeVisibility=null;if(caster){caster.g.dispose();caster.mat.dispose();caster.target.dispose();caster=null;uniforms.siteCast.value=unusedCast;uniforms.siteCastPower.value=0;delete canvas.dataset.shadowBuilds}abort?.abort();abort=null;asked=false;retry=0;bank=active=null;groups=[];last='';
   if(model){scene.remove(model);model.geometry.dispose();model=null}
   delete canvas.dataset.village;delete canvas.dataset.siteTriangles;
  }
