@@ -4,7 +4,7 @@
 import * as T from 'three'
 import {copyRig} from '../flight-studio/flock.js'
 const expected=['Plumage / hand-painted contours','Inner coverts','Rachis','Bill nail','Tarsus and palm','Plumage / feather vane atlas','Covert field / matte continuous upper & underwing','Bill / keratin, tomia and nares','Eye / warm shadowed upper and lower lid','Eye / medial canthus','Eye / transparent film over umber iris','Scapulars and coverts']
-function build(source,bytes){
+export function readWingmateGeometry(source,bytes){
  const lookup=new Map();source.traverse(o=>{if(o.isSkinnedMesh)lookup.set(o.material.name,o)})
  const part=expected.map(name=>lookup.get(name));if(part.some(p=>!p))throw Error('incompatible bird material table')
  const v=new DataView(bytes);if(v.getUint32(0)!==0x574e4732||v.getUint32(4,true)!==part.length)throw Error('incompatible wingmate index table')
@@ -54,7 +54,7 @@ function plumage(part,alpha,dither){
 export function nearWingmates(layer,bytes,dither){
  const asset=layer.companionSource
  if(!asset)throw Error('shared source bird not loaded')
- const resources=build(asset.scene,bytes),actors=new Map()
+ const resources=readWingmateGeometry(asset.scene,bytes),actors=new Map()
  // Draw visible companions first; do not let an optional accelerator delay a frame.
  const setting=new URLSearchParams(location.search).get('boneCore');
  let core=null,closed=false,firstBird=null,launched=false,scheduled=false;

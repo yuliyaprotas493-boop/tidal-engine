@@ -1,14 +1,21 @@
 <!doctype html><meta charset="utf-8"><title>Riisa · measured terrain · Rust/WebGPU migration test</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}body{background:#151c1d;color:#eef2ed;font:16px/1.5 system-ui;margin:1em}canvas{display:block;width:min(100%,720px);background:#b5c5ce;aspect-ratio:16/9}input,button{font:inherit}details{max-width:60em}</style>
 <canvas id="map" width="720" height="405"></canvas><nav id="buttons"></nav><div id="status">正在加载公开测绘图层…</div>
-<details><summary>实测地形，不是完成版游戏</summary>地表来自爱沙尼亚土地与空间发展局的5米激光测量裸地DTM（垂直基准EH2000）、ETAK水岸；ESA WorldCover 2021提供标称10米地类。区域有限，窗口以外不编造地形。这一阶段验证Rust/WASM、一个wgpu设备、WGSL真实三维网格及同镜位；天空共用正式辐亮度表与云图，水面使用官方岸线和菲涅耳反射。林冠、飞鸟与操控尚未迁移；云和水波是教学模拟，不是2014年的天气观测。</details>
+<details><summary>实测地形，不是完成版游戏</summary>地表来自爱沙尼亚土地与空间发展局的5米激光测量裸地DTM（垂直基准EH2000）、ETAK水岸；ESA WorldCover 2021提供标称10米地类。区域有限，窗口以外不编造地形。这一阶段验证Rust/WASM、一个wgpu设备、WGSL真实三维网格及同镜位；天空共用正式辐亮度表与云图，水面使用官方岸线和菲涅耳反射。林木遵循正式场景的分布规则，并不代表每一株树的实测位置；可在测绘范围内手动飞行。白额雁按需载入；这一实验尚未复现成熟版的全部天气、林冠光照与跟拍表现；云和水波是教学模拟，不是2014年的天气观测。</details>
+<p><button id="fly" disabled>试飞实地</button> 空格升、Shift 降、A/D 转弯、W/S 调速。暂停后可重新选择镜位。</p>
+<p><button disabled id="bird">载入真实骨架白额雁</button><span id="birdStatus"></span></p>
+<script type="importmap">{"imports":{"three":"../flight-studio/lib/three.module.min.js"}}</script>
 <script type="module">
 import init,{open_survey_pilot as open} from './geo-pilot-pkg/passage_geo_pilot.js';import {skyView} from './passage-skylight.js';
+import {attachSurveyFlight} from './geo-pilot-flight.mjs';
+import {makeWoodSites} from './geo-wood-sites.mjs';
 import {readStudyClasses} from './study-cover.mjs';
-import {decodeRows,sheets} from './survey-ground.mjs';
+import {decodeRows,sheets,localHeight} from './survey-ground.mjs';
 const status=document.querySelector('#status');
+
 async function local(url){const res=await fetch(url,{credentials:'omit'});if(!res.ok)throw Error('Cannot load '+url+' ('+res.status+')');return res}
 try{
+if(!navigator.gpu)throw Error("此浏览器无WebGPU，请返回正常游玩入口。");
 const truth=await(await local('./geo-pilot-poses.json')).json();
 await init();const buf=new Uint8Array(await new Response((await local('./riisa-ground.bin.gz')).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 const spec=sheets.find(s=>s.key==='riisa'),n=spec.W*spec.H;
@@ -16,7 +23,18 @@ const raw=decodeRows(buf.subarray(0,2*n),spec),z=new Uint8Array(n),bank=new Uint
 for(let i=0;i<n;i++){z[i]=raw[2*i];bank[i]=raw[2*i+1]}
 const land=await readStudyClasses();
 const mi=await createImageBitmap(await(await local('./surface.png')).blob(),{colorSpaceConversion:'none'});if(mi.width!==1536||mi.height!==1536){mi.close();throw Error('Unexpected material atlas dimensions')}const mc=new OffscreenCanvas(mi.width,mi.height);const mctx=mc.getContext('2d',{willReadFrequently:true});mctx.translate(0,mi.height);mctx.scale(1,-1);mctx.drawImage(mi,0,0);mi.close();const mat=new Uint8Array(mctx.getImageData(0,0,mc.width,mc.height).data.buffer);const lut=new Uint8Array(48*32*4), sky=skyView(lut);
-let render=await open(document.querySelector('#map'),z,bank,land,mat);globalThis.show=(k,cull=true)=>{const changed=sky(truth[k].camera[7],truth[k].camera[2]); window.tris=render.present(truth[k].camera,truth[k].optical,changed?lut:new Uint8Array(0),cull);status.textContent='里萨实地：'+truth[k].agl+' 米净空 · 共用正式追镜矩阵 · Rust/WebGPU：地形、天空和水';document.body.dataset.pose=''+k};
-for (const [k,p] of truth.entries()){let b=document.createElement('button');b.textContent=p.agl+' 米';b.onclick=()=>show(k);document.querySelector('#buttons').append(b)};show(0);document.body.dataset.ready='yes';
+let wood=await makeWoodSites(raw,spec,land,buf.subarray(2*n)),render=await open(document.querySelector('#map'),z,bank,land,mat,wood.pixels,wood.grain);const geom=wood.geometry();render.set_template(geom.v,geom.idx);let prev,lastClose;const empty=new Float32Array(0),none=new Uint8Array(0);globalThis.woodEnabled=true;let hero,lastView;const activeBird=document.querySelector('#bird'),birdStatus=document.querySelector('#birdStatus');
+ const start={lon:24.9718,lat:58.49247};start.ground=localHeight(raw,spec,(start.lon-spec.w)/(spec.e-spec.w),(start.lat-spec.s)/(spec.n-spec.s),spec.base,1);
+ function subjectAt(k){return {...start,altitude:start.ground+truth[k].agl,yaw:truth[k].camera[3],time:.21,glide:.15}}
+ function draw(camera,optical,cull=true,subject=null){subject??=subjectAt(Number(document.body.dataset.pose)||0);lastView=[camera,optical,cull,subject];if(hero){if(globalThis.heroHidden)hero.hide();else document.body.dataset.poseBackend=hero.frame(camera,subject);}
+ const sites=wood.instances(camera,window.testIndividualOnly===true);document.body.dataset.far=sites.farGroups;document.body.dataset.culled=sites.culled;
+ const close=window.woodEnabled&&window.testIndividualOnly!==true&&window.testNoBark!==true?wood.physical(camera):empty;
+ if(!lastClose||lastClose.length!==close.length||!close.every((v,i)=>v===lastClose[i])){document.body.dataset.solid=render.set_physical(close);lastClose=close;}const marker=window.woodEnabled?sites:null;if(marker!==prev){window.submitted=render.set_wood(marker?marker.data:empty);prev=marker;}
+ document.body.dataset.stems=window.submitted;document.body.dataset.excluded=sites.rejectedWet+':'+sites.rejectedNonTree;
+ const changed=sky(camera[7],camera[2]); window.tris=render.present(camera,optical,changed?lut:none,cull);}
+let stop=()=>{};globalThis.show=(k,cull=true)=>{stop();draw(truth[k].camera,truth[k].optical,cull,subjectAt(k));status.textContent='里萨实地：'+truth[k].agl+' 米净空 · 共用正式追镜矩阵 · Rust/WebGPU：地形、树林、天空和水';document.body.dataset.pose=''+k};
+for (const [k,p] of truth.entries()){let b=document.createElement('button');b.textContent=p.agl+' 米';b.onclick=()=>show(k);document.querySelector('#buttons').append(b)};show(0);stop=attachSurveyFlight({truth,raw,spec,draw,subjectAt});
+ activeBird.disabled=false;activeBird.onclick=async()=>{activeBird.disabled=true;try{if(!hero){birdStatus.textContent='正在读取正式鸟模…';hero=await(await import('./geo-hero.mjs')).loadHero(render);document.body.dataset.hero=JSON.stringify({triangles:hero.tris,parts:hero.primitives,maps:hero.maps});globalThis.heroHidden=false}else globalThis.heroHidden=!globalThis.heroHidden;draw(...lastView);birdStatus.textContent=globalThis.heroHidden?'已隐藏白额雁':'共用当前地形深度与太阳光，原始62骨白额雁';activeBird.textContent=globalThis.heroHidden?'显示白额雁':'隐藏白额雁'}catch(e){hero?.dispose();hero=null;render.reset_bird();delete document.body.dataset.hero;birdStatus.textContent='载入白额雁失败：'+e;document.body.dataset.birdError=String(e)}finally{activeBird.disabled=false}}
+ document.body.dataset.ready='yes';
 }catch(e){status.textContent='当前设备无法运行该WebGPU实验：'+e;document.body.dataset.error=String(e)}
 </script>

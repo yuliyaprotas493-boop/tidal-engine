@@ -1,7 +1,7 @@
 import {groundPathExtinction,cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
-import {surveyGround,surveyShader,combinedFootprints} from './survey-ground.mjs'
+import {surveyGround,surveyShader,combinedFootprints,remeshSurveyFan} from './survey-ground.mjs'
 import {terrainRoofBound} from './eye-broadphase.mjs'
 import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {settlements} from './passage-settlement.js'
@@ -236,7 +236,7 @@ void main(){
 
 const ground=`
 ${studyHabitatGLSL}
-uniform sampler2D landmarks,siteRoad;uniform vec4 roadRect;uniform float landmarkReady;
+uniform sampler2D fieldOptics,landmarks,siteRoad;uniform float opticalReady;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
 void main(){
  vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
@@ -327,7 +327,28 @@ void main(){
  vec3 cropColour=mix(vec3(.087,.149,.063),vec3(.305,.245,.12),parcel);
  cropColour*=.67+.47*textureFine+.22*coarse+
              .083*(fieldGrain-.5)*(1.-smoothstep(.0015,.015,footprintKm));
- c=mix(c,cropColour,farm*.77);
+ float photoMix=0.;
+ if(opticalReady>.001&&farm>.001){
+  vec2 fuv=(uv0-vec2((25.961-15.)/18.,(58.978-51.)/9.))*vec2(18./.065,9./.044);
+  vec2 edge=min(fuv,1.-fuv);float margin=min(edge.x,edge.y);
+  if(margin>.0){
+   // Only mapped fields. Modern colour proportions are a visual reference; the pixels are not spectral reflectance or historic evidence.
+   // Read the nearest integrated optical footprint, not an unfiltered photo pasted onto the ground.
+   vec3 evidence=texture2D(fieldOptics,fuv,.35).rgb;
+   float brightness=max(dot(evidence,vec3(.24,.67,.09)),.001);
+   vec3 chroma=mix(vec3(1.),clamp(evidence/brightness,vec3(.57),vec3(1.36)),.88);
+   float baseLum=.086+.196*smoothstep(.28,.69,brightness);
+   vec3 model=pow(chroma,vec3(1.56))*baseLum;
+   if(footprintKm<.0008){
+    vec2 metres=lu*vec2(13494.,14455.);
+    float tilth=texture2D(grainMap,metres*vec2(10.1,14.8)/512.).r;
+    model*=1.+.18*(tilth-.5)*(1.-smoothstep(.000065,.0008,footprintKm));
+   }
+   photoMix=opticalReady*smoothstep(.005,.045,margin)*(1.-smoothstep(6.,9.,dist));
+   cropColour=mix(cropColour,model,photoMix*.94);
+  }
+ }
+ c=mix(c,cropColour,farm*mix(.77,.96,photoMix));
  c=mix(c,mix(vec3(.22,.184,.154)*(.6+fine),vec3(.20,.197,.158)*(.77+.34*fine),localMap),town*(1.-.45*localMap));
 
  road=localMap*smoothstep(.03,.64,marks.b);
@@ -826,6 +847,32 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  // The optional self-hosted survey is selected from fixed public tutorial
  // bounds. No device position or private tracking point leaves this site.
+ // The chart already ships this *fixed*, public orthophoto. Fetch it only after the survey exists;
+ // reuse the HTTP cache and one filtered, low-resolution visual texture. No coordinates in its URL.
+ un.fieldOptics={value:mask};un.opticalReady={value:0};
+ let fieldT=null,fieldAbort=null,retryField=0,loadedField=0;
+ function clearField(){
+  fieldAbort?.abort();fieldAbort=null;fieldT?.image.close?.();fieldT?.dispose();fieldT=null;
+  un.fieldOptics.value=mask;un.opticalReady.value=0;delete canvas.dataset.fieldOptics
+ }
+ function sampleField(lon,lat,still){
+  if(!publicTeaching||alpine||globalThis.maps||!/^https?:/.test(import.meta.url))return;
+  // Hysteresis: don't drop a visible parcel just because the bird crossed the photo boundary.
+  if(lon<25.80||lon>26.18||lat<58.89||lat>59.11){if(fieldT||fieldAbort)clearField();return}
+  const now=performance.now();
+  if(fieldT){un.opticalReady.value=still?1:Math.min(1,(now-loadedField)/900);return}
+  if(lon<25.93||lon>26.057||lat<58.96||lat>59.04||fieldAbort||now<retryField||!un.landmarkReady.value)return;
+  const ctl=new AbortController();fieldAbort=ctl;
+  fetch(new URL('./cartography/topo/koeru.webp',import.meta.url),{signal:ctl.signal,credentials:'omit',referrerPolicy:'no-referrer'})
+  .then(r=>{if(!r.ok)throw Error('public field reference unavailable');return r.blob()})
+  .then(blob=>createImageBitmap(blob,{resizeWidth:379,resizeHeight:498,resizeQuality:'high',imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'}))
+  .then(img=>{
+   if(disposed||ctl.signal.aborted){img.close();return}
+   const tex=new T.Texture(img);tex.flipY=false;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;
+   tex.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy());tex.needsUpdate=true;
+   fieldT=tex;loadedField=performance.now();un.fieldOptics.value=tex;canvas.dataset.fieldOptics='koeru-photo-study';mapReady()
+  }).catch(()=>{if(!ctl.signal.aborted)retryField=performance.now()+30000}).finally(()=>{if(fieldAbort===ctl)fieldAbort=null})
+ }
  un.landmarks={value:mask};un.landmarkReady={value:0}
  let siteMap=null,siteRequested=false,seenAt=-Infinity,epoch=0,retry=0
  function requestSite(lon,lat){
@@ -845,7 +892,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   new T.TextureLoader().load(url,t=>{
    if(disposed||id!==epoch){t.dispose();return}
    siteMap=t;t.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy())
-   un.landmarks.value=t;un.landmarkReady.value=1;canvas.dataset.survey='ready'
+   un.landmarks.value=t;un.landmarkReady.value=1;canvas.dataset.survey='ready';mapReady()
   },undefined,()=>{if(id===epoch){siteRequested=false;retry=performance.now()+30000}})
  }
  // Small directional sky-view table reuses the Atlas physical_sky terms.
@@ -900,13 +947,16 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     solarBearing=world(vec2(sun.x,-sun.z));
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
- surface(new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132),`
+ const floorGeometry=new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132);
+ let surveyGrid=false;
+ surface(floorGeometry,`
  varying vec3 v;
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
   float r=mix(.02,.00035,handNear)+uv.y*uv.y*53.;
-  vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+mix(.95,.040,handNear),r*.45),r);
+  float margin=mix(.95,.040,handNear);
+  vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+margin,r*.45)+position.z*margin,r);
   vec2 st=mapUV(p);
   float h=groundHeight(st,p)*.001;
   ${alpine?` vec2 raw=textureLod(biomes,st,0.).ba*255.-128.;
@@ -1020,7 +1070,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
-  survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);street.update(p)
+  survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);sampleField(p.lon,p.lat,p.inspectFrame===true);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -1114,6 +1164,18 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   // Road detail is projected from the actual chase eye, not the immutable bird anchor.
   if(un.roadRect.value.z>0.)un.roadPhase.value.set((un.origin.value.x*1032114.182)%2048,(un.origin.value.y*1001880.)%2048);
   un.eye.value=subjectHeight+chase.eye.up
+  if(publicTeaching&&!alpine){
+   // No high-resolution reallocation across the regional map, on private
+   // flight, or before the actual public sheet is staged. Spatial hysteresis
+   // avoids uploads every time a pilot hovers on the survey perimeter.
+   const box=un.publicRect.value,at=un.origin.value,ex=(at.x-box.x)*box.z,ey=(at.y-box.y)*box.w;
+   // At steep aerial viewing angles the 950 m lateral guard can be visible.
+   // Preserve its full width and sampling. The denser fan is a hand-flight LOD,
+   // not an attempt to solve high-altitude map resolution by moving vertices.
+   const close=un.handNear.value>(surveyGrid ? .96 : .995);
+   const finer=close&&!!survey.revision&&Math.min(ex,ey,1-ex,1-ey)>(surveyGrid ? .003 : .015);
+   if(finer!==surveyGrid){surveyGrid=finer;remeshSurveyFan(floorGeometry,surveyGrid)}
+  }
   p.renderEye=chase // reusable render-only receipt; not a measured point, never serialized
   if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
   if(updateDome(up,un.eye.value))dome.needsUpdate=true
@@ -1194,7 +1256,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

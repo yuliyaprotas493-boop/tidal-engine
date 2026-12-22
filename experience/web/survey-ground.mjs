@@ -108,3 +108,36 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
   ceiling(w,s,e,n){const a=active?.s;return a&&w<a.e&&e>a.w&&s<a.n&&n>a.s?a.base+a.step*255:-Infinity},
   dispose(){disposed=true;clear();stub.dispose()}}
 }
+// The fan descends from the eye to 53 km. A rectangular 96×132 grid wasted most
+// of its near vertices across the spare width and stepped ~70 m forward at 400 m.
+// Reuse its *existing* position/UV/index buffers; this pass never adds a draw or
+// texture sample. Every region at/after legacy row 26 uses the original triangles.
+export function remeshSurveyFan(mesh, detailed){
+ const nx=96, ny=132, join=26, M=76, pos=mesh.attributes.position,uv=mesh.attributes.uv;
+ const idx=mesh.index.array, rows=[];let nv=0,nt=0;
+ function makeRow(n,t,warp){
+  const start=nv;rows.push([start,n]);
+  for(let x=0;x<=n;x++){
+   const u=x/n,a=2*u-1;uv.setXY(nv,u,t);
+   // Z is an unused attribute slot of this screen-facing geographic fan: it
+   // redistributes only its lateral safety margin; never changes a DTM height.
+   pos.setXYZ(nv++,u-.5,t-.5,warp?.5*warp*(a*a*a-a):0);
+  }
+ }
+ if(detailed)for(let i=0;i<M;i++){
+  const f=i/M, e=Math.min(1,(1-f*f)/.23);makeRow(32,join*f/ny,e*e*(3-2*e));
+ }
+ for(let k=detailed?join:0;k<=ny;k++)makeRow(nx,k/ny,0);
+ // Preserve the original winding, diagonal and far-to-near submission order.
+ // Stitch the one 32→96 transition exactly. Each shared edge has two faces.
+ function tri(a,b,c){idx[nt++]=a;idx[nt++]=b;idx[nt++]=c}
+ for(let i=rows.length-2;i>=0;i--){
+  const [l,n]=rows[i],[h,m]=rows[i+1],mul=m/n;
+  for(let j=0;j<n;j++){
+   for(let k=0;k<mul;k++)tri(h+j*mul+k,l+j,h+j*mul+k+1);
+   tri(l+j,l+j+1,h+(j+1)*mul);
+  }
+ }
+ mesh.setDrawRange(0,nt);mesh.index.needsUpdate=true;uv.needsUpdate=true;pos.needsUpdate=true;
+ return {vertices:nv,triangles:nt/3};
+}
