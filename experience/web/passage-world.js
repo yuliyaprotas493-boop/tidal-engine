@@ -1,4 +1,4 @@
-import {passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {flightBudget,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
@@ -56,9 +56,10 @@ void main(){
  vec2 grid=vec2(atan(q.x,q.z),asin(clamp(q.y,-1.,1.)))*108.;
  float seed=rnd(floor(grid));
  float radius=length(fract(grid)-.2-.6*vec2(rnd(floor(grid)+4.),rnd(floor(grid)+9.)));
- float aa=clamp(fwidth(grid.y),.035,.27);
+ vec2 pixel=fwidth(grid);
+ float aa=clamp(max(pixel.x,pixel.y),.035,.27);
  float stars=step(.973,seed)*(1.-smoothstep(.015,.065+aa,radius))*.09/aa;
- stars*=smoothstep(.022,.136,h)*(1.-daylight)*(1.-twilight*.93)*(.22+.22*seed);
+ stars*=(1.-smoothstep(.3,.83,max(pixel.x,pixel.y)))*smoothstep(.022,.136,h)*(1.-daylight)*(1.-twilight*.93)*(.22+.22*seed);
  // 两个独立高度的云层。薄云透光，低云底部保留冷色。
  vec2 base=groundKm(origin);
  vec2 slope=bearing/(.074+h);
@@ -91,7 +92,8 @@ void main(){
  vec2 uv0=mapUV(vec2(v.x,-v.z)),p=groundKm(uv0);
  vec3 d=normalize(v);
  float dist=length(v);
- float grain=1.-smoothstep(.008,.09,length(fwidth(p)));
+ float footprintKm=length(fwidth(p));
+ float grain=1.-smoothstep(.008,.09,footprintKm);
  float fine=mix(.5,noise(p*32.),grain),coarse=noise(p*.91);
  vec2 bend=vec2(noise(p*4.),noise(p*6.+7.))-.5;
  // 湖岸保留分类约束，低频曲折叠加近景小尺度侵蚀。
@@ -113,7 +115,7 @@ void main(){
  float grove=texture2D(materials,p*.116).g;
  vec3 fieldColor=mix(vec3(.038,.069,.055),vec3(.37,.265,.159),soil*soil);
  float rows=.5+.5*cos(160.*p.x+48.*p.y+11.*drift.x);
- fieldColor*=.73+.38*textureFine+.14*coarse+.082*rows*(1.-smoothstep(.008,.029,length(fwidth(p))))*smoothstep(.32,.61,soil);
+ fieldColor*=.73+.38*textureFine+.14*coarse+.082*rows*(1.-smoothstep(.008,.029,footprintKm))*smoothstep(.32,.61,soil);
  vec3 c=mix(vec3(.133,.152,.094),fieldColor,smoothstep(.1,.87,layers.a));
  float leaf=clamp(.7*textureFine+.43*grove+.18*coarse-.16,0.,1.);
  vec3 canopy=mix(vec3(.012,.022,.029),vec3(.127,.174,.135),leaf*leaf);
@@ -148,18 +150,19 @@ void main(){
  vec2 footprint=fwidth(streets);
  if(town>0.&&daylight<1.){
  float lamps=smoothstep(.74,.91,textureLod(grainMap,(p*44.+.5)/512.,0.).r)*grain+.058*(1.-grain);
- lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,0.).r);
+ lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,log2(max(1.,footprintKm*6.))).r);
  // 居住区内的光点按像素足迹展宽。远处只保留微光。
  vec2 lampCell=floor(streets);
  vec2 centre=.5+.41*(vec2(rnd(lampCell),rnd(lampCell+7.))-.5);
  vec2 delta=fract(streets)-centre;
  float area=clamp(dot(footprint,footprint)*.09,.003,.18);
  float core=exp(-dot(delta,delta)/area)*min(1.,.024/area);
- float windows=core*step(.51,rnd(lampCell+19.));
+ // 单像素覆盖整条街区时切换到平均亮度，避免窗口随镜头跳闪。
+ float windows=mix(core*step(.51,rnd(lampCell+19.)),.032,smoothstep(.025,.089,footprintKm));
  c+=vec3(1.,.45,.13)*(lamps*.44+windows*1.22)*town*(1.-daylight);
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
- float waveLod=clamp(log2(max(1.,length(fwidth(p))*90.)),0.,5.);
+ float waveLod=clamp(log2(max(1.,footprintKm*90.)),0.,5.);
  if(layers.g>.17||wet>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
   vec3 refl=reflect(d,normalize(vec3(.015*bend.x+.032*ripple.x,1.,.016*bend.y+.035*ripple.y)));
@@ -349,7 +352,8 @@ export async function makeWorld(canvas){
  const trees=new T.InstancedBufferGeometry()
  // 实例共享林缘剪影，不再为每个树梢绘制重复的圆锥或圆顶。
  trees.setAttribute('position',new T.Float32BufferAttribute([
-  -1,0,0,1,0,0,1,1,0,-1,0,0,1,1,0,-1,1,0],3))
+  -1,0,0,1,0,0,1,1,0,-1,1,0],3))
+ trees.setIndex([0,1,2,0,2,3])
  const cells=new T.InstancedBufferAttribute(new Float32Array(2*groveCapacity),2)
  cells.setUsage(T.DynamicDrawUsage)
  trees.setAttribute('cell',cells)
@@ -366,7 +370,8 @@ export async function makeWorld(canvas){
   vec2 offset=(st-origin)/scaleUV;
   vec2 p=vec2(dot(offset,vec2(heading.y,-heading.x)),dot(offset,heading));
   float y=groundHeight(st,p)-eye;
-  float extent=(1.-smoothstep(1.3,2.57,length(offset)))*density;
+  // 低画质先缩短可见距离，近处林木保持原高。
+  float extent=1.-smoothstep(.62+.68*density,1.12+1.45*density,length(offset));
   // 不同地块的树高和受光变化，避免整片林地像复制出来的同一排树。
   float stand=texture2D(grainMap,st*3.2).r;
   vec4 edge=textureLod(biomes,st,0.);
@@ -399,15 +404,12 @@ export async function makeWorld(canvas){
   const x=Math.floor((p.lon-15)/18*width),y=Math.floor((60-p.lat)/9*height)
   return names[codes[y*width+x]]||'地表未知'
  }
- let quality=1,slow=0,fast=0,density=1,lag=0,previousStamp=null
+ const budget=flightBudget()
+ let density=1,lag=0,previousStamp=null
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
-  // 连续慢帧才降低内部像素数，界面与定位时钟保持原精度。
-  slow=elapsed>.048?slow+1:0
-  fast=elapsed>0&&elapsed<.024?fast+1:0
-  if(slow>=8){quality=Math.max(.46,quality*.78);slow=0}
-  if(fast>=150){quality=Math.min(1,quality+.08);fast=0}
-  density=T.MathUtils.damp(density,quality<.65?0:1,4,dt)
+  const quality=budget(elapsed)
+  density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
   // 航向只改变镜头和模型的相对位置，不写入历史定位。
   const bank=T.MathUtils.clamp(p.bank,-1,1)
@@ -439,8 +441,8 @@ export async function makeWorld(canvas){
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
-  trees.instanceCount=density<.015?0:visibleGroves(cells.array,codes,width,height,u,v,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value)
+  trees.instanceCount=visibleGroves(cells.array,codes,width,height,u,v,
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density)
   if(trees.instanceCount){
    cells.clearUpdateRanges()
    cells.addUpdateRange(0,trees.instanceCount*2)

@@ -197,3 +197,29 @@ test('短航段接长航段时过弯连续，左右倾斜回正，定位与里�
  assert.equal(b.lat,0)
  assert.ok(a.km<b.km&&b.km<c.km)
 })
+
+test('画质按窗口调整，偶发慢帧与暂停不降级，连续慢帧快速降级并逐级恢复',async()=>{
+ const {flightBudget}=await api
+ const read=flightBudget()
+ const play=(n,dt)=>Array.from({length:n},()=>read(dt)).at(-1)
+ read(.9)
+ assert.equal(play(7,.016),1)
+ play(7,.08)
+ assert.equal(read(0),1)
+ assert.equal(play(8,.12),.7)
+ assert.equal(play(8,.12),.46)
+ assert.equal(play(120,.016),.46)
+ assert.equal(play(80,.016),.58)
+ assert.equal(play(900,.016),1)
+})
+test('缩短林地绘制半径后保留相同的近景地理锚点',async()=>{
+ const {visibleGroves,groveCapacity}=await api
+ const out=new Float32Array(groveCapacity*2),codes=new Uint8Array(256).fill(10)
+ function collect(radius){
+  const n=visibleGroves(out,codes,16,16,.5,.5,1/1120,1/1000,.7,-.29,.03,1.6,560,radius)
+  return new Set(Array.from({length:n},(_,i)=>out[2*i]+','+out[2*i+1]))
+ }
+ const full=collect(2.57),low=collect(1.79)
+ assert.ok(low.size>100&&low.size<full.size)
+ for(const cell of low)assert.ok(full.has(cell))
+})

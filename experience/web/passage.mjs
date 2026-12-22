@@ -161,7 +161,7 @@ function jitter(x,y){
  // 给单精度坐标留出边界，避免在显卡上取整到相邻格。
  return .005+.99*((n^(n>>>16))>>>0)/4294967296
 }
-export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,aspect,eye){
+export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,aspect,eye,radius=2.57){
  const east=Math.sin(yaw),north=Math.cos(yaw)
  const cp=Math.cos(pitch),sp=Math.sin(pitch)
  const cr=Math.cos(roll),sr=Math.sin(roll)
@@ -170,18 +170,21 @@ export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,as
  let n=0
  // 高程在 0–510 米之间。预留树冠宽度、曲率和滚转引起的投影偏差。
  const below=eye*.001-.55
- const zMax=2.57*cp+Math.max(0,-sp)*(eye*.001+.02)
- if(below*cp+sp*2.57>zMax*f+.04+2.57*Math.abs(sr))return 0
- for(let i=cx-80;i<=cx+80;i++){
+ const zMax=radius*cp+Math.max(0,-sp)*(eye*.001+.02)
+ if(below*cp+sp*radius>zMax*f+.04+radius*Math.abs(sr))return 0
+ const extentX=Math.min(80,Math.ceil(radius*sx*31000)+1)
+ const extentY=Math.min(80,Math.ceil(radius*sy*28000)+1)
+ const limit=(radius+.08)**2
+ for(let i=cx-extentX;i<=cx+extentX;i++){
   const dx0=(i/31000-u)/sx
-  if(Math.abs(dx0)>2.62)continue
-  for(let j=cy-80;j<=cy+80;j++){
+  if(Math.abs(dx0)>radius+.05)continue
+  for(let j=cy-extentY;j<=cy+extentY;j++){
    const dy0=(j/28000-v)/sy
-   if(dx0*dx0+dy0*dy0>7.01||dx0*east+dy0*north<-.07)continue
+   if(dx0*dx0+dy0*dy0>limit||dx0*east+dy0*north<-.07)continue
    const a=(i+jitter(i,j))/31000,b=(j+jitter(i+8,j+8))/28000
    const dx=(a-u)/sx,dy=(b-v)/sy
    const front=dx*east+dy*north
-   if(front<0||dx*dx+dy*dy>6.61)continue
+   if(front<0||dx*dx+dy*dy>radius*radius+.0051)continue
    const right=dx*north-dy*east
    const depth=front*cp+Math.max(0,-sp)*(eye*.001+.02)
    const low=below*cp+front*sp
@@ -233,4 +236,29 @@ export function tourShot(progress){
  const i=Math.max(1,keys.findIndex(k=>k[0]>=t)),a=keys[i-1],b=keys[i]
  const u=(t-a[0])/(b[0]-a[0])
  return [1,2,3].map(j=>a[j]+(b[j]-a[j])*u*u*(3-2*u))
+}
+
+// 短窗口识别持续卡顿。慢速恢复，避免单帧抖动引起画布反复分配。
+export function flightBudget(){
+ const scales=[1,.84,.7,.58,.46]
+ let level=0,count=0,cost=0,fast=0
+ return seconds=>{
+  if(!(seconds>0)){
+   count=cost=fast=0
+   return scales[level]
+  }
+  cost+=Math.min(.14,seconds)
+  fast=seconds<.025?fast+seconds:0
+  if(++count===8){
+   if(cost>.32){
+    level=Math.min(scales.length-1,level+(cost>.72?2:1))
+    fast=0
+   }else if(fast>3){
+    level=Math.max(0,level-1)
+    fast=0
+   }
+   count=cost=0
+  }
+  return scales[level]
+ }
 }

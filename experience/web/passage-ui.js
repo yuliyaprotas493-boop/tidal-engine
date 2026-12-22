@@ -28,12 +28,13 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   box.classList.toggle('view-only',on)
   clean.textContent=on?'显示仪表':'观景'
   clean.setAttribute('aria-pressed',String(on))
+  if(!on&&render&&!running&&ms!==end&&box.open)redraw()
  }
  clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
  screen.ondblclick=()=>clean.click()
  function leave(){
   if(loading)return
-  cancelAnimationFrame(frame);play(false);scenery(false);clean.hidden=true;box.close()
+  cancelAnimationFrame(frame);play(false);box.close();scenery(false);clean.hidden=true
   if(localFile)return location.reload()
   boot(render?record:null,Math.round(ms))
  }
@@ -49,7 +50,9 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(ms===end){play(false);scenery(false)}
   clean.hidden=ms===end
   const stamp=Math.round(ms),p=route.at(stamp)
-  log(stamp)
+  // 全屏观景不重绘隐藏的高程图，恢复仪表或抵达终点时立即同步。
+  const panel=!box.classList.contains('view-only')
+  if(panel)log(stamp)
   if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
   if(p){
@@ -58,9 +61,11 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
    const cover=render(p,step.seconds,0,pitch,step.seconds)
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
-   const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
-   status.textContent=(companions?screen.dataset.wind+" · ":"")+label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
-   $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
+   if(panel){
+    const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
+    status.textContent=(companions?screen.dataset.wind+" · ":"")+label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
+    $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
+   }
   }else{status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}
   const encounter=notes.findLast(n=>n.ms<=ms)
   $('passageNote').textContent=p&&encounter&&ms-encounter.ms<1500000?new Date(encounter.ms).toISOString().slice(11,16)+' UTC · '+encounter.note:''
