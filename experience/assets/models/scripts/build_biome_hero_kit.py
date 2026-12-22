@@ -1076,6 +1076,335 @@ def build_b20_egypt_desert_dune_shrubs():
     return mb
 
 
+
+def build_b21_finland_boardwalk_watchtower():
+    """01 Finland / 06 Wadden: Nordic wetland timber duckboard boardwalk & birdwatching hide platform."""
+    mb = MeshBuilder()
+    rng = random.Random(2101)
+    c_mud = lin(0.24, 0.22, 0.17)
+    c_moss = lin(0.32, 0.38, 0.20)
+    c_wood = lin(0.46, 0.37, 0.27)
+    c_wood_dk = lin(0.32, 0.25, 0.18)
+    c_roof = lin(0.26, 0.28, 0.30)
+
+    # Low wet marsh hummock base
+    add_organic_mound(mb, 0.0, 0.0, 3.6, 2.4, 0.28, c_mud, c_moss, uv_tile=TILE_GRANITE, segs=18, rings=3, seed=2102)
+
+    # Duckboard boardwalk approach (left to platform)
+    for pi in range(5):
+        px = -2.85 + pi * 0.62
+        mb.add_box((px, 0.26, -0.52), (0.14, 0.42, 0.14), c_wood_dk, uv_tile=TILE_WOOD_PLANKS)
+        mb.add_box((px, 0.26, 0.52), (0.14, 0.42, 0.14), c_wood_dk, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((-1.55, 0.44, -0.45), (3.10, 0.10, 0.14), c_wood_dk, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((-1.55, 0.44, 0.45), (3.10, 0.10, 0.14), c_wood_dk, uv_tile=TILE_WOOD_PLANKS)
+    for bi in range(11):
+        bx = -2.95 + bi * 0.28
+        mb.add_box((bx, 0.52, 0.0), (0.22, 0.06, 1.24), c_wood * (0.94 + 0.10 * (bi % 2)), uv_tile=TILE_WOOD_PLANKS)
+
+    # Elevated birdwatching hide platform (right)
+    cx = 1.25
+    for sx in (-0.95, 0.95):
+        for sz in (-0.95, 0.95):
+            mb.add_box((cx + sx, 1.55, sz), (0.16, 3.10, 0.16), c_wood_dk, uv_tile=TILE_WOOD_PLANKS)
+    # Platform floor deck
+    mb.add_box((cx, 1.18, 0.0), (2.20, 0.14, 2.20), c_wood, uv_tile=TILE_WOOD_PLANKS)
+    # Wooden safety railing & observation wall (front viewing slit)
+    mb.add_box((cx, 1.75, 0.98), (2.15, 0.92, 0.10), c_wood * 0.92, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((cx, 1.75, -0.98), (2.15, 0.92, 0.10), c_wood * 0.88, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((cx + 0.98, 1.75, 0.0), (0.10, 0.92, 2.05), c_wood * 0.90, uv_tile=TILE_WOOD_PLANKS)
+    # Sloped shelter roof (2 stepped beams)
+    mb.add_box((cx, 3.12, -0.32), (2.45, 0.12, 1.35), c_roof, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((cx, 3.00, 0.42), (2.45, 0.12, 1.25), c_roof * 1.08, uv_tile=TILE_WOOD_PLANKS)
+
+    # Tall Nordic coastal reed clumps around pilings
+    for ri in range(26):
+        ang = rng.uniform(0.0, math.tau)
+        rx = rng.uniform(1.1, 3.3) * math.cos(ang)
+        rz = rng.uniform(0.9, 2.1) * math.sin(ang)
+        if -0.7 < rz < 0.7 and rx < 0.2:
+            continue
+        add_foliage_blade_card(
+            mb, np.array([rx, 0.14, rz], dtype=np.float32),
+            np.array([math.cos(ang), 0.0, math.sin(ang)], dtype=np.float32),
+            width=0.11, height=rng.uniform(0.95, 1.65), droop=0.20,
+            color_base=lin(0.28, 0.36, 0.18), color_tip=lin(0.62, 0.56, 0.30),
+            uv_tile=TILE_ALDER_LEAF,
+        )
+    return mb
+
+
+def _add_reindeer(mb, cx, cy, cz, yaw_rad, scale=1.0, grazing=False):
+    c_body = lin(0.46, 0.42, 0.36)
+    c_ruff = lin(0.76, 0.74, 0.68)
+    c_leg = lin(0.28, 0.24, 0.20)
+    c_antler = lin(0.62, 0.56, 0.44)
+    cy_y, sy_y = math.cos(yaw_rad), math.sin(yaw_rad)
+
+    def xf(lx, ly, lz):
+        return np.array([cx + (lx * cy_y - lz * sy_y) * scale, cy + ly * scale, cz + (lx * sy_y + lz * cy_y) * scale], dtype=np.float32)
+
+    # Torso
+    mb.add_tube([xf(-0.62, 1.02, 0.0), xf(0.0, 1.06, 0.0), xf(0.58, 1.10, 0.0)], [0.22 * scale, 0.28 * scale, 0.24 * scale], [c_body, c_body * 1.04, c_ruff], segs=8, uv_tile=TILE_BIRCH_BARK)
+    # 4 legs
+    for lx in (-0.48, 0.44):
+        for lz in (-0.15, 0.15):
+            mb.add_tube([xf(lx, 0.0, lz), xf(lx * 0.96, 0.52, lz), xf(lx, 1.00, lz)], [0.042 * scale, 0.052 * scale, 0.075 * scale], [c_leg, c_leg, c_body], segs=6, uv_tile=TILE_CONIFER_BARK)
+    # Neck + Head
+    if grazing:
+        p_neck = xf(0.88, 0.72, 0.0)
+        p_head = xf(1.16, 0.48, 0.0)
+        p_crown = xf(0.96, 0.78, 0.0)
+    else:
+        p_neck = xf(0.82, 1.48, 0.0)
+        p_head = xf(1.16, 1.44, 0.0)
+        p_crown = xf(0.92, 1.56, 0.0)
+    mb.add_tube([xf(0.52, 1.12, 0.0), p_neck, p_head], [0.16 * scale, 0.13 * scale, 0.075 * scale], [c_ruff, c_ruff, c_body], segs=7, uv_tile=TILE_BIRCH_BARK)
+    # Curved branched reindeer antlers
+    for side in (-1.0, 1.0):
+        a1 = p_crown + np.array([(-0.08 * cy_y - side * 0.22 * sy_y) * scale, 0.36 * scale, (-0.08 * sy_y + side * 0.22 * cy_y) * scale], dtype=np.float32)
+        a2 = p_crown + np.array([(-0.28 * cy_y - side * 0.42 * sy_y) * scale, 0.68 * scale, (-0.28 * sy_y + side * 0.42 * cy_y) * scale], dtype=np.float32)
+        a3 = p_crown + np.array([(0.16 * cy_y - side * 0.30 * sy_y) * scale, 0.78 * scale, (0.16 * sy_y + side * 0.30 * cy_y) * scale], dtype=np.float32)
+        mb.add_tube([p_crown, a1, a2, a3], [0.026 * scale, 0.022 * scale, 0.018 * scale, 0.010 * scale], [c_antler] * 4, segs=5, uv_tile=TILE_BIRCH_BARK)
+        # Brow tine
+        bt = p_crown + np.array([(0.24 * cy_y - side * 0.10 * sy_y) * scale, 0.22 * scale, (0.24 * sy_y + side * 0.10 * cy_y) * scale], dtype=np.float32)
+        mb.add_tube([a1, bt], [0.018 * scale, 0.010 * scale], [c_antler, c_antler], segs=4, uv_tile=TILE_BIRCH_BARK)
+
+
+def build_b22_tundra_reindeer_herd_antlers():
+    """02 Tundra: Arctic permafrost frost hummock, lichen boulders & pair of grazing reindeer."""
+    mb = MeshBuilder()
+    rng = random.Random(2201)
+    c_peat = lin(0.32, 0.28, 0.22)
+    c_lichen = lin(0.62, 0.64, 0.50)
+    c_rock = lin(0.42, 0.44, 0.46)
+
+    add_organic_mound(mb, 0.0, 0.0, 3.1, 2.3, 0.42, c_peat, c_lichen, uv_tile=TILE_GRANITE, segs=18, rings=4, seed=2202)
+    add_icosphere_rock(mb, (-1.45, 0.38, -0.65), (0.72, 0.42, 0.58), 2203, c_rock, c_lichen, c_peat, subdiv=2)
+    add_icosphere_rock(mb, (1.55, 0.32, 0.72), (0.58, 0.32, 0.48), 2204, c_rock * 0.92, c_lichen, c_peat, subdiv=2)
+
+    # Two reindeer: one vigilant, one grazing lichen
+    _add_reindeer(mb, -0.45, 0.32, 0.15, 0.35, scale=1.02, grazing=False)
+    _add_reindeer(mb, 0.95, 0.28, -0.35, -2.15, scale=0.90, grazing=True)
+
+    # Low rust-red autumn dwarf birch / Arctic willow tufts
+    for ti in range(12):
+        ang = rng.uniform(0.0, math.tau)
+        r = rng.uniform(1.1, 2.4)
+        orig = np.array([math.cos(ang) * r, 0.24, math.sin(ang) * r * 0.75], dtype=np.float32)
+        add_foliage_blade_card(
+            mb, orig, np.array([math.cos(ang + 0.5), 0.0, math.sin(ang + 0.5)], dtype=np.float32),
+            width=0.22, height=rng.uniform(0.28, 0.52), droop=0.35,
+            color_base=lin(0.46, 0.22, 0.14), color_tip=lin(0.68, 0.34, 0.16), uv_tile=TILE_BIRCH_LEAF,
+        )
+    return mb
+
+
+def build_b23_adriatic_limestone_chapel_arch():
+    """03 Adriatic / 04 Levant: sun-bleached Dalmatian limestone ruin arch & wild Mediterranean shrubs."""
+    mb = MeshBuilder()
+    rng = random.Random(2301)
+    c_stone = lin(0.76, 0.73, 0.65)
+    c_stone_dk = lin(0.56, 0.53, 0.47)
+    c_terra = lin(0.68, 0.34, 0.22)
+
+    # Karst limestone platform plinth
+    add_organic_mound(mb, 0.0, 0.0, 3.2, 2.0, 0.30, c_stone_dk, c_stone * 0.92, uv_tile=TILE_GRANITE, segs=16, rings=3, seed=2302)
+
+    # Twin weathered stone piers
+    mb.add_box((-1.32, 1.35, 0.0), (0.68, 2.35, 0.72), c_stone, uv_tile=TILE_GRANITE)
+    mb.add_box((1.32, 1.35, 0.0), (0.68, 2.35, 0.72), c_stone * 0.96, uv_tile=TILE_GRANITE)
+    # Extending crumbling side terrace wall
+    mb.add_box((-2.25, 0.85, 0.0), (1.25, 1.25, 0.56), c_stone * 0.94, uv_tile=TILE_GRANITE)
+    mb.add_box((2.15, 0.68, 0.0), (1.05, 0.92, 0.54), c_stone_dk * 1.12, uv_tile=TILE_GRANITE)
+
+    # Semicircular limestone arch (9 voussoirs bridging -1.25..+1.25)
+    arch_r = 1.28
+    arch_cy = 2.42
+    for vi in range(9):
+        a = math.pi * (0.06 + 0.88 * (vi / 8.0))
+        vx = math.cos(a) * arch_r
+        vy = arch_cy + math.sin(a) * arch_r
+        # Slight alternating stone warmth
+        col = c_stone * (0.92 + 0.12 * (vi % 2))
+        mb.add_box((vx, vy, 0.0), (0.52, 0.42, 0.66), col, uv_tile=TILE_GRANITE)
+    # Top cornice & weathered terracotta tile cap fragments
+    mb.add_box((-1.32, 2.65, 0.0), (0.78, 0.22, 0.80), c_terra, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((1.32, 2.65, 0.0), (0.78, 0.22, 0.80), c_terra * 0.92, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_box((0.0, arch_cy + arch_r + 0.24, 0.0), (1.15, 0.24, 0.74), c_stone * 1.04, uv_tile=TILE_GRANITE)
+
+    # Fallen stone blocks + aromatic Mediterranean shrub cluster
+    add_icosphere_rock(mb, (0.65, 0.35, 0.95), (0.48, 0.28, 0.38), 2305, c_stone, c_stone_dk, c_stone_dk, subdiv=2)
+    crown_c = np.array([-2.15, 1.55, 0.55], dtype=np.float32)
+    for si in range(4):
+        ang = (si / 4.0) * math.tau + 0.4
+        p1 = np.array([-2.15 + math.cos(ang) * 0.45, 1.25 + 0.25 * (si % 2), 0.55 + math.sin(ang) * 0.45], dtype=np.float32)
+        mb.add_foliage_tuft(
+            p1, (0.58, 0.46, 0.58), crown_c,
+            lin(0.18, 0.28, 0.14), lin(0.28, 0.40, 0.20), lin(0.42, 0.52, 0.28),
+            rng, n_cards=4, uv_tile=TILE_BIRCH_LEAF,
+        )
+    return mb
+
+
+def build_b24_egypt_oasis_well_shaduf():
+    """05 Egypt / 08 Sahel: mudbrick desert oasis well, counterweighted wooden shaduf & amphorae."""
+    mb = MeshBuilder()
+    rng = random.Random(2401)
+    c_sand = lin(0.76, 0.62, 0.40)
+    c_mud = lin(0.64, 0.50, 0.34)
+    c_wood = lin(0.36, 0.25, 0.16)
+    c_terra = lin(0.68, 0.36, 0.22)
+    c_water = lin(0.10, 0.26, 0.32)
+
+    # Oasis sand-clay mound
+    add_organic_mound(mb, 0.0, 0.0, 3.0, 2.2, 0.30, c_sand, c_mud * 1.12, uv_tile=TILE_GRANITE, segs=18, rings=3, seed=2402)
+
+    # Circular mudbrick well wall (8 thick curved segments around (-0.65, 0.0))
+    wx, wz = -0.65, 0.0
+    well_r = 0.85
+    for wi in range(10):
+        a = (wi / 10.0) * math.tau
+        mb.add_box((wx + math.cos(a) * well_r, 0.62, wz + math.sin(a) * well_r), (0.54, 0.82, 0.34), c_mud * (0.94 + 0.10 * (wi % 2)), uv_tile=TILE_GRANITE)
+    # Shimmering oasis water inside well
+    mb.add_tube([np.array([wx, 0.52, wz]), np.array([wx, 0.58, wz])], [0.74, 0.74], [c_water, c_water * 1.18], segs=12, uv_tile=TILE_GRANITE)
+
+    # Twin forked wooden shaduf uprights
+    px, pz = 0.85, 0.0
+    mb.add_tube([np.array([px, 0.18, pz - 0.38]), np.array([px, 2.35, pz - 0.32])], [0.10, 0.075], [c_wood, c_wood * 1.06], segs=6, uv_tile=TILE_CONIFER_BARK)
+    mb.add_tube([np.array([px, 0.18, pz + 0.38]), np.array([px, 2.35, pz + 0.32])], [0.10, 0.075], [c_wood, c_wood * 1.06], segs=6, uv_tile=TILE_CONIFER_BARK)
+    # Crossbar pivot
+    mb.add_tube([np.array([px, 2.22, pz - 0.42]), np.array([px, 2.22, pz + 0.42])], [0.06, 0.06], [c_wood, c_wood], segs=6, uv_tile=TILE_CONIFER_BARK)
+    # Long angled counterweighted shaduf lever pole
+    p_back = np.array([2.25, 1.48, 0.0], dtype=np.float32)
+    p_front = np.array([-0.75, 3.05, 0.0], dtype=np.float32)
+    mb.add_tube([p_back, np.array([px, 2.24, 0.0]), p_front], [0.085, 0.070, 0.045], [c_wood, c_wood, c_wood * 1.1], segs=6, uv_tile=TILE_CONIFER_BARK)
+    # Dried-mud counterweight ball at back end
+    add_icosphere_rock(mb, (2.22, 1.38, 0.0), (0.34, 0.30, 0.32), 2405, c_mud * 0.82, c_mud, c_mud * 0.72, subdiv=2)
+    # Suspended rope & bucket hanging over well
+    mb.add_tube([p_front, np.array([-0.75, 1.35, 0.0])], [0.018, 0.018], [lin(0.68, 0.58, 0.42)] * 2, segs=4, uv_tile=TILE_WOOD_PLANKS)
+    mb.add_tube([np.array([-0.75, 1.08, 0.0]), np.array([-0.75, 1.36, 0.0])], [0.16, 0.20], [c_wood * 0.85, c_wood], segs=8, uv_tile=TILE_WOOD_PLANKS)
+
+    # Terracotta water amphorae beside well
+    for ax, az, sc in [(-1.65, 0.65, 1.0), (-1.28, 0.95, 0.82)]:
+        mb.add_tube(
+            [np.array([ax, 0.22, az]), np.array([ax, 0.48 * sc + 0.20, az]), np.array([ax, 0.78 * sc + 0.20, az]), np.array([ax, 0.92 * sc + 0.20, az])],
+            [0.12 * sc, 0.24 * sc, 0.09 * sc, 0.13 * sc], [c_terra * 0.85, c_terra, c_terra * 1.05, c_terra], segs=8, uv_tile=TILE_GRANITE,
+        )
+    # Young date-palm shoots beside oasis moisture
+    for fi in range(8):
+        ang = (fi / 8.0) * math.tau + 0.2
+        add_foliage_blade_card(
+            mb, np.array([0.45, 0.28, 1.15], dtype=np.float32),
+            np.array([math.cos(ang), 0.0, math.sin(ang)], dtype=np.float32),
+            width=0.36, height=1.25, droop=0.45,
+            color_base=lin(0.22, 0.36, 0.16), color_tip=lin(0.40, 0.54, 0.24), uv_tile=TILE_SPRUCE_FROND, segs=3,
+        )
+    return mb
+
+
+def build_b25_alpine_valais_stadel_barn():
+    """07 Alpine: traditional Swiss Valais larch-wood stadel hay barn on mouse-plate stone stilts."""
+    mb = MeshBuilder()
+    c_stone = lin(0.56, 0.58, 0.60)
+    c_larch = lin(0.32, 0.23, 0.16)
+    c_larch_lt = lin(0.42, 0.31, 0.22)
+    c_slate = lin(0.30, 0.32, 0.36)
+    c_grass = lin(0.28, 0.38, 0.20)
+
+    # Alpine meadow foundation mound
+    add_organic_mound(mb, 0.0, 0.0, 3.2, 2.5, 0.30, c_grass, c_stone * 0.85, uv_tile=TILE_GRANITE, segs=16, rings=3, seed=2501)
+    # Dry-stone base plinth
+    mb.add_box((0.0, 0.45, 0.0), (2.75, 0.55, 2.15), c_stone, uv_tile=TILE_GRANITE)
+
+    # 4 short wooden stilts + wide rounded slate "mouse-plates" (Mäuseplatten)
+    for sx in (-1.05, 1.05):
+        for sz in (-0.82, 0.82):
+            mb.add_box((sx, 0.95, sz), (0.28, 0.48, 0.28), c_larch, uv_tile=TILE_CONIFER_BARK)
+            mb.add_tube([np.array([sx, 1.16, sz]), np.array([sx, 1.24, sz])], [0.38, 0.36], [c_slate * 1.25, c_slate * 1.32], segs=10, uv_tile=TILE_GRANITE)
+
+    # Stacked dark weathered larch-wood log body (with protruding corner log ends)
+    mb.add_box((0.0, 2.18, 0.0), (2.85, 1.85, 2.25), c_larch, uv_tile=TILE_WOOD_PLANKS)
+    for ly in (1.42, 1.82, 2.22, 2.62, 2.98):
+        mb.add_box((0.0, ly, -1.16), (3.18, 0.16, 0.16), c_larch_lt, uv_tile=TILE_CONIFER_BARK)
+        mb.add_box((0.0, ly, 1.16), (3.18, 0.16, 0.16), c_larch_lt, uv_tile=TILE_CONIFER_BARK)
+        mb.add_box((-1.46, ly, 0.0), (0.16, 0.16, 2.58), c_larch_lt * 0.94, uv_tile=TILE_CONIFER_BARK)
+        mb.add_box((1.46, ly, 0.0), (0.16, 0.16, 2.58), c_larch_lt * 0.94, uv_tile=TILE_CONIFER_BARK)
+    # Barn loft door
+    mb.add_box((0.0, 2.02, 1.16), (0.76, 1.18, 0.12), c_larch * 0.72, uv_tile=TILE_WOOD_PLANKS)
+
+    # Steep pitched stone-shingle gable roof (stepped horizontal slabs for crisp silhouette)
+    for ri in range(6):
+        frac = ri / 5.0
+        ry = 3.16 + frac * 1.12
+        rz_span = 2.95 * (1.0 - frac * 0.86)
+        mb.add_box((0.0, ry, 0.0), (3.45, 0.22, rz_span), c_slate * (0.94 + 0.14 * frac), uv_tile=TILE_GRANITE)
+    # Ridge beam
+    mb.add_box((0.0, 4.35, 0.0), (3.62, 0.16, 0.20), c_larch_lt, uv_tile=TILE_CONIFER_BARK)
+    return mb
+
+
+def build_b26_sahel_floodplain_heron_pirogue():
+    """08 Sahel / 04 Levant: Inner Niger Delta wooden pirogue canoe, mudbank pool & wading egrets."""
+    mb = MeshBuilder()
+    rng = random.Random(2601)
+    c_ochre = lin(0.64, 0.42, 0.24)
+    c_ochre_dk = lin(0.46, 0.28, 0.16)
+    c_water = lin(0.18, 0.28, 0.24)
+    c_hull = lin(0.36, 0.24, 0.15)
+    c_stripe = lin(0.16, 0.34, 0.56)
+    c_white = lin(0.95, 0.94, 0.90)
+    c_beak = lin(0.88, 0.62, 0.16)
+
+    # Cracked Sahel clay bank + shallow floodplain pool
+    add_organic_mound(mb, -0.35, 0.0, 3.2, 2.2, 0.26, c_ochre_dk, c_ochre, uv_tile=TILE_GRANITE, segs=18, rings=3, seed=2602)
+    mb.add_tube([np.array([0.85, 0.14, 0.35]), np.array([0.85, 0.18, 0.35])], [1.35, 1.35], [c_water, c_water * 1.15], segs=14, uv_tile=TILE_GRANITE)
+
+    # Narrow wooden pirogue dugout canoe angled on mudbank
+    stations = [
+        (-2.15, 0.48, 0.08),
+        (-1.35, 0.26, 0.34),
+        (-0.25, 0.22, 0.42),
+        (0.85, 0.24, 0.36),
+        (1.85, 0.44, 0.08),
+    ]
+    for side in (-1.0, 1.0):
+        pts_lo = [np.array([x, y, side * w * 0.68 - 0.55], dtype=np.float32) for x, y, w in stations]
+        pts_hi = [np.array([x, y + 0.26, side * w - 0.55], dtype=np.float32) for x, y, w in stations]
+        mb.add_tube(pts_lo, [0.06, 0.10, 0.11, 0.10, 0.06], [c_hull] * 5, segs=5, uv_tile=TILE_WOOD_PLANKS)
+        mb.add_tube(pts_hi, [0.05, 0.07, 0.075, 0.07, 0.05], [c_stripe] * 5, segs=5, uv_tile=TILE_WOOD_PLANKS)
+    # Canoe floor & thwarts + poling oar
+    mb.add_box((-0.15, 0.24, -0.55), (2.85, 0.08, 0.56), c_hull * 0.85, uv_tile=TILE_WOOD_PLANKS)
+    for tx in (-0.95, 0.0, 0.85):
+        mb.add_box((tx, 0.42, -0.55), (0.20, 0.06, 0.68), lin(0.54, 0.38, 0.24), uv_tile=TILE_WOOD_PLANKS)
+    mb.add_tube([np.array([-1.45, 0.48, -0.35]), np.array([1.25, 0.54, -0.78])], [0.032, 0.028], [lin(0.62, 0.48, 0.30)] * 2, segs=5, uv_tile=TILE_WOOD_PLANKS)
+
+    # 2 slender white wading egrets/herons in the shallow floodplain pool
+    for ex, ez, yaw in [(0.75, 0.55, 0.6), (1.42, 0.15, -1.8)]:
+        cy_e, sy_e = math.cos(yaw), math.sin(yaw)
+        # Long slender dark legs
+        for lo in (-0.05, 0.05):
+            mb.add_tube([np.array([ex, 0.16, ez + lo]), np.array([ex, 0.72, ez + lo])], [0.015, 0.018], [lin(0.18, 0.18, 0.16)] * 2, segs=4, uv_tile=TILE_CONIFER_BARK)
+        # Graceful white body + S-curved neck + sharp yellow beak
+        mb.add_tube([np.array([ex - 0.18 * cy_e, 0.74, ez - 0.18 * sy_e]), np.array([ex + 0.16 * cy_e, 0.80, ez + 0.16 * sy_e])], [0.09, 0.11], [c_white, c_white], segs=7, uv_tile=TILE_BIRCH_BARK)
+        p_nk = np.array([ex + 0.24 * cy_e, 1.12, ez + 0.24 * sy_e], dtype=np.float32)
+        p_hd = np.array([ex + 0.32 * cy_e, 1.24, ez + 0.32 * sy_e], dtype=np.float32)
+        p_bk = np.array([ex + 0.52 * cy_e, 1.20, ez + 0.52 * sy_e], dtype=np.float32)
+        mb.add_tube([np.array([ex + 0.14 * cy_e, 0.82, ez + 0.14 * sy_e]), p_nk, p_hd], [0.045, 0.032, 0.042], [c_white] * 3, segs=6, uv_tile=TILE_BIRCH_BARK)
+        mb.add_tube([p_hd, p_bk], [0.022, 0.005], [c_beak, c_beak], segs=4, uv_tile=TILE_WOOD_PLANKS)
+
+    # Floodplain reeds along bank edge
+    for ri in range(18):
+        ang = rng.uniform(0.0, math.tau)
+        rx = -1.65 + math.cos(ang) * rng.uniform(0.3, 1.1)
+        rz = 0.65 + math.sin(ang) * rng.uniform(0.3, 0.9)
+        add_foliage_blade_card(
+            mb, np.array([rx, 0.18, rz], dtype=np.float32),
+            np.array([math.cos(ang), 0.0, math.sin(ang)], dtype=np.float32),
+            width=0.10, height=rng.uniform(0.85, 1.45), droop=0.26,
+            color_base=lin(0.34, 0.38, 0.18), color_tip=lin(0.66, 0.58, 0.28), uv_tile=TILE_ALDER_LEAF,
+        )
+    return mb
+
 def main():
     parts = [
         ("B01_TundraDwarfBirchLichen", build_b01_tundra_dwarf_birch()),
@@ -1098,6 +1427,12 @@ def main():
         ("B18_LevantPapyrusStorkMarsh", build_b18_levant_papyrus_stork_marsh()),
         ("B19_SahelTermiteMoundGrass", build_b19_sahel_termite_mound_grass()),
         ("B20_EgyptDesertDuneShrubs", build_b20_egypt_desert_dune_shrubs()),
+        ("B21_FinlandBoardwalkWatchtower", build_b21_finland_boardwalk_watchtower()),
+        ("B22_TundraReindeerHerdAntlers", build_b22_tundra_reindeer_herd_antlers()),
+        ("B23_AdriaticLimestoneChapelArch", build_b23_adriatic_limestone_chapel_arch()),
+        ("B24_EgyptOasisWellShaduf", build_b24_egypt_oasis_well_shaduf()),
+        ("B25_AlpineValaisStadelBarn", build_b25_alpine_valais_stadel_barn()),
+        ("B26_SahelFloodplainHeronPirogue", build_b26_sahel_floodplain_heron_pirogue()),
     ]
     out_path = MODELS_DIR / "biome_hero_kit_LOD0.glb"
     write_glb(out_path, parts)
