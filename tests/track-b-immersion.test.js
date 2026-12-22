@@ -383,3 +383,64 @@ test('R3 whispers & HTML: triggers 19:10 UTC moonset whisper and includes #immRe
   assert.ok(html.includes('id="immReplayStrip"'), 'immersive 3104 mini playback strip must exist');
   assert.ok(html.includes('id="immReplayPlay"'), 'immersive 3104 play/pause button must exist');
 });
+
+// 7. Track B Round 4: 110s chapter timeline segments, live chapter caption formatting & '?' help modal
+test('R4 chapter timeline: computeChapterSegments derives exact proportional widths from chapter-table', () => {
+  const segs = hud.computeChapterSegments(chapterTable.CHAPTERS, 110);
+  assert.equal(segs.length, chapterTable.CHAPTERS.length);
+  const sum = segs.reduce((a, b) => a + b.widthPct, 0);
+  assert.ok(Math.abs(sum - 100) < 0.2, `expected ~100% total width, got ${sum}`);
+  assert.equal(segs.find(s => s.id === 'S2').illustrative, true);
+  assert.equal(segs.find(s => s.id === 'S6').illustrative, true);
+});
+
+test('R4 chapter captions & HTML: formats S1 5s disclaimer, S5 no-fake-light, and wires #chapterScrub + #helpModal', () => {
+  const player = chapterPlayer.createPlayer(chapterTable);
+  const s1Early = hud.formatChapterCaption(player.seek(2));
+  assert.equal(s1Early.disclaimerActive, true);
+  assert.match(s1Early.text, /并非同一案例/);
+  const s1Late = hud.formatChapterCaption(player.seek(7));
+  assert.equal(s1Late.disclaimerActive, false);
+  const s5 = hud.formatChapterCaption(player.jumpTo('S5'));
+  assert.match(s5.text, /不加假光/);
+
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="chapterScrub"'), '110s chapter scrubber must exist');
+  assert.ok(html.includes('id="chapterSegBar"'), '110s chapter segment bar must exist');
+  assert.ok(html.includes('id="helpModal"'), 'keyboard guide modal must exist');
+  assert.ok(html.includes('id="hudHelpBtn"'), 'help button must exist');
+});
+
+// 8. Track B Round 5 (V36 sync): orographic ridge lift, banner-cloud whisper & mobile/a11y polish
+test('R5 V36 ridge lift: audio-bridge & telemetry stamp distinguish mountain ridge lift from valley thermal', () => {
+  const valleyThermal = bridge.flightAcousticsFromTelemetry(
+    { agl_m: 80, airspeed_mps: 14, in_thermal: true },
+    { x: 100, y: 160, z: -100, pitch: 0.1 },
+    null,
+    null
+  );
+  const ridgeLift = bridge.flightAcousticsFromTelemetry(
+    { agl_m: 150, airspeed_mps: 22, in_thermal: true },
+    { x: 900, y: 420, z: -1200, pitch: 0.15 },
+    null,
+    null
+  );
+  assert.equal(valleyThermal.orographic_lift, 0);
+  assert.equal(ridgeLift.orographic_lift, 1);
+
+  const stValley = hud.formatTelemetryStamp({ agl_m: 80, airspeed_mps: 14, in_thermal: true }, { x: 100, y: 160, z: -100 }, null, null);
+  const stRidge = hud.formatTelemetryStamp({ agl_m: 150, airspeed_mps: 22, in_thermal: true }, { x: 900, y: 420, z: -1200 }, null, null);
+  assert.equal(stValley.tag, '上升热气流');
+  assert.equal(stRidge.tag, '山坡动力气流');
+});
+
+test('R5 V36 whispers & a11y HTML: triggers banner-cloud ridge-lift whisper and includes focus/contrast/mobile rules', () => {
+  const dir = hud.createWhisperDirector({ cooldownMs: 5000, holdMs: 4000 });
+  const wRidge = dir.update({ biomeSlug: 'alpine', worldY: 380, camX: 850, camZ: -900, inThermal: true, airspeed: 18 }, 15000);
+  assert.ok(wRidge && /旗云|山坡动力气流/.test(wRidge.kicker + wRidge.text));
+
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('focus-visible'), 'keyboard focus-visible outline must exist');
+  assert.ok(html.includes('prefers-contrast:more'), 'high-contrast media query must exist');
+  assert.ok(html.includes('id="immDockMoreBtn"'), 'mobile collapsible dock button must exist');
+});
