@@ -111,6 +111,8 @@ jobs:
             experience/web/passage.mjs
             experience/web/formation.mjs
             experience/web/wild-flock.mjs
+            experience/web/wingmates.js
+            experience/web/wingmate.idx
             experience/web/pilot-input.mjs
             experience/web/local-ground.mjs
             experience/web/*.png
