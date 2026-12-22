@@ -26,7 +26,7 @@ test('warm sheet stays active on reversal; first leaving the outer guard release
  const packed=gzipSync(bytes);globalThis.fetch=async uri=>{calls.push(uri);return new Response(packed)}
  try{
   let ready;const staged=new Promise(r=>{ready=r}),un={},canvas={dataset:{}},api=surveyGround(T,un,canvas,true,ready),distance=(m)=>api.update(s.w-m/s.metresLon,la,true)
-  distance(1600);assert.equal(calls.length,0);distance(1290);await staged;distance(1290);assert.equal(calls.length,1)
+  distance(1600);distance(1290);distance(400);assert.equal(calls.length,0);distance(169);await staged;distance(169);assert.equal(calls.length,1)
   const tex=un.publicDEM.value
   for(const m of [1270,1150,990,810,600,310,180,175,170,300,500,900,1200,1430,1301,1290]){
    distance(m);const w=sheetInfluence(m*m);assert.ok(Math.abs(un.publicEncoding.value.z-w)<1e-12)

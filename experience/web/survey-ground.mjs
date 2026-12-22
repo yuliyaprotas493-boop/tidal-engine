@@ -93,7 +93,12 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
  function update(lon,lat,inspect=false){
   if(!allowed||disposed)return
   let s=wanted,dist=s?sheetDistance2(s,lon,lat):Infinity
-  if(dist>=1450*1450){s=null;for(const candidate of sheets){const d=sheetDistance2(candidate,lon,lat);if(d<1300*1300){s=candidate;dist=d;break}}}
+  if(dist>=1450*1450){
+   // Preserve the original cold-fetch rectangle: a pilot only passing nearby
+   // never starts a download solely because this retention guard is wider.
+   s=sheets.find(c=>lon>=c.w-.003&&lon<=c.e+.003&&lat>=c.s-.002&&lat<=c.n+.002)??null
+   dist=s?sheetDistance2(s,lon,lat):Infinity
+  }
   if(s!==wanted){clear();wanted=s;retry=0;canvas.dataset.groundSurvey='regional'}
   if(active){const now=performance.now();if(inspect===true)start=Math.min(start,now-2000);const t=sat((now-start)/2000);un.publicEncoding.value.z=t*t*(3-2*t)*sheetInfluence(dist);return}
   if(!s||pending||performance.now()<retry)return
