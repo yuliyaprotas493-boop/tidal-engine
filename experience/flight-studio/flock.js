@@ -75,7 +75,7 @@ export class FlightLayer{
   }
   this.canvas.dataset.ready=id;this.canvas.hidden=false
  }
- draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,sunTransmission=1,drift=0,follow=0,roll=0,side=0,rangeScale=1,chase=null}){
+ draw({w,h,alt,dt,steer,lift,coast,hover,yaw,look,pitch,hour,solar,flightPose=null,sunTransmission=1,drift=0,follow=0,roll=0,side=0,rangeScale=1,chase=null}){
   const flock=this.flock;if(!flock)return
   if(this.canvas.width!==w||this.canvas.height!==h)this.r.setSize(w,h,false)
   const cam=this.camera
@@ -114,7 +114,8 @@ export class FlightLayer{
    // 下行时穿插短滑翔，急转时缩短。节律只随真实播放秒数推进。
    const cruise=solar?Math.max(0,-lift)*(1-Math.abs(flock.bank))*
     T.MathUtils.smoothstep(Math.sin(flock.time*1.31),-.3,.55):0
-   const glide=solar?Math.max(p.glide,cruise)*(1-.74*Math.abs(flock.bank)):p.glide
+   const guided=p.i===0&&Number.isFinite(flightPose?.flightPitch)
+   const glide=guided?clamp(flightPose.glideBlend,0,1):solar?Math.max(p.glide,cruise)*(1-.74*Math.abs(flock.bank)):p.glide
    p.beat.weight=(1-glide)*flight;p.glideClip.weight=glide*flight
    p.mixer.update(dt)
    const bob=.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
@@ -132,7 +133,7 @@ export class FlightLayer{
     if(chase)p.root.position.add(chase.anchor)
     p.beat.timeScale=1+.16*Math.max(0,lift)+.06*Math.abs(flock.bank)
    }
-   p.root.rotation.set(lift*.14-(coast?.08:0)-(solar ? .038*glide:0),side-follow+drift-p.vx*.12,-flock.bank*.47-p.vx*.09+(p.trim||0),'YXZ')
+   p.root.rotation.set(guided?flightPose.flightPitch:lift*.14-(coast?.08:0)-(solar ? .038*glide:0),side-follow+drift-p.vx*.12,(guided?-flightPose.flightRoll:-flock.bank*.47)-p.vx*.09+(p.trim||0),'YXZ')
   }
   this.r.render(this.scene,cam)
   this.canvas.dataset.sample=[flock.members.length,flock.time.toFixed(3),flock.members[0].beat.time.toFixed(4),flock.bank.toFixed(3)].join(',')

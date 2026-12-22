@@ -126,3 +126,40 @@ export function localGround(T,canvas){
  }
  return {texture,bounds,weights,tileGrid,update,sample,objectAt,dispose(){closed=true;cache.clear();texture.dispose()}}
 }
+
+// Teaching free-flight assistance; never estimates a historical bird altitude.
+// floorAhead(m) is the real scene's terrain / solid roof measured along the heading.
+export function divePitchFloor(altitude,airspeed,pitch,floorAhead,frameSeconds=1/30){
+ if(!Number.isFinite(altitude)||!Number.isFinite(airspeed)||!Number.isFinite(pitch)||airspeed<1||pitch>.65)return null
+ const V=Math.min(60,airspeed),theta=Math.max(-1.35,Math.min(.60,pitch)),omega=.78
+ // Flight control can rotate up at .98 rad/s. Reserve 0.32 s of travel so a
+ // slow rendering frame cannot spend the whole clearance before the next step.
+ const delay=.32,lagX=V*Math.cos(theta)*delay,lagY=V*Math.sin(theta)*delay
+ const end=Math.max(theta+.07,Math.min(.55,theta+.78*2.3)),duration=(end-theta)/omega
+ const N=Math.max(3,Math.ceil((lagX+V*duration)/5)),sin=Math.sin(theta),cos=Math.cos(theta)
+ const floor=floorAhead(0);if(!Number.isFinite(floor))return null
+ let slack=altitude-floor-6,uphill=0
+ for(let i=1;i<=N;i++){
+  const t=(delay+duration)*i/N
+  const u=Math.max(0,t-delay),a=theta+u*omega
+  const dx=t<=delay?V*cos*t:lagX+V/omega*(Math.sin(a)-sin)
+  const dh=t<=delay?V*sin*t:lagY+V/omega*(cos-Math.cos(a))
+  const ground=floorAhead(dx);if(!Number.isFinite(ground))continue
+  slack=Math.min(slack,altitude+dh-ground-6)
+  if(dx>3)uphill=Math.max(uphill,Math.atan2(ground-floor,dx))
+ }
+ // Check ground beyond the end of the pull-out; a step from flat ground
+ // into a steep surveyed slope or roof must be seen before reaching it.
+ for(const t of [1.1,1.55,2.05]){
+  const dx=V*Math.max(.50,cos)*t,g=floorAhead(dx);
+  if(Number.isFinite(g)){uphill=Math.max(uphill,Math.atan2(g-floor,Math.max(1,dx)));slack=Math.min(slack,altitude+dx*Math.tan(Math.min(.58,Math.max(0,pitch)))-g-6);}
+ }
+ const closure=Math.max(0,V*(Math.sin(uphill)-Math.sin(theta))),risk=Math.min(1,closure/12)
+ const frame=Math.min(.32,Math.max(1/60,frameSeconds||0));
+ const headroom=.24+9.76*risk+12*Math.min(.66,uphill)+1.15*V*frame*frame,window=.17+6.83*risk
+ if(slack>=headroom)return null
+ // No automatic nose-up on clear ground in level flight. A documented floor
+ // for the next control step is not a replacement altitude or a second integrator.
+ const t=Math.max(0,Math.min(1,(headroom-slack)/window)),w=t*t*(3-2*t)
+ return theta+w*(Math.min(.60,uphill*1.15+.018*risk)-theta)
+}
