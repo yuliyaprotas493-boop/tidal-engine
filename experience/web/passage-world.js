@@ -1,4 +1,5 @@
-import {groundPathExtinction,cloudDirectRatio,riverWaveState} from './passage-weather.mjs'
+import * as sceneWeather from './passage-weather.mjs'
+const {groundPathExtinction,cloudDirectRatio,riverWaveState}=sceneWeather
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
 import {surveyGround,surveyShader,combinedFootprints,remeshSurveyFan} from './survey-ground.mjs'
@@ -542,7 +543,8 @@ void main(){
    // Water capillaries are metres, not the regional 10–20 m noise wavelength.
    // Water orientation is earth-fixed, with a filtered footprint at distance.
    vec2 metres=(uv0-publicRect.xy)/scaleUV*1000.;
-   if(weatherAir.w>.5){
+   // An older cached weather module still renders the established water path.
+   if(${typeof riverWaveState==='function'?'weatherAir.w>.5':'false'}){
     // Fixed east/north coordinates: a moving eye or a turn must not turn the river.
     vec2 axis=vec2(.92387953,.38268343),crossAxis=vec2(-axis.y,axis.x);
     // A filtered metre-scale phase envelope breaks endless, parallel crests.
@@ -1281,7 +1283,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(weather){
    un.pathExtinction.value=groundPathExtinction(weather,un.eyeAGL.value);
    const e=weather.windEastMps,n=weather.windNorthMps;
-   if(un.publicEncoding.value.z>0.)riverWaveState(e,n,layer.flock.time+dt,un.riverWaves.value);
+   if(riverWaveState&&un.publicEncoding.value.z>0.)riverWaveState(e,n,layer.flock.time+dt,un.riverWaves.value);
    wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
    wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';
    un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
