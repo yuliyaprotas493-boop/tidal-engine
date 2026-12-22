@@ -26,7 +26,7 @@ export function voyageLog(points,route,notes,demo){
   }
   log.append(btn)
  }
- $('journeyTotal').textContent=route.km.toFixed(1)+' 公里 · '+((end-start)/3600000).toFixed(0)+' 小时 · '+points.length+(demo?' 个模拟航点':' 次定位')
+ $('journeyTotal').textContent=route.km.toFixed(1)+' 公里 · '+Number(((end-start)/3600000).toFixed(2))+' 小时 · '+points.length+(demo?' 个模拟航点':' 次定位')
  $('journeyEnd').textContent=demo?'示范飞行结束':'最后一次定位，旅程仍未可知'
  return ms=>{
   $('journeyReport').hidden=ms!==end

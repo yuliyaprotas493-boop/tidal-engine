@@ -29,3 +29,9 @@ python experience/web/check_demo.py ../Tidal-Flight.html
 ```
 
 打包输出路径必须位于仓库外且此前不存在。验收需要 Chromium 与 Python Playwright。打包时保留 --demo 参数。用私人档案路径代替该参数会生成内含定位的私人文件，请勿分发。
+
+## 山地和城市
+
+「飞越塔特拉山」是单独设计的 90 分钟教学航线，默认 60 倍播放。白额雁、编队、雪线、阴影、植被和镜头高度用于环境演示，没有该个体越过塔特拉山的定位证据。山地高程来自 [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 的 Mapzen Terrarium 第 10 级瓦片，范围东经 18.8 至 21.2 度、北纬 48.4 至 50.2 度。高程按 11 米一级量化。可运行 `python experience/web/build_tatra.py ../terrain-cache ../tatra.png` 复现。需要 NumPy、SciPy 和 Pillow。
+
+低地教学路线第 4 个航点经过里加。低地场景以 ESA WorldCover 2021 的建成区像素约束模拟楼群中心。街道、窗灯、建筑形状和高度没有采用当地实测建筑数据。每帧最多提交 4096 个建筑实例。真实回放没有改动航点。结伴时队列中的短滑翔按行错开，爬升、逆风和转弯会降低滑翔比例。这是动画规则，不能用来推算真实能耗或个体行为。

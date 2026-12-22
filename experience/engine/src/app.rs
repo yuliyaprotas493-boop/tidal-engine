@@ -436,18 +436,28 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
     let mut biome_meshes: [Option<SceneMesh>; crate::biome::BiomeId::COUNT] = std::array::from_fn(|_| None);
     for bi in 0..crate::biome::BiomeId::COUNT {
         let biome = crate::biome::BiomeId::from_index(bi as u32);
-        let mut verts = std::mem::take(&mut lane_meshes.biome_day[bi]);
-        let corridor = crate::scene::corridor_landmarks::build_corridor_landmarks(biome, &terrain);
-        if !corridor.is_empty() {
-            verts.extend_from_slice(&corridor);
-        }
-        if !verts.is_empty() {
-            let biome_fx = crate::biome::BiomeUniform::for_biome(biome).biome_fx;
-            apply_ground_aux_with_lift(&mut verts, &terrain, biome_fx);
-            if let Ok(m) = SceneMesh::new(&device, &verts) {
-                biome_meshes[bi] = Some(m);
+        let mut mesh = std::mem::take(&mut lane_meshes.biome_day[bi]);
+        let mut corridor = crate::scene::corridor_landmarks::build_corridor_landmarks(biome, &terrain);
+        let biome_fx = crate::biome::BiomeUniform::for_biome(biome).biome_fx;
+        // Finland has only the procedural corridor. Keep its original buffer and draw.
+        if mesh.indices.is_empty() {
+            if !corridor.is_empty() {
+                apply_ground_aux_with_lift(&mut corridor, &terrain, biome_fx);
+                biome_meshes[bi] = Some(SceneMesh::new(&device, &corridor)
+                    .map_err(|e| JsValue::from_str(e))?);
             }
+            continue;
         }
+        // Preserve the newer corridor triangles after the exact-attribute indexed props:
+        // no extra draw call, no change to primitive order, no second full-region hash pass.
+        let first = u32::try_from(mesh.vertices.len()).map_err(|_| JsValue::from_str("biome vertex overflow"))?;
+        let added = u32::try_from(corridor.len()).map_err(|_| JsValue::from_str("corridor vertex overflow"))?;
+        let end = first.checked_add(added).ok_or_else(|| JsValue::from_str("biome vertex overflow"))?;
+        mesh.indices.extend(first..end);
+        mesh.vertices.append(&mut corridor);
+        apply_ground_aux_with_lift(&mut mesh.vertices, &terrain, biome_fx);
+        biome_meshes[bi] = Some(SceneMesh::new_indexed(&device, &mesh.vertices, &mesh.indices)
+            .map_err(|e| JsValue::from_str(e))?);
     }
     if !lane_meshes.night_props.is_empty() {
         lane_night_meshes.push(SceneMesh::new(&device, &lane_meshes.night_props)

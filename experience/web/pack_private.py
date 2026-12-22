@@ -32,7 +32,7 @@ for path in files:
     code=code.replace("new URL(s+'.png',import.meta.url).href","globalThis.maps[s]")
     code=code.replace("new URL('./models/'+id+'.glb',import.meta.url).href","globalThis.maps.bird")
     imports[name(path)]=uri(code.encode(),'text/javascript')
-maps={k:uri((web/(k+'.png')).read_bytes(),'image/png') for k in ('land','relief','surface','woodland')}
+maps={k:uri((web/(k+'.png')).read_bytes(),'image/png') for k in ('land','relief','surface','woodland','tatra')}
 maps['bird']=uri((studio/'models/white-fronted-goose.glb').read_bytes(),'model/gltf-binary')
 src=(web/'index.html').read_text()
 def excerpt(a,b):

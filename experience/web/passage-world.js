@@ -1,4 +1,4 @@
-import {flightBudget,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {townLots,flightBudget,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
@@ -6,7 +6,7 @@ uniform vec2 origin,scaleUV,heading;
 uniform sampler2D cover,relief,biomes,grainMap,materials,woodland;
 uniform vec2 wind;
 uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
-uniform float sidereal;
+uniform float sidereal,vertical;
 uniform float daylight,twilight,eye,dawn;
 uniform vec3 sun;
 vec2 world(vec2 p){return vec2(dot(p,heading.yx),dot(p,vec2(-heading.x,heading.y)));}
@@ -23,10 +23,10 @@ float clouds(vec2 p){
  vec2 uv=mat2(.013,-.002,.003,.011)*p;
  return texture2D(materials,uv).b*.79+texture2D(materials,uv*2.39+.21).b*.21;
 }
-vec2 groundKm(vec2 st){return st*vec2(1120.,1000.);}
+vec2 groundKm(vec2 st){return st*(vertical>600.?vec2(174.,200.):vec2(1120.,1000.));}
 // 使用同一高程与曲率校正，避免林冠悬在远景地表之上。
 float groundHeight(vec2 st,vec2 offset){
- return texture2D(relief,st).r*510.-dot(offset,offset)*.07848;
+ return texture2D(relief,st).r*vertical-dot(offset,offset)*.07848;
 }
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
 vec3 airglow(vec3 d){
@@ -85,6 +85,51 @@ void main(){
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
+// 太阳斜照与山脊遮挡。山地植被、残雪均为海拔分带示意。
+const alpineGround=`
+varying vec3 v;
+void main(){
+ vec2 offset=vec2(v.x,-v.z);
+ vec2 uv=mapUV(offset);
+ vec2 p=groundKm(uv);
+ float dist=length(v);
+ vec3 ray=normalize(v);
+ float height=texture2D(relief,uv).r*2.805;
+ vec3 xyz=vec3(v.x,height,v.z);
+ vec3 n=normalize(cross(dFdx(xyz),dFdy(xyz)));
+ if(n.y<0.)n=-n;
+ float coarse=noise(p*1.8);
+ float rock=texture2D(materials,p*.33).g;
+ float crown=texture2D(materials,p*.078).g;
+ float level=height+.17*(coarse-.5)+.09*(rock-.5);
+ float low=1.-smoothstep(1.37,1.68,level);
+ float cliffs=smoothstep(.07,.36,1.-n.y);
+ vec3 meadow=mix(vec3(.098,.093,.042),vec3(.26,.195,.089),coarse);
+ vec3 forest=mix(vec3(.009,.033,.028),vec3(.078,.124,.067),crown);
+ vec3 base=mix(meadow,forest,low*smoothstep(.22,.55,crown));
+ base=mix(base,vec3(.204,.179,.159)*(.48+rock),max(cliffs,smoothstep(1.79,2.11,level)));
+ float snow=smoothstep(2.18,2.46,level-.33*cliffs-.15*dot(n,sun));
+ base=mix(base,vec3(.80,.85,.87),snow);
+ vec2 light=world(vec2(sun.x,-sun.z))*scaleUV;
+ float shade=1.;
+ for(int i=1;i<=5;i++){
+  float r=.23*float(i*i);
+  float crest=textureLod(relief,uv+light*r,float(i)*.31).r*2.805;
+  shade=min(shade,smoothstep(-.07,.08,height+r*sun.y-crest+.025));
+ }
+ float diffuse=max(0.,dot(n,sun))*shade;
+ float rim=smoothstep(.02,.19,height-textureLod(relief,uv,3.).r*2.805);
+ vec3 col=base*(.73+.51*rock)*(vec3(.23,.34,.49)*(.65+.35*n.y)+vec3(1.8,1.22,.69)*diffuse);
+ col+=rim*vec3(.09,.057,.03)*shade;
+ float fog=(1.-exp(-dist*.078))*(1.-smoothstep(.74,1.97,height));
+ vec3 mist=vec3(.27,.345,.414)+vec3(.24,.105,.028)*max(0.,dot(ray,sun));
+ col=mix(col,mist,fog*(.25+.38*coarse));
+ col=mix(col,horizon(ray)+airglow(ray),1.-exp(-dist*.026));
+ col=mix(col,skyBase(ray)+airglow(ray),smoothstep(25.,48.,dist));
+ gl_FragColor=vec4(col,1.);
+ #include <colorspace_fragment>
+}`
+
 const ground=`
 varying vec3 v;
 void main(){
@@ -150,20 +195,26 @@ void main(){
  c+=vec3(.075,.034,.011)*ridge*twilight*shade;
  c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
  // 城市灯群只出现在建成区，远处按像素足迹衰减。
- vec2 streets=mat2(10.,6.,-6.,10.)*p;
+ vec2 streets=uv0*vec2(21600.,18000.);
  vec2 footprint=fwidth(streets);
- if(town>0.&&daylight<1.){
+ if(town>0.){
+ // 街巷与三维建筑共用地块坐标，细线在远处渐隐。
+ vec2 stripe=abs(fract(streets*.5+.5)-.5);
+ float lane=1.-smoothstep(.012,.044+min(.06,length(footprint)*.23),min(stripe.x,stripe.y));
+ float road=lane*(1.-smoothstep(.18,.73,length(footprint)));
+ float district=rnd(floor(streets/6.));
+ c*=1.-town*(road*.48+.24*(1.-district));
  float lamps=smoothstep(.74,.91,textureLod(grainMap,(p*44.+.5)/512.,0.).r)*grain+.058*(1.-grain);
  lamps+=.23*smoothstep(.42,.78,textureLod(grainMap,(p*6.+.5)/512.,log2(max(1.,footprintKm*6.))).r);
  // 居住区内的光点按像素足迹展宽。远处只保留微光。
  vec2 lampCell=floor(streets);
- vec2 centre=.5+.41*(vec2(rnd(lampCell),rnd(lampCell+7.))-.5);
+ vec2 centre=vec2(.095,.28+.4*rnd(lampCell));
  vec2 delta=fract(streets)-centre;
  float area=clamp(dot(footprint,footprint)*.09,.003,.18);
  float core=exp(-dot(delta,delta)/area)*min(1.,.024/area);
  // 单像素覆盖整条街区时切换到平均亮度，避免窗口随镜头跳闪。
  float windows=mix(core*step(.51,rnd(lampCell+19.)),.032,smoothstep(.025,.089,footprintKm));
- c+=vec3(1.,.45,.13)*(lamps*.44+windows*1.22)*town*(1.-daylight);
+ c+=vec3(1.,.45,.13)*(lamps*.18+windows*.83+road*(.046+.14*district))*town*(1.-daylight);
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
  float waveLod=clamp(log2(max(1.,footprintKm*90.)),0.,5.);
@@ -282,12 +333,12 @@ function escortMesh(scene,un){
  }))
  mesh.frustumCulled=false
  scene.add(mesh)
- return (enabled,time,wind,turn,side,pilot)=>{
+ return (enabled,time,wind,turn,side,pilot,effort)=>{
   mesh.visible=enabled
   if(!enabled)return
   angle.value=side;bank.value=turn
   slots.forEach((slot,i)=>{
-   const p=escortSlot(i,time,wind,turn)
+   const p=escortSlot(i,time,wind,turn,effort)
    // 掉队时两侧尾雁逐渐退到主鸟附近，归队后再并回队列。
    const gap=pilot?.gap??0,x=pilot?.x??0
    const wait=i>=5?T.MathUtils.smoothstep(gap,5,22):0
@@ -296,9 +347,10 @@ function escortMesh(scene,un){
  }
 }
 
-export async function makeWorld(canvas){
+export async function makeWorld(canvas,alpine=false){
  const loader=new T.TextureLoader()
- const [land,dem,materials,woodland]=await Promise.all(['land','relief','surface','woodland'].map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href)))
+ const [dem,materials,woodland,baseMap]=await Promise.all([alpine?'tatra':'relief','surface',...(alpine?[]:['woodland','land'])].map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href)))
+ const land=baseMap??dem
  materials.wrapS=materials.wrapT=T.RepeatWrapping
  materials.anisotropy=2
 
@@ -313,7 +365,7 @@ export async function makeWorld(canvas){
  const codes=new Uint8Array(raster.width*raster.height)
  const wet=new Uint8Array(codes.length)
  for(let i=0;i<codes.length;i++){
-  const j=i*4,k=codes[i]=pixels[j]
+  const j=i*4,k=codes[i]=alpine?(pixels[j]<132?10:pixels[j]<167?30:60):pixels[j]
   wet[i]=k===90?255:k===0?0:64
   pixels[j]=k===10?255:0
   pixels[j+1]=k===80?255:0
@@ -340,6 +392,7 @@ export async function makeWorld(canvas){
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
  const un={woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
+ un.vertical={value:alpine?2805:510}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const escort=escortMesh(layer.scene,un)
@@ -359,7 +412,7 @@ export async function makeWorld(canvas){
     skyRay=d;
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
- surface(new T.PlaneGeometry(1,1,96,132),`
+ surface(new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132),`
  varying vec3 v;
  uniform vec2 optics;
  void main(){
@@ -368,7 +421,7 @@ export async function makeWorld(canvas){
   float h=groundHeight(mapUV(p),p)*.001;
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
- }`,ground,-2)
+ }`,alpine?alpineGround:ground,-2)
  // 林冠锚定地理网格，视角变化不会带走树木。每簇采用多个错落的树梢，随距离平滑收拢。
  const trees=new T.InstancedBufferGeometry()
  // 实例共享林缘剪影，不再为每个树梢绘制重复的圆锥或圆顶。
@@ -419,9 +472,60 @@ export async function makeWorld(canvas){
   #include <colorspace_fragment>
  }`,-1)
 
+ // 每栋楼共用带屋脊的轮廓，墙面明暗由朝向决定。
+ const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
+ const houses=new T.InstancedBufferGeometry()
+ lots.setUsage(T.DynamicDrawUsage)
+ houses.setAttribute('lot',lots)
+ houses.setAttribute('position',new T.Float32BufferAttribute([
+  -1,0,-1,1,0,-1,1,0,1,-1,0,1,
+  -1,1,-1,1,1,-1,1,1,1,-1,1,1,0,2,-1,0,2,1],3))
+ houses.setIndex([0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7,
+  4,5,8,7,6,9,4,8,9,4,9,7,8,5,6,8,6,9])
+ if(!alpine)surface(houses,`
+ attribute vec4 lot;
+ uniform float density;
+ varying vec3 local;
+ varying float style,fade;
+ varying vec3 point;
+ void main(){
+  vec2 q=(lot.xy-origin)/scaleUV;
+  vec2 p=vec2(dot(q,vec2(heading.y,-heading.x)),dot(q,heading));
+  float r=length(q);
+  fade=1.-smoothstep(1.6+density,2.5+1.8*density,r);
+  style=lot.z;
+  float tower=lot.w*smoothstep(.72,.98,style);
+  float height=6.+style*6.+tower*29.;
+  vec2 corner=position.xz*vec2(6.+6.*style,9.+9.*fract(style*17.));
+  float angle=.7*(rnd(floor(lot.xy*vec2(3600.,3000.)))-.5);
+  corner=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*corner;
+  vec2 d=vec2(dot(corner,vec2(heading.y,-heading.x)),dot(corner,heading));
+  float y=position.y==0.?-5.:height+(position.y-1.)*4.*(1.-tower);
+  local=vec3(corner.x,y,corner.y);
+  point=vec3(p.x*1000.+d.x,groundHeight(lot.xy,p)-eye+y*fade,-p.y*1000.-d.y);
+  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+ }`,`
+ varying vec3 local,point;
+ varying float style,fade;
+ void main(){
+  vec3 n=normalize(cross(dFdx(point),dFdy(point)));
+  bool roof=abs(n.y)>.45;
+  vec3 tile=mix(vec3(.11,.122,.13),vec3(.31,.105,.047),style);
+  vec3 c=(roof?tile:vec3(.34,.31,.26))*(vec3(.094,.14,.22)+daylight*.55+twilight*.13);
+  c*=.69+.52*abs(dot(n,sun));
+  vec2 grid=vec2(local.x+local.z,local.y)*.29;
+  vec2 pane=abs(fract(grid)-.5);
+  float lit=step(.68,rnd(floor(grid)+style*59.));
+  float windows=mix(lit*(1.-smoothstep(.19,.32,max(pane.x,pane.y))),.08,smoothstep(.5,1.35,length(fwidth(grid))));
+  if(!roof)c+=vec3(1.,.47,.14)*windows*(1.-daylight)*.63;
+  gl_FragColor=vec4(mix(vec3(.034,.042,.056),c,fade),1.);
+  #include <colorspace_fragment>
+ }`,-1)
+
  const width=land.image.width,height=land.image.height
  const names={10:'森林',20:'灌丛',30:'草地',40:'农田',50:'建成区',60:'裸地',80:'水面',90:'湿地'}
  function coverAt(p){
+  if(alpine)return '塔特拉山 · 地貌模拟'
   const x=Math.floor((p.lon-15)/18*width),y=Math.floor((60-p.lat)/9*height)
   return names[codes[y*width+x]]||'地表未知'
  }
@@ -442,8 +546,8 @@ export async function makeWorld(canvas){
   const heading=p.yaw-follow+p.side
   un.roll.value=roll
   const w=Math.round(quality*Math.min(1600,innerWidth*devicePixelRatio,Math.sqrt(1300000*innerWidth/innerHeight))),h=Math.round(w*innerHeight/innerWidth)
-  const u=(p.lon-15)/18,v=(p.lat-51)/9
-  un.scaleUV.value.set(1/(2001.51*Math.cos(p.lat*Math.PI/180)),1/1000.755)
+  const u=alpine?(p.lon-18.8)/2.4:(p.lon-15)/18,v=alpine?(p.lat-48.4)/1.8:(p.lat-51)/9
+  un.scaleUV.value.set(1/((alpine?266.868:2001.51)*Math.cos(p.lat*Math.PI/180)),1/(alpine?200.151:1000.755))
   const lateral=(p.pilot?.x??0)*.001
   un.origin.value.set(u+lateral*Math.cos(p.yaw)*un.scaleUV.value.x,v-lateral*Math.sin(p.yaw)*un.scaleUV.value.y)
   un.heading.value.set(Math.sin(heading),Math.cos(heading))
@@ -460,22 +564,36 @@ export async function makeWorld(canvas){
   const wind=passageWind(hours,p.yaw)
   un.wind.value.set(wind.x,wind.y)
   const turn=steady?0:lag
-  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?p.bank:turn,p.side-follow,p.pilot)
+  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0)
   canvas.dataset.escort=p.escort?'7':'0'
   canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
-  trees.instanceCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
+  trees.instanceCount=alpine?0:visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density)
   if(trees.instanceCount){
    cells.clearUpdateRanges()
    cells.addUpdateRange(0,trees.instanceCount*2)
    cells.needsUpdate=true
   }
+  if(alpine)canvas.dataset.houses='0'
+  else{
+   houses.instanceCount=townLots(lots.array,codes,width,height,un.origin.value.x,un.origin.value.y,
+    un.scaleUV.value.x,un.scaleUV.value.y,heading,w/h,2.5+1.8*density)
+   if(houses.instanceCount){
+    lots.clearUpdateRanges();lots.addUpdateRange(0,houses.instanceCount*4);lots.needsUpdate=true
+   }
+   canvas.dataset.houses=String(houses.instanceCount)
+  }
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,follow,roll,side:p.side,rangeScale:p.range})
   return coverAt(p)
  }
- return {render,coverAt}
+ return {render,coverAt,dispose(){
+  layer.clear()
+  layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
+  for(const t of [land,dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
+  layer.r.dispose()
+ }}
 }

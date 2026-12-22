@@ -215,12 +215,38 @@ impl Vertex {
 /// GPU-resident triangle list. Only the dedicated replay actor is writable.
 pub struct SceneMesh {
     buffer: Buffer,
+    index: Option<Buffer>,
     vertex_count: u32,
 }
 
 impl SceneMesh {
     pub fn new(device: &Device, vertices: &[Vertex]) -> Result<Self, &'static str> {
         Self::upload(device, vertices, BufferUsages::VERTEX)
+    }
+
+    /// Static triangle lists only. Dynamic actors retain their writable layout.
+    pub fn new_indexed(device: &Device, vertices: &[Vertex], indices: &[u32]) -> Result<Self, &'static str> {
+        if vertices.is_empty() || indices.len() < 3 || indices.len() % 3 != 0 {
+            return Err("invalid indexed triangle list");
+        }
+        let count = u32::try_from(indices.len()).map_err(|_| "too many indices")?;
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("tidal-biome-vertices"), contents: bytemuck::cast_slice(vertices), usage: BufferUsages::VERTEX,
+        });
+        let index = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("tidal-biome-indices"), contents: bytemuck::cast_slice(indices), usage: BufferUsages::INDEX,
+        });
+        Ok(Self { buffer, index: Some(index), vertex_count: count })
+    }
+
+    fn draw_props(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        if let Some(index) = &self.index {
+            pass.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.vertex_count, 0, 0..1);
+        } else {
+            pass.draw(0..self.vertex_count, 0..1);
+        }
     }
 
     pub(crate) fn new_dynamic(device: &Device, vertices: &[Vertex]) -> Result<Self, &'static str> {
@@ -236,7 +262,7 @@ impl SceneMesh {
             contents: bytemuck::cast_slice(vertices),
             usage,
         });
-        Ok(Self { buffer, vertex_count: vertices.len() as u32 })
+        Ok(Self { buffer, index: None, vertex_count: vertices.len() as u32 })
     }
 
     pub(crate) fn update_dynamic(&self, queue: &wgpu::Queue, vertices: &[Vertex]) {
@@ -691,8 +717,7 @@ impl SceneRenderer {
             // Grass receives shadows but does not cast: 400k+ blade triangles
             // in the depth pass buy only noise at 2048 texels over 300 m.
             for mesh in meshes.props {
-                shadow_pass.set_vertex_buffer(0, mesh.buffer.slice(..));
-                shadow_pass.draw(0..mesh.vertex_count, 0..1);
+                mesh.draw_props(&mut shadow_pass);
             }
         }
 
@@ -745,8 +770,7 @@ impl SceneRenderer {
         pass.set_pipeline(&self.atmosphere_pipeline);
         pass.set_bind_group(2, &self.atlas_bind_group, &[]);
         for mesh in meshes.props {
-            pass.set_vertex_buffer(0, mesh.buffer.slice(..));
-            pass.draw(0..mesh.vertex_count, 0..1);
+            mesh.draw_props(&mut pass);
         }
         // m24: alpha-blended mist sheets last (no depth write).
         if let Some(mist) = meshes.mist {

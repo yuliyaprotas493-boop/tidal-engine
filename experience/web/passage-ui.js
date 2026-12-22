@@ -1,10 +1,10 @@
 import {flockGame} from './formation.mjs'
 import {voyageLog,mapView} from './passage-log.js'
-import {passage,readPassage,fieldNotes,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
+import {passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,position}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
- const game=flockGame(box),exitLabel=$('passageExit').textContent
- let playingGame=false
+ const game=flockGame(box),exitLabel=$('passageExit').textContent,credits=$('passageCredits').textContent
+ let alpine=false,playingGame=false
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
@@ -37,7 +37,14 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  screen.ondblclick=()=>clean.click()
  function leave(){
   if(loading)return
-  if(playingGame){
+  if(alpine||playingGame){
+   if(alpine){
+    world?.dispose();world=null;alpine=touring=false
+    box.classList.remove('view-only')
+    clean.textContent='观景';clean.setAttribute('aria-pressed','false')
+    rig.aim(0,-.09,1);rig.step(0,true);shot.textContent='第三人称';preset=0
+    $('journeyReport').hidden=true
+   }
    cancelAnimationFrame(frame);play(false);game.hide()
    box.classList.remove('piloting')
    playingGame=false;render=null;record=null;speed.value='180'
@@ -59,7 +66,11 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
   const before=ms
   ms=Math.min(end,ms+step.travel)
-  if(touring&&!steady.matches)rig.aim(...tourShot((ms-start)/(end-start)))
+  if(touring&&!steady.matches){
+   const camera=tourShot((ms-start)/(end-start))
+   if(alpine){camera[0]*=.35;camera[1]=Math.max(-.19,camera[1]-.048)}
+   rig.aim(...camera)
+  }
   const moving=rig.step(cameraTime?Math.max(0,(now-cameraTime)/1000):0,steady.matches||!!drag||touring)
   cameraTime=now
   if(ms===end){play(false);scenery(false)}
@@ -100,7 +111,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   companions=on
   escort.setAttribute('aria-pressed',String(on))
   escort.textContent=on?'切回单飞':'模拟雁阵'
-  $('passageID').textContent=(demo?'教学模拟 · 非实测':'白额雁　/　3104')+(view!==screen?' · 航图':on?' · 雁阵与风为模拟':'')
+  $('passageID').textContent=alpine?'塔特拉山 · 模拟航线':(demo?'教学模拟 · 非实测':'白额雁　/　3104')+(view!==screen?' · 航图':on?' · 雁阵与风为模拟':'')
  }
  escort.onclick=()=>{formation(!companions);view.focus();redraw()}
  const shot=$('passageShot')
@@ -146,6 +157,12 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
   if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
   if(e.key==='Escape'&&box.classList.contains('view-only')){e.preventDefault();scenery(false)}
  }
+ $('tatraStart').onclick=()=>{
+  if(loading)return
+  world?.dispose?.();world=null;view=screen
+  alpine=true;touring=true;speed.value='60';$('mapOnly').checked=false
+  launch(null)
+ }
  $('gameStart').onclick=()=>{
   if(loading)return
   $('mapOnly').checked=false
@@ -169,7 +186,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
  }
  $('passageDemo').onclick=()=>{if(!loading){touring=false;launch(localFile)}}
  if(localFile){
-  $('gameStart').hidden=true
+  $('gameStart').hidden=$('tatraStart').hidden=true
   $('passageLocal').hidden=true
   $('passageDemo').textContent='跟随 3104 启程'
   $('passageExit').hidden=true
@@ -199,7 +216,7 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    status.textContent='正在本机核验定位…'
    demo=!file&&!data
    record=demo?null:data??await readPassage(file,parseTrack)
-   const arr=demo?teachingRoute():record.arr
+   const arr=alpine?tatraRoute():demo?teachingRoute():record.arr
    points=arr
    $('passageID').textContent=demo?'教学模拟 · 非实测':'白额雁　/　3104'
    status.textContent='正在加载沿途地形…'
@@ -210,12 +227,13 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    if(!world&&!$('mapOnly').checked){
     try{
      const {makeWorld}=await import('./passage-world.js')
-     world=await makeWorld(screen)
+     world=await makeWorld(screen,alpine)
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
    }
-   if(playingGame&&!world){
+   if((playingGame||alpine)&&!world){
+    alpine=touring=false
     playingGame=false
-    throw Error('雁阵挑战需要三维加速。可选轻量航图体验模拟航线。')
+    throw Error('此模式需要三维加速。可选轻量航图体验模拟航线。')
    }
    if(!world){
     view=$('mapCanvas')
@@ -232,6 +250,10 @@ export function startPassage({parseTrack,greatCircle,GAP,boot,localFile,initial,
    air.hidden=false
    escort.hidden=shot.hidden=view!==screen
    formation(demo&&view===screen)
+   if(alpine){
+    $('passageExit').textContent='返回首页'
+    $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · 山地植被、积雪与飞行路线为模拟'
+   }else if(view===screen)$('passageCredits').textContent=credits
    if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
    if(touring&&view===screen){
     shot.textContent=steady.matches?'第三人称':'自动跟飞'
