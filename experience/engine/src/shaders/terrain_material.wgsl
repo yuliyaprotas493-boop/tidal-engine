@@ -646,7 +646,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let fan_mask = (1.0 - smoothstep(fan_half_w * 0.45, fan_half_w, v_dist))
             * smoothstep(720.0, 960.0, r_v35)
             * (1.0 - smoothstep(145.0, 230.0, height))
-            * smoothstep(0.58, 0.85, n.y);
+            * smoothstep(0.58, 0.85, normal.y);
         if (fan_mask > 0.01) {
             let gravel_n = fbm3_aa(uv_org, 0.045, fp);
             let cobble = mix(srgb_to_linear(vec3<f32>(0.42, 0.41, 0.38)), srgb_to_linear(vec3<f32>(0.58, 0.54, 0.48)), gravel_n);
@@ -672,20 +672,20 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // V35: Organic 4-Tier Ecological Elevation Ladder (Treeline Waist -> Scree/Cliff -> Glacier & Snow)
     if (r_v35 > 740.0 && height > 115.0) {
-        let cliff_steep = smoothstep(0.42, 0.82, 1.0 - clamp(n.y, 0.0, 1.0));
+        let cliff_steep = smoothstep(0.42, 0.82, 1.0 - clamp(normal.y, 0.0, 1.0));
         // Tier 2: Dense dark sub-alpine conifer/boreal treeline waist climbing unevenly up sheltered valleys
         let treeline_noise = (fbm3_aa(uv_org, 0.0038, fp) - 0.5) * 120.0;
         let treeline_top = mix(340.0, 225.0, biome.biome_fx.y) + treeline_noise - cliff_steep * 150.0;
         let forest_env = smoothstep(115.0, 165.0, height)
             * (1.0 - smoothstep(treeline_top - 45.0, treeline_top + 45.0, height))
-            * smoothstep(0.46, 0.76, n.y)
+            * smoothstep(0.46, 0.76, normal.y)
             * (1.0 - biome.biome_fx.x * 0.88);
         if (forest_env > 0.01) {
             let crown_dapple = fbm3_aa(uv_org, 0.065, fp);
             let conifer_dark = srgb_to_linear(vec3<f32>(0.055, 0.095, 0.055));
             let conifer_tip  = srgb_to_linear(vec3<f32>(0.115, 0.175, 0.088));
             let forest_alb = mix(conifer_dark, conifer_tip, smoothstep(0.28, 0.78, crown_dapple));
-            let forest_lit = forest_alb * (hemi * 0.85 + sun_direct(max(dot(n, sun_dir), 0.0)) * shad * (0.65 + 0.55 * crown_dapple));
+            let forest_lit = forest_alb * (hemi * 0.85 + sun_direct(max(dot(normal, sun_dir), 0.0)) * shad * (0.65 + 0.55 * crown_dapple));
             base = mix(base, forest_lit, clamp(forest_env * 0.86, 0.0, 0.88));
         }
 
@@ -694,7 +694,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let m_env = smoothstep(190.0, 340.0, height);
             let micro_r1 = fbm3_aa(uv_org, 0.024, fp);
             let micro_r2 = fbm3_aa(uv_org + vec2<f32>(17.3, -9.1), 0.024, fp);
-            let n_m = normalize(n + vec3<f32>((micro_r1 - 0.5) * 0.34, 0.0, (micro_r2 - 0.5) * 0.34) * (0.4 + 0.6 * cliff_steep));
+            let n_m = normalize(normal + vec3<f32>((micro_r1 - 0.5) * 0.34, 0.0, (micro_r2 - 0.5) * 0.34) * (0.4 + 0.6 * cliff_steep));
             let strata = 0.70 + 0.30 * sin(height * 0.14 + fbm3_aa(uv_org, 0.006, fp) * 11.0);
             let rill = 0.82 + 0.18 * fbm3_aa(vec2<f32>(world.x * 0.018, height * 0.006), 1.0, fp);
             let rock_dark = mix(srgb_to_linear(vec3<f32>(0.14, 0.16, 0.19)), srgb_to_linear(biome.ground_slope.rgb) * 0.70, 0.42) * strata * rill;
@@ -732,7 +732,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let wind_drift = vec2<f32>(scene.time_params.x * 11.0, -scene.time_params.x * 14.0);
         let oro_n = fbm3_aa((world.xz + wind_drift) * 0.0022, 1.0, fp);
         let oro_ribbon = smoothstep(0.46, 0.78, oro_n) * band_h * (1.0 - biome.biome_fx.x * 0.78);
-        let oro_lit = clamp(0.55 + 0.45 * max(dot(n, sun_dir), 0.0), 0.35, 1.0);
+        let oro_lit = clamp(0.55 + 0.45 * max(dot(normal, sun_dir), 0.0), 0.35, 1.0);
         let oro_col = mix(srgb_to_linear(vec3<f32>(0.58, 0.64, 0.74)), srgb_to_linear(vec3<f32>(0.97, 0.97, 0.96)), oro_lit)
             * (0.48 + 0.52 * clamp(scene.sun_color_intensity.w, 0.15, 1.25));
         lit_fog = mix(lit_fog, oro_col, clamp(oro_ribbon * 0.56, 0.0, 0.62));

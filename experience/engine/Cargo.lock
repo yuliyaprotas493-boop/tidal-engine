@@ -574,6 +574,7 @@ dependencies = [
  "console_error_panic_hook",
  "glam",
  "js-sys",
+ "naga",
  "pollster",
  "serde_json",
  "wasm-bindgen",

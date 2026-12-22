@@ -639,7 +639,7 @@ fn ground_bird(verts: &mut Vec<Vertex>, spec: &Spec, terrain: &Terrain) -> Optio
         let x = spec.x + a*cos + b*sin;
         let z = spec.z - a*sin + b*cos;
         let h = terrain.mesh_y(x,z).unwrap_or(y);
-        verts.push(Vertex::new([x,h+0.006,z],[0.,1.,0.],[-2.,u,v]));
+        verts.push(Vertex::new_linear([x,h+0.006,z],[0.,1.,0.],[-2.,u,v]));
     }
     Some(y-terrain.source_height(spec.x,spec.z))
 }
