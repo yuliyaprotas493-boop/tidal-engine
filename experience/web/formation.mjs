@@ -28,6 +28,18 @@ export function advanceFlight(s,seconds,axis,push,wind,bank){
  }
  return s
 }
+// Free-flight credit comes only from an actual, speed/heading-matched encounter.
+// The previous rail challenge remains available to older callers. Never advance
+// challenge time on a paused simulation or simply because a reticle is locked.
+export function scoreWildFlight(s,wild,seconds,running){
+ const dt=running?clamp(seconds,0,wild.dt):0
+ s.aligned=wild.role==='member'||wild.role==='leader'
+ s.time+=dt
+ if(s.aligned){s.inside+=dt;s.streak+=dt;s.best=Math.max(s.best,s.streak)}
+ else if(dt)s.streak=0
+ s.gap=wild.distance
+ return s
+}
 export function flightResult(s){
  const ratio=s.inside/Math.max(.001,s.time)
  return {won:ratio>=.6&&s.aligned,percent:Math.round(ratio*100)}
@@ -36,11 +48,11 @@ export function flightResult(s){
 export function flockGame(box){
  const $=id=>document.getElementById(id),keys=new Map()
  const hud=$('flockHud'),hint=$('flockHint'),bar=$('flockEnergy')
- let state
+ let state,wildMode=false
  const held=k=>Array.from(keys.values()).includes(k)
  function reset(){
   keys.clear()
-  state=newFlight()
+  state=newFlight();wildMode=false
   hud.hidden=false
   $('flockActions').hidden=false
   $('flockAgain').hidden=true
@@ -49,7 +61,7 @@ export function flockGame(box){
  const controls={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'push',KeyW:'push'}
  function input(e){
   const action=controls[e.code]
-  if(!action||hud.hidden||!box.open||e.ctrlKey||e.metaKey)return
+  if(!action||wildMode||hud.hidden||!box.open||e.ctrlKey||e.metaKey)return
   e.preventDefault()
   if(e.type==='keydown')keys.set(e.code,action)
   else keys.delete(e.code)
@@ -70,20 +82,30 @@ export function flockGame(box){
   paint(p,dt,progress,running){
    const wind=passageWind((p.ms-Date.UTC(2014,8,30,17))/3600000,p.yaw)
    const axis=Number(held('right'))-Number(held('left'))
-   const s=advanceFlight(state,dt,axis,held('push'),wind,p.bank)
-   p.pilot=s
+   const wild=p.wildFlock
+   wildMode=!!wild
+   const s=wild?scoreWildFlight(state,wild,dt,running):advanceFlight(state,dt,axis,held('push'),wind,p.bank)
+   // The free-flight bird already has a world-space pose; don't steer it twice.
+   if(!wild)p.pilot=s
    const {won,percent}=flightResult(s)
    const done=progress>=1
    $('flockProgress').value=progress
    bar.value=s.energy
    $('flockPause').textContent=running?'暂停':'继续'
    $('flockPause').hidden=done
-   $('flockActions').hidden=done
+   $('flockActions').hidden=done||wildMode
+   if(wildMode)bar.removeAttribute('value')
    $('flockAgain').hidden=!done
    const cue=s.x>3.6?'向左归队':s.x< -3.6?'向右归队':s.tired?'休息恢复体力':s.gap>5?'振翅追赶':s.boost?'松开振翅，保存体力':'保持队形'
    hint.textContent=done?(won?'结伴抵达':'未能跟群抵达')+' · 最长跟群 '+Math.floor(s.best)+' 秒':
     running?wind.label+' · '+cue:'已暂停'
    $('flockStats').textContent='跟群 '+percent+'% / 目标 60%　落后 '+Math.round(s.gap)+' m'
+   if(wild){
+    const role={solo:'独飞',approach:'接近雁阵',member:'跟队飞行',leader:'领飞'}[wild.role]
+    if(!done)hint.textContent=running?role+' · '+(wild.role==='solo'?'靠近同伴并与它同向飞行':wild.role==='leader'?'保持在队首':'可追至队首领飞'):'已暂停'
+    $('flockStats').textContent='实际跟群 '+percent+'% / 目标 60%　最近同伴 '+Math.round(wild.distance)+' m'
+    hud.dataset.role=wild.role
+   }else delete hud.dataset.role
    hud.dataset.aligned=String(s.aligned)
    hud.dataset.offset=s.x.toFixed(2)
    hud.dataset.boost=String(s.boost)

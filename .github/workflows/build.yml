@@ -110,6 +110,8 @@ jobs:
             experience/web/passage*.js
             experience/web/passage.mjs
             experience/web/formation.mjs
+            experience/web/wild-flock.mjs
+            experience/web/pilot-input.mjs
             experience/web/local-ground.mjs
             experience/web/*.png
             experience/web/woodland.webp
