@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.request import urlopen
 from PIL import Image
+from check_tatra import validate
 from scipy.ndimage import map_coordinates
 import numpy as np
 import sys
@@ -32,8 +33,12 @@ if __name__=='__main__':
     with ThreadPoolExecutor(5) as pool:
         blocks=list(pool.map(tile,[(i,j) for j in range(b,int(y.max())+1) for i in range(a,a+cols)]))
     dem=np.block([blocks[i:i+cols] for i in range(0,len(blocks),cols)])
-    grid=map_coordinates(dem,np.meshgrid((y-b)*256-.5,(x-a)*256-.5),order=1)
+    # NumPy image axes are latitude row, then longitude column.
+    # Default 'xy' silently transposes a square output.
+    grid=map_coordinates(dem,np.meshgrid((y-b)*256-.5,(x-a)*256-.5,indexing='ij'),order=1)
     print(grid.min(),grid.max())
     assert 2300<grid.max()<2805 and grid.min()>=0
+    image=Image.fromarray(np.rint(grid/11).astype('uint8'))
+    validate(image)
     with Path(sys.argv[2]).open('xb') as f:
-        Image.fromarray(np.rint(grid/11).astype('uint8')).save(f,format='PNG')
+        image.save(f,format='PNG',optimize=True)

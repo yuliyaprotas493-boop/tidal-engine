@@ -88,7 +88,9 @@ void main(){
  vec3 vapour=mix(zenith,silver,clamp(.28+edge*.81-.34*(cloud-.43),.05,.82));
  vapour+=ember*(.32+sunward)*(.76+edge);
  vapour*=.84+.27*smoothstep(-.09,.12,edge);
- col+=vec3(1.,.62,.34)*(pow(sunward,95.)*.27+pow(sunward,3200.));
+ float angular=length(d-sun),disk=1.-smoothstep(.0035,.0065,angular);
+ col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),smoothstep(.02,.37,sun.y))*
+   (disk*1.2+.38*exp(-21.*angular))*smoothstep(-.007,.009,sun.y);
  col=mix(col,vapour,low*.98);
  col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y);
  col+=airglow(d)+stars*(1.-low)*(1.-high);
@@ -99,6 +101,7 @@ void main(){
 // 太阳斜照与山脊遮挡。山地植被、残雪均为海拔分带示意。
 const alpineGround=`
 varying vec3 v;
+varying vec2 viewSlope;
 void main(){
  vec2 offset=vec2(v.x,-v.z);
  vec2 uv=mapUV(offset);
@@ -106,9 +109,9 @@ void main(){
  float dist=length(v);
  vec3 ray=normalize(v);
  float height=texture2D(relief,uv).r*2.805;
- vec3 xyz=vec3(v.x,height,v.z);
- vec3 n=normalize(cross(dFdx(xyz),dFdy(xyz)));
- if(n.y<0.)n=-n;
+ // Continuous DEM tangents are sampled at mesh vertices and interpolated,
+ // not derived from screen-space discontinuities in the heightfield.
+ vec3 n=normalize(vec3(viewSlope.x,1.,viewSlope.y));
  float coarse=noise(p*1.8);
  float rock=texture2D(materials,p*.33).g;
  float crown=texture2D(materials,p*.078).g;
@@ -174,17 +177,24 @@ void main(){
  float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
  float water=smoothstep(.32,.66,coast);
  float town=smoothstep(.19,.94,layers.b);
+ float base=0.,hollow=0.,ridge=0.,shade=1.,textureFine=.5,grove=.5;
+ vec3 c=vec3(0.);
+ vec3 light=mix(vec3(.146,.218,.32),vec3(1.03,.99,.93),daylight);
+ light+=twilight*vec3(.25,.092,.054);
+ // 48/255 is the display-only Natural Earth ocean marker, not a research
+ // classification. Mixed coasts and local land overrides use the full shader.
+ if(!(abs(mask-48./255.)<.0015&&layers.g>.996)){
  // 田界和林冠采用不同的物理尺度。连续扭曲坐标，保留跨地块的道路和树篱。
  vec2 drift=vec2(noise(p*.22),noise(p*.29+37.))-.5;
  vec2 field=mat2(.065,.018,-.018,.065)*(p+.48*drift);
  // 缩小层柔化栅格田界，近处保留细小的不规则边沿。
  float soil=texture2D(materials,field+.00084*bend,.52).r;
- float textureFine=texture2D(materials,p*.31+drift*.05).g;
- float grove=texture2D(materials,p*.116).g;
+ textureFine=texture2D(materials,p*.31+drift*.05).g;
+ grove=texture2D(materials,p*.116).g;
  vec3 fieldColor=mix(vec3(.038,.069,.055),vec3(.37,.265,.159),soil*soil);
  float rows=.5+.5*cos(160.*p.x+48.*p.y+11.*drift.x);
  fieldColor*=.73+.38*textureFine+.14*coarse+.082*rows*(1.-smoothstep(.008,.029,footprintKm))*smoothstep(.32,.61,soil);
- vec3 c=mix(vec3(.133,.152,.094),fieldColor,smoothstep(.1,.87,layers.a));
+ c=mix(vec3(.133,.152,.094),fieldColor,smoothstep(.1,.87,layers.a));
  float leaf=clamp(.7*textureFine+.43*grove+.18*coarse-.16,0.,1.);
  vec3 canopy=mix(vec3(.012,.022,.029),vec3(.127,.174,.135),leaf*leaf);
  // 相邻林冠的明暗差形成林缘投影，远景逐渐合并。
@@ -197,24 +207,22 @@ void main(){
  c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
- float base=texture2D(relief,uv0).r;
+ base=texture2D(relief,uv0).r;
  float nearH=textureLod(relief,uv0,2.6).r;
- float hollow=smoothstep(.005,.052,nearH-base);
- float ridge=smoothstep(.004,.059,base-nearH);
+ hollow=smoothstep(.005,.052,nearH-base);
+ ridge=smoothstep(.004,.059,base-nearH);
  // 从连续高程场恢复坡向，近处避免三角网格硬折面。
  vec3 reliefPoint=vec3(v.x,base*.51,v.z);
  vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
  // 低云投影使用天空同一主层与风；日落后没有直射光，不必再读云纹理。
- float shade=1.;
+ shade=1.;
  if(cloudSun.z>0.){
   vec2 blocker=p+wind+cloudSun.xy*(3.4-base*.51);
   shade-=.36*cloudSun.z*smoothstep(.42,.75,texture2D(materials,mat2(.013,-.002,.003,.011)*blocker).b);
  }
  float diffuse=clamp(dot(normal,sun)-sun.y,-.16,.16);
  diffuse*=mix(.22,1.,max(daylight,twilight))*(1.-smoothstep(6.,23.,dist));
- vec3 light=mix(vec3(.146,.218,.32),vec3(1.03,.99,.93),daylight);
- light+=twilight*vec3(.25,.092,.054);
  c*=1.+.25*ridge-.32*hollow;
  c+=vec3(.075,.034,.011)*ridge*twilight*shade;
  c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
@@ -240,11 +248,15 @@ void main(){
  float windows=mix(core*step(.51,rnd(lampCell+19.)),.032,smoothstep(.025,.089,footprintKm));
  c+=vec3(1.,.45,.13)*(lamps*.18+windows*.83+road*(.046+.14*district))*town*(1.-daylight);
  }
+ }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
  float waveLod=clamp(log2(max(1.,footprintKm*90.)),0.,5.);
  if(layers.g>.17||wet>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
-  vec3 n=normalize(vec3(.015*bend.x+.032*ripple.x,1.,.016*bend.y+.035*ripple.y));
+  vec2 slopes=vec2(.015*bend.x+.032*ripple.x,.016*bend.y+.035*ripple.y);
+  // Keep the water texture's east/north slopes fixed in the world as the
+  // player turns, then express its normal in the camera's horizontal axes.
+  vec3 n=normalize(vec3(dot(slopes,vec2(heading.y,-heading.x)),1.,-dot(slopes,heading)));
   vec3 refl=reflect(d,n);
   float m=1.-clamp(-dot(d,n),0.,1.),m2=m*m;
   float fresnel=.0204+.9796*m2*m2*m; // 空气到淡水 n≈1.333；没有固定蓝色自发光
@@ -265,7 +277,20 @@ void main(){
   }
   vec3 lake=mix(vec3(.006,.021,.034),vec3(.024,.084,.072),shallows);
   lake=mix(lake*light*shade,reflection,fresnel);
-  lake+=vec3(1.,.67,.35)*pow(max(0.,dot(refl,sun)),220.)*.75*fresnel*cloudSun.z*(1.-band*.88);
+  // The elongated glitter path is the distribution of reflected microfacets,
+  // not an emissive strip painted onto the map. The same geographical sun
+  // and cloud cover gate the reflection; it disappears at night.
+  if(cloudSun.z>0.){
+  vec3 halfDir=normalize(sun-d+vec3(0.,.0001,0.));
+  vec2 facet=(halfDir.xz/max(.03,halfDir.y))-n.xz;
+  float rough=.075+.033*coarse,rough2=rough*rough;
+  float distribution=rough2/(rough2+dot(facet,facet));
+  float normalView=max(.035,-dot(d,n)),normalSun=max(.01,sun.y);
+  float narrow=.36+.64*mix(.5,smoothstep(-.24,.31,ripple.x-ripple.y),grain);
+  vec3 sunlight=mix(vec3(1.,.53,.21),vec3(1.,.94,.83),smoothstep(.015,.37,sun.y));
+  lake+=sunlight*min(1.15,distribution*distribution*fresnel*1.8/(normalView+normalSun))*
+         narrow*cloudSun.z*(1.-band*.86);
+  }
   float bank=1.-smoothstep(.018,.19,abs(coast-.39));
   vec3 reeds=mix(vec3(.06,.054,.029),vec3(.24,.196,.09),textureFine)*light;
   c=mix(c,reeds,bank*(.38+.48*fine));
@@ -390,6 +415,10 @@ export async function makeWorld(canvas,alpine=false){
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
  const surfaces=[alpine?'tatra':'relief','surface','woodland',...(alpine?[]:['land'])]
+ // Load optional cartographic context *after* WebGL2 exists. Never stall
+ // land or high-altitude play if a shoreline module is absent or late.
+ let seaReady=null,disposed=false
+ const sea=alpine?null:import('./passage-sea.js').then(m=>seaReady=m,()=>null)
  const [,maps]=await Promise.all([
   layer.load('white-fronted-goose',true,1),
   Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href))),
@@ -417,8 +446,18 @@ export async function makeWorld(canvas,alpine=false){
  const ink=new Uint8Array(256*4)
  ink[10*4]=ink[80*4+1]=ink[50*4+2]=ink[40*4+3]=255
  const palette=new Uint32Array(ink.buffer),packed=new Uint32Array(pixels.buffer,pixels.byteOffset,codes.length)
- for(let i=0;i<codes.length;i++){
-  const v=pixels[i*4],k=codes[i]=alpine?(v<132?10:v<167?30:60):v
+ if(alpine){
+  // Packed B/A were unused by the alpine terrain/forest. Copy terrain class,
+  // east and north differences before replacing red heights with forest weights.
+  // Differences are in 11m source units; no texture, download or buffer added.
+  for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i++){
+   const j=i*4,v=pixels[j];codes[i]=v<132?10:v<167?30:60;wet[i]=64
+   pixels[j+2]=128+pixels[(x+1<width?i+1:i)*4]-pixels[(x>0?i-1:i)*4]
+   pixels[j+3]=128+pixels[(y>0?i-width:i)*4]-pixels[(y+1<height?i+width:i)*4]
+  }
+  for(let i=0;i<codes.length;i++){pixels[i*4]=codes[i]===10?255:0;pixels[i*4+1]=0}
+ }else for(let i=0;i<codes.length;i++){
+  const k=codes[i]=pixels[i*4]
   wet[i]=k===90?255:k===0?0:64
   packed[i]=palette[k]
  }
@@ -429,6 +468,16 @@ export async function makeWorld(canvas,alpine=false){
  const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),raster.width,raster.height)
  biomes.flipY=true;biomes.generateMipmaps=true;biomes.needsUpdate=true
  biomes.magFilter=T.LinearFilter;biomes.minFilter=T.LinearMipmapLinearFilter
+ // Display colours only: codes remains the original classification for route
+ // lookup and observation. No extra full-size raster/texture/physics buffers.
+ const applySea=m=>{
+  if(!disposed&&m?.applySea(codes,wet,packed,palette[80],width,height)){
+   mask.needsUpdate=true;biomes.needsUpdate=true
+  }
+ }
+ if(seaReady)applySea(seaReady)
+ else sea?.then(applySea)
+
  // 固定大小的高程预览用于低空镜头避地。只取周边最高值，不更改定位。
  raster.width=1536;raster.height=1280
  ctx.drawImage(dem.image,0,0,1536,1280)
@@ -491,10 +540,15 @@ export async function makeWorld(canvas,alpine=false){
  surface(new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132),`
  varying vec3 v;
  uniform vec2 optics;
+ ${alpine?'varying vec2 viewSlope;':''}
  void main(){
   float r=.02+uv.y*uv.y*53.;
   vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+.95,r*.45),r);
-  float h=groundHeight(mapUV(p),p)*.001;
+  vec2 st=mapUV(p);
+  float h=groundHeight(st,p)*.001;
+  ${alpine?` vec2 raw=textureLod(biomes,st,0.).ba*255.-128.;
+ vec2 slope=-.0055*raw*scaleUV*vec2(textureSize(relief,0));
+ viewSlope=vec2(dot(slope,vec2(heading.y,-heading.x)),-dot(slope,heading));`:''}
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
@@ -678,7 +732,7 @@ export async function makeWorld(canvas,alpine=false){
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,dispose(){
-  contact.dispose();nearby.dispose()
+  disposed=true;contact.dispose();nearby.dispose()
   layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()
