@@ -298,11 +298,25 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let mid_lin = mix(hor_lin, zen_deep, 0.64);
     let sky_lo = mix(hor_lin, mid_lin, smoothstep(0.0, 0.20, elev));
     var col = mix(sky_lo, zen_deep, pow(elev, 0.52));
-    // V43: Full daylight-cycle Mie horizon scattering + fiery sunset/dawn glow + crisp twilight/night moon disc
-    let sunset_w = (1.0 - smoothstep(0.02, 0.30, sun_dir.y)) * smoothstep(-0.10, 0.04, sun_dir.y);
+    // V43+V52: Full twilight optics — solar amber-crimson arch + anti-solar Belt of Venus (维纳斯带) & Earth's Shadow (地影带)
+    let sunset_w = (1.0 - smoothstep(0.02, 0.30, sun_dir.y)) * smoothstep(-0.11, 0.04, sun_dir.y);
     let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
-    let sunset_glow = srgb_to_linear(vec3<f32>(1.00, 0.44, 0.16)) * pow(1.0 - elev, 3.6) * (0.35 + 0.95 * pow(sun_cos, 2.5)) * sunset_w;
-    col += scene.sun_color_intensity.rgb * mie_band * 0.20 + sunset_glow * 0.42;
+    let solar_core = srgb_to_linear(vec3<f32>(1.00, 0.56, 0.20)) * pow(1.0 - elev, 5.2) * pow(sun_cos, 5.5) * sunset_w;
+    let sunset_glow = srgb_to_linear(vec3<f32>(0.98, 0.38, 0.18)) * pow(1.0 - elev, 3.4) * (0.28 + 0.88 * pow(sun_cos, 2.2)) * sunset_w;
+    col += scene.sun_color_intensity.rgb * mie_band * 0.20 + sunset_glow * 0.38 + solar_core * 0.32;
+    // Anti-solar Earth's Shadow (slate-indigo wedge near opposite horizon) + Belt of Venus (rose-magenta arch right above it)
+    let anti_cos = max(dot(normalize(vec2<f32>(view_dir.x, view_dir.z)), -normalize(vec2<f32>(sun_dir.x, sun_dir.z) + vec2<f32>(1e-5, 0.0))), 0.0);
+    let anti_az = smoothstep(0.15, 0.95, anti_cos);
+    let twilight_anti = sunset_w * clear_boost * anti_az;
+    if (twilight_anti > 0.005) {
+        let shadow_top = clamp(0.065 + max(0.06 - sun_dir.y, 0.0) * 0.42, 0.04, 0.14);
+        let earth_shad_mask = (1.0 - smoothstep(0.0, shadow_top, elev)) * twilight_anti;
+        let earth_shad_col = srgb_to_linear(vec3<f32>(0.10, 0.14, 0.28));
+        col = mix(col, earth_shad_col, clamp(earth_shad_mask * 0.62, 0.0, 0.68));
+        let venus_band = smoothstep(shadow_top * 0.55, shadow_top * 1.45, elev) * (1.0 - smoothstep(shadow_top * 1.45, shadow_top * 3.4 + 0.08, elev));
+        let venus_col = srgb_to_linear(vec3<f32>(0.88, 0.46, 0.62));
+        col += venus_col * venus_band * twilight_anti * 0.28;
+    }
     // V46: Crisp astronomical moon disc + Milky Way galactic dust band + pinpoint blackbody starfield + 14-step IGN Boreal Aurora Curtain
     let moon_vis = 1.0 - smoothstep(0.04, 0.24, sun_dir.y);
     let night_sky = (1.0 - smoothstep(-0.04, 0.10, sun_dir.y)) * clear_boost;

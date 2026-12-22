@@ -1048,36 +1048,47 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         lit_fog = mix(lit_fog, oro_col, clamp(oro_ribbon * 0.56, 0.0, 0.62));
     }
 
-    // V32: Cool alpine/Nordic valley-floor depth mist separating 3D mountain ridges
-    if (r_world > 860.0 && height < 175.0) {
-        let valley_w = smoothstep(860.0, 1650.0, r_world) * (1.0 - smoothstep(88.0, 175.0, height));
-        let dist_w = smoothstep(450.0, 2200.0, dist_cam);
-        let mist_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.42);
-        lit_fog = mix(lit_fog, mist_col, clamp(valley_w * dist_w * 0.36, 0.0, 0.42));
+    // V32+V52: Layered drifting valley-floor morning/twilight mist ribbons with backlit amber Mie & Belt-of-Venus rose tint
+    let sun_align_t = max(dot(view_dir, sun_dir), 0.0);
+    let golden_t = (1.0 - smoothstep(0.02, 0.32, sun_dir.y)) * smoothstep(-0.08, 0.05, sun_dir.y);
+    if (r_world > 620.0 && height < 195.0) {
+        let valley_w = smoothstep(620.0, 1520.0, r_world) * (1.0 - smoothstep(86.0, 192.0, height));
+        let dist_w = smoothstep(320.0, 2000.0, dist_cam);
+        let mist_drift = vec2<f32>(scene.time_params.x * 5.2, -scene.time_params.x * 3.1);
+        let mist_n = fbm3_aa((world.xz + mist_drift) * 0.0018, 1.0, fp);
+        let mist_bank = smoothstep(0.30, 0.78, mist_n) * (0.55 + 0.45 * (1.0 - smoothstep(82.0, 145.0, height)));
+        let base_mist = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.46);
+        let amber_back = srgb_to_linear(vec3<f32>(1.00, 0.64, 0.30)) * pow(sun_align_t, 3.0) * golden_t * 0.55;
+        let venus_tint = srgb_to_linear(vec3<f32>(0.68, 0.44, 0.62)) * (1.0 - sun_align_t) * golden_t * 0.26;
+        let mist_col = base_mist + amber_back + venus_tint;
+        let mist_str = clamp(valley_w * dist_w * (0.28 + 0.34 * mist_bank) * (1.0 + golden_t * 0.35) * (1.0 - biome.biome_fx.x * 0.68), 0.0, 0.56);
+        lit_fog = mix(lit_fog, mist_col, mist_str);
     }
 
-    // V39: 5-tap diagonal crepuscular god-rays (耶稣光) synced to V38 3D cumulus cloud gaps
-    let sun_align_t = max(dot(view_dir, sun_dir), 0.0);
+    // V39+V52: 7-tap IGN-jittered diagonal crepuscular god-rays (丁达尔云隙光束) with golden-hour amber warmth
     let precip_sup_t = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
-    if (sun_dir.y > 0.03 && sun_align_t > 0.22 && dist_cam > 120.0 && precip_sup_t > 0.15) {
+    if (sun_dir.y > 0.015 && sun_align_t > 0.20 && dist_cam > 110.0 && precip_sup_t > 0.15) {
         let march_d = min(dist_cam, 3800.0);
-        let sun_inv_yt = 1.0 / max(sun_dir.y, 0.14);
+        let sun_inv_yt = 1.0 / max(sun_dir.y, 0.13);
+        let ign_g = fract(52.9829189 * fract(dot(input.clip_position.xy, vec2<f32>(0.06711056, 0.00583715))));
         var beam_lit = 0.0;
         var beam_occ = 0.0;
-        let fracs = array<f32, 5>(0.18, 0.36, 0.54, 0.72, 0.90);
-        for (var k = 0; k < 5; k = k + 1) {
-            let pk = camera.camera_position.xyz + view_dir * (march_d * fracs[k]);
+        for (var k = 0; k < 7; k = k + 1) {
+            let fk = (f32(k) + 0.25 + 0.50 * ign_g) / 7.0;
+            let pk = camera.camera_position.xyz + view_dir * (march_d * (0.12 + fk * 0.84));
             let dh = max(640.0 - pk.y, 0.0);
             let bp = (pk.xz + sun_dir.xz * min(dh * sun_inv_yt, 2600.0) + c_drift) * 0.00048;
             let bc = vs_gnoise(bp) * 0.68 + vs_gnoise(bp * 2.15 + vec2<f32>(11.2, 4.8)) * 0.32;
             let cd = smoothstep(c_th, c_th + 0.15, bc);
-            beam_lit += (1.0 - cd) * 0.20;
-            beam_occ += cd * 0.20;
+            beam_lit += (1.0 - cd) * (1.0 / 7.0);
+            beam_occ += cd * (1.0 / 7.0);
         }
-        let broken_t = smoothstep(0.06, 0.30, beam_occ) * (1.0 - smoothstep(0.82, 0.98, beam_occ));
-        let shaft_w = pow(sun_align_t, 4.2) * smoothstep(120.0, 1200.0, march_d) * beam_lit * broken_t * precip_sup_t;
-        let beam_tint = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.93, 0.76)), 0.42);
-        lit_fog += beam_tint * shaft_w * 0.32 * clamp(scene.sun_color_intensity.w, 0.2, 1.35);
+        let broken_t = smoothstep(0.05, 0.28, beam_occ) * (1.0 - smoothstep(0.84, 0.98, beam_occ));
+        let shaft_w = pow(sun_align_t, 3.8) * smoothstep(110.0, 1150.0, march_d) * beam_lit * broken_t * precip_sup_t;
+        let beam_day = mix(scene.sun_color_intensity.rgb, srgb_to_linear(vec3<f32>(1.0, 0.93, 0.76)), 0.42);
+        let beam_gold = srgb_to_linear(vec3<f32>(1.00, 0.66, 0.32));
+        let beam_tint = mix(beam_day, beam_gold, golden_t * 0.65);
+        lit_fog += beam_tint * shaft_w * (0.34 + golden_t * 0.22) * clamp(scene.sun_color_intensity.w, 0.2, 1.35);
     }
 
     let edge_r = max(abs(world.x), abs(world.z));
