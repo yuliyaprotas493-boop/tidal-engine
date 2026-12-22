@@ -364,6 +364,7 @@ const points=[[2,5730],[1,3779],[2,5905],[1,3294],[2,6205],[1,3459],[2,6405],[1,
 }
 
 const ground=`
+varying vec3 measuredSlope;
 uniform vec4 riverWaves;
 ${birdReceiver}
 ${studyHabitatGLSL}
@@ -563,6 +564,11 @@ void main(){
  vec3 reliefPoint=vec3(v.x,mix(base*510.,publicEncoding.x+measured.r*publicEncoding.y,measuredWeight)*.001,v.z);
  vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
+ if(measuredSlope.z>.001){
+  vec3 nm=normalize(vec3(measuredSlope.x,measuredSlope.z,measuredSlope.y));
+  normal=normalize(mix(normal,nm,measuredWeight*measuredSlope.z*(1.-smoothstep(.43,1.1,dist))));
+ }
+
  // 低云投影使用天空同一主层与风；日落后没有直射光，不必再读云纹理。
  shade=1.;
  if(cloudSun.z>0.){
@@ -1159,6 +1165,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let surveyGrid=false;
  surface(floorGeometry,`
  varying vec3 v;
+ ${alpine?'':'varying vec3 measuredSlope;'}
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
@@ -1167,6 +1174,17 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+margin,r*.45)+position.z*margin,r);
   vec2 st=mapUV(p);
   float h=groundHeight(st,p)*.001;
+  ${alpine?'':`measuredSlope=vec3(0.);
+   // Sample over physical metres, not a single projected screen pixel.
+   // Fixed baseline suppresses false contour steps in filtered UNORM data.
+   vec2 gq=(st-publicRect.xy)*publicRect.zw;
+   if(publicEncoding.z>0.&&r<1.3&&min(min(gq.x,gq.y),min(1.-gq.x,1.-gq.y))>.023){
+    float metres=4.5;vec2 eps=scaleUV*(.001*metres);
+    vec2 grade=vec2(surveyedGround(st+vec2(eps.x,0.),h*1000.)-surveyedGround(st-vec2(eps.x,0.),h*1000.),
+                    surveyedGround(st+vec2(0.,eps.y),h*1000.)-surveyedGround(st-vec2(0.,eps.y),h*1000.))/(2.*metres);
+    measuredSlope=vec3(-dot(grade,vec2(heading.y,-heading.x)),dot(grade,heading),1.);
+   }`}
+
   ${alpine?` vec2 raw=textureLod(biomes,st,0.).ba*255.-128.;
  vec2 slope=-.0055*raw*scaleUV*vec2(textureSize(relief,0));
  viewSlope=vec2(dot(slope,vec2(heading.y,-heading.x)),-dot(slope,heading));`:''}
