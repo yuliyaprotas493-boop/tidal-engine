@@ -1,7 +1,10 @@
 #![cfg(target_arch = "wasm32")]
+mod bark;
+mod bird;
 #[path = "../../src/geo_surface.rs"]
 mod geo_surface;
 mod visible;
+mod wood;
 use geo_surface::{GpuRaster, Grid, Rows, Samples};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
@@ -39,6 +42,11 @@ pub struct GroundPass {
     skyg: BindGroup,
     lut: Texture,
     uniform: Buffer,
+    woodland: wood::Wood,
+    bird: Option<bird::Bird>,
+    module: ShaderModule,
+    format: TextureFormat,
+    sampler: Sampler,
     depth: TextureView,
     w: u32,
     h: u32,
@@ -52,6 +60,8 @@ pub async fn open_survey_pilot(
     water: &[u8],
     land: &[u8],
     material: &[u8],
+    crowns: &[u8],
+    grain: &[u8],
 ) -> Result<GroundPass, JsValue> {
     let w = canvas.width();
     let h = canvas.height();
@@ -83,7 +93,9 @@ pub async fn open_survey_pilot(
         .get_default_config(&adapter, w, h)
         .ok_or_else(|| err("No surface config"))?;
     surface.configure(&dev, &config);
-    prepare_survey_pass(surface, dev, q, config, height, water, land, material)
+    prepare_survey_pass(
+        surface, dev, q, config, height, water, land, material, crowns, grain,
+    )
 }
 
 /// Device and queue are owned handles to the host's existing WebGPU device.
@@ -97,6 +109,8 @@ fn prepare_survey_pass(
     water: &[u8],
     land: &[u8],
     material: &[u8],
+    crowns: &[u8],
+    grain: &[u8],
 ) -> Result<GroundPass, JsValue> {
     let (w, h) = (config.width, config.height);
     let d = GpuRaster::upload(&dev, &q, DEM, height).map_err(err)?;
@@ -251,6 +265,57 @@ fn prepare_survey_pass(
         len = half;
         image = next;
     }
+    if grain.len() != 512 * 512 {
+        return Err(err("Unexpected shared world grain"));
+    }
+    let noise = dev.create_texture(&TextureDescriptor {
+        label: Some("Ground grain, same bytes as production woodland"),
+        size: Extent3d {
+            width: 512,
+            height: 512,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 10,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::R8Unorm,
+        usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let mut a = grain.to_vec();
+    let mut side = 512usize;
+    for level in 0..10 {
+        let mut dst = noise.as_image_copy();
+        dst.mip_level = level;
+        q.write_texture(
+            dst,
+            &a,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side as u32),
+                rows_per_image: None,
+            },
+            Extent3d {
+                width: side as u32,
+                height: side as u32,
+                depth_or_array_layers: 1,
+            },
+        );
+        if side == 1 {
+            break;
+        }
+        let half = side / 2;
+        let mut next = vec![0; half * half];
+        for (i, v) in next.iter_mut().enumerate() {
+            let k = i / half * side * 2 + (i % half) * 2;
+            *v = ((a[k] as u16 + a[k + 1] as u16 + a[k + side] as u16 + a[k + side + 1] as u16 + 2)
+                / 4) as u8;
+        }
+        a = next;
+        side = half;
+    }
+    let nv = noise.create_view(&Default::default());
     let lv = lut.create_view(&Default::default());
     let av = atlas.create_view(&Default::default());
     let sp = dev.create_sampler(&SamplerDescriptor {
@@ -325,17 +390,38 @@ fn prepare_survey_pass(
             resource: BindingResource::Sampler(&sp),
         },
     ];
+    let mut ground_entries = all.to_vec();
+    ground_entries.push(BindGroupEntry {
+        binding: 8,
+        resource: BindingResource::TextureView(&nv),
+    });
     let group = dev.create_bind_group(&BindGroupDescriptor {
         label: None,
         layout: &pipe.get_bind_group_layout(0),
-        entries: &all,
+        entries: &ground_entries,
     });
     let skyg = dev.create_bind_group(&BindGroupDescriptor {
         label: None,
         layout: &skyp.get_bind_group_layout(0),
         entries: &all[3..],
     });
+    let woodland = wood::Wood::new(
+        &dev,
+        &q,
+        config.format,
+        &uniform,
+        &lv,
+        &av,
+        &sp,
+        &module,
+        crowns,
+    )?;
     Ok(GroundPass {
+        woodland,
+        bird: None,
+        module,
+        format: config.format,
+        sampler: sp,
         surface,
         dev,
         q,
@@ -352,6 +438,57 @@ fn prepare_survey_pass(
 }
 #[wasm_bindgen]
 impl GroundPass {
+    /// Lazy: terrain-only users never allocate the full glTF pipeline, texture chains or vertex buffers.
+    pub fn reset_bird(&mut self) {
+        self.bird = None;
+    }
+    pub fn bird_map(
+        &mut self,
+        width: u32,
+        height: u32,
+        srgb: bool,
+        rgba: &[u8],
+    ) -> Result<i32, JsValue> {
+        self.bird
+            .get_or_insert_with(|| {
+                bird::Bird::new(
+                    &self.dev,
+                    self.format,
+                    &self.module,
+                    &self.uniform,
+                    &self.sampler,
+                )
+            })
+            .image(&self.dev, &self.q, width, height, srgb, rgba)
+    }
+    pub fn bird_part(
+        &mut self,
+        vertex: &[u8],
+        indices: &[u32],
+        colour: i32,
+        normal: i32,
+        factors: &[f32],
+    ) -> Result<u32, JsValue> {
+        self.bird
+            .as_mut()
+            .ok_or_else(|| err("No bird textures"))?
+            .part(&self.dev, vertex, indices, colour, normal, factors)
+    }
+    pub fn bird_pose(&mut self, frame: &[f32]) -> Result<(), JsValue> {
+        self.bird
+            .as_mut()
+            .ok_or_else(|| err("No bird geometry"))?
+            .pose(&self.q, frame)
+    }
+    pub fn set_template(&mut self, vertices: &[f32], indices: &[u16]) -> Result<(), JsValue> {
+        self.woodland.bark.template(&self.dev, vertices, indices)
+    }
+    pub fn set_physical(&mut self, sites: &[f32]) -> Result<u32, JsValue> {
+        self.woodland.bark.sites(&self.dev, &self.q, sites)
+    }
+    pub fn set_wood(&mut self, rows: &[f32]) -> Result<u32, JsValue> {
+        self.woodland.update(&self.dev, &self.q, rows)
+    }
     pub fn present(
         &self,
         pose: &[f64],
@@ -414,7 +551,12 @@ impl GroundPass {
             Some([0, 0, DEM.width - 1, DEM.height - 1])
         };
         let [left, bottom, right, top] = area.unwrap_or([0; 4]);
-        let bounds = [left as f64, bottom as f64, 0., 0.];
+        let bounds = [
+            left as f64,
+            bottom as f64,
+            if self.woodland.bark.count > 0 { 1. } else { 0. },
+            0.,
+        ];
         let data: Vec<u8> = a
             .iter()
             .chain(pose[9..].iter())
@@ -458,13 +600,19 @@ impl GroundPass {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            p.set_pipeline(&self.skyp);
-            p.set_bind_group(0, &self.skyg, &[]);
-            p.draw(0..3, 0..1);
+            if !cull || !visible::hides_sky(&a, &pose[9..], DEM.width, DEM.height) {
+                p.set_pipeline(&self.skyp);
+                p.set_bind_group(0, &self.skyg, &[]);
+                p.draw(0..3, 0..1);
+            }
             p.set_pipeline(&self.pipe);
             p.set_bind_group(0, &self.group, &[]);
             if area.is_some() {
                 p.draw(0..(right - left + 1) * 2, 0..top - bottom);
+            }
+            self.woodland.draw(&mut p);
+            if let Some(bird) = &self.bird {
+                bird.draw(&mut p);
             }
         }
         self.q.submit([enc.finish()]);

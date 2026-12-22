@@ -7,8 +7,21 @@ const specs=[
  ['koeru',25.974,58.946,26.057,59.013,960,1472,80.7,.121]
 ]
 export const sheets=specs.map(([key,w,s,e,n,W,H,base,step])=>({key,w,s,e,n,W,H,base,step,
- x:(w-15)/18,y:(s-51)/9,ix:18/(e-w),iy:9/(n-s)}))
+ x:(w-15)/18,y:(s-51)/9,ix:18/(e-w),iy:9/(n-s),metresLon:111195*Math.cos((s+n)*Math.PI/360)}))
 const cap=(v,n)=>Math.max(0,Math.min(n-1,v)),sat=v=>Math.max(0,Math.min(1,v))
+// Load only public, fixed study sheets. Distances are for a camera streaming
+// guard, not a datum or an observation. The spatial fade finishes before unload;
+// keeping the decoded bytes a little longer avoids re-requests at the threshold.
+export function sheetDistance2(s,lon,lat){
+ const dx=Math.max(0,s.w-lon,lon-s.e)*s.metresLon,dy=Math.max(0,s.s-lat,lat-s.n)*111195
+ return dx*dx+dy*dy
+}
+export function sheetInfluence(distance2){
+ if(distance2<=300*300)return 1
+ if(distance2>=1250*1250)return 0
+ const t=(Math.sqrt(distance2)-300)/950
+ return 1-t*t*(3-2*t)
+}
 export function decodeRows(a,s){
  const count=s.W*s.H
  if(a.length!==2*count)throw Error('Invalid public ground dimensions')
@@ -79,9 +92,15 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
  }
  function update(lon,lat,inspect=false){
   if(!allowed||disposed)return
-  const s=sheets.find(s=>lon>=s.w-.003&&lon<=s.e+.003&&lat>=s.s-.002&&lat<=s.n+.002)??null
+  let s=wanted,dist=s?sheetDistance2(s,lon,lat):Infinity
+  if(dist>=1450*1450){
+   // Preserve the original cold-fetch rectangle: a pilot only passing nearby
+   // never starts a download solely because this retention guard is wider.
+   s=sheets.find(c=>lon>=c.w-.003&&lon<=c.e+.003&&lat>=c.s-.002&&lat<=c.n+.002)??null
+   dist=s?sheetDistance2(s,lon,lat):Infinity
+  }
   if(s!==wanted){clear();wanted=s;retry=0;canvas.dataset.groundSurvey='regional'}
-  if(active){const now=performance.now();if(inspect===true)start=Math.min(start,now-2000);const t=sat((now-start)/2000);un.publicEncoding.value.z=t*t*(3-2*t);return}
+  if(active){const now=performance.now();if(inspect===true)start=Math.min(start,now-2000);const t=sat((now-start)/2000);un.publicEncoding.value.z=t*t*(3-2*t)*sheetInfluence(dist);return}
   if(!s||pending||performance.now()<retry)return
   // A packed offline file has no implicit network fallback. Only named embedded assets count.
   const embedded=globalThis.maps, uri=embedded?.[s.key+'Ground']
@@ -107,4 +126,37 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{}){
   // Returning too high only activates the real CPU surface test, never lifts the bird.
   ceiling(w,s,e,n){const a=active?.s;return a&&w<a.e&&e>a.w&&s<a.n&&n>a.s?a.base+a.step*255:-Infinity},
   dispose(){disposed=true;clear();stub.dispose()}}
+}
+// The fan descends from the eye to 53 km. A rectangular 96×132 grid wasted most
+// of its near vertices across the spare width and stepped ~70 m forward at 400 m.
+// Reuse its *existing* position/UV/index buffers; this pass never adds a draw or
+// texture sample. Every region at/after legacy row 26 uses the original triangles.
+export function remeshSurveyFan(mesh, detailed){
+ const nx=96, ny=132, join=26, M=76, pos=mesh.attributes.position,uv=mesh.attributes.uv;
+ const idx=mesh.index.array, rows=[];let nv=0,nt=0;
+ function makeRow(n,t,warp){
+  const start=nv;rows.push([start,n]);
+  for(let x=0;x<=n;x++){
+   const u=x/n,a=2*u-1;uv.setXY(nv,u,t);
+   // Z is an unused attribute slot of this screen-facing geographic fan: it
+   // redistributes only its lateral safety margin; never changes a DTM height.
+   pos.setXYZ(nv++,u-.5,t-.5,warp?.5*warp*(a*a*a-a):0);
+  }
+ }
+ if(detailed)for(let i=0;i<M;i++){
+  const f=i/M, e=Math.min(1,(1-f*f)/.23);makeRow(32,join*f/ny,e*e*(3-2*e));
+ }
+ for(let k=detailed?join:0;k<=ny;k++)makeRow(nx,k/ny,0);
+ // Preserve the original winding, diagonal and far-to-near submission order.
+ // Stitch the one 32→96 transition exactly. Each shared edge has two faces.
+ function tri(a,b,c){idx[nt++]=a;idx[nt++]=b;idx[nt++]=c}
+ for(let i=rows.length-2;i>=0;i--){
+  const [l,n]=rows[i],[h,m]=rows[i+1],mul=m/n;
+  for(let j=0;j<n;j++){
+   for(let k=0;k<mul;k++)tri(h+j*mul+k,l+j,h+j*mul+k+1);
+   tri(l+j,l+j+1,h+(j+1)*mul);
+  }
+ }
+ mesh.setDrawRange(0,nt);mesh.index.needsUpdate=true;uv.needsUpdate=true;pos.needsUpdate=true;
+ return {vertices:nv,triangles:nt/3};
 }

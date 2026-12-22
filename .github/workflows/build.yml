@@ -111,6 +111,9 @@ jobs:
           path: |
             experience/web/index.html
             experience/web/geo-pilot.html
+            experience/web/geo-wood-sites.mjs
+            experience/web/geo-pilot-flight.mjs
+            experience/web/geo-hero.mjs
             experience/web/geo-pilot-poses.json
             experience/web/geo-pilot-pkg/passage_geo_pilot.js
             experience/web/geo-pilot-pkg/passage_geo_pilot_bg.wasm
@@ -120,7 +123,10 @@ jobs:
             experience/web/wild-flock.mjs
             experience/web/wingmate-pose.mjs
             experience/web/wingmate-pose.wasm
+            experience/web/passage-flyway.mjs
+            experience/web/wildlife/barnacle-goose.glb.gz
             experience/web/wingmates.js
+            experience/web/bird-render-input.js
             experience/web/wingmate.idx
             experience/web/flight-dynamics.mjs
             experience/web/pilot-input.mjs

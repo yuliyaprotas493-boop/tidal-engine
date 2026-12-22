@@ -1,7 +1,7 @@
 import {groundPathExtinction,cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
-import {surveyGround,surveyShader,combinedFootprints} from './survey-ground.mjs'
+import {surveyGround,surveyShader,combinedFootprints,remeshSurveyFan} from './survey-ground.mjs'
 import {terrainRoofBound} from './eye-broadphase.mjs'
 import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {settlements} from './passage-settlement.js'
@@ -949,13 +949,16 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     solarBearing=world(vec2(sun.x,-sun.z));
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
- surface(new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132),`
+ const floorGeometry=new T.PlaneGeometry(1,1,alpine?174:96,alpine?216:132);
+ let surveyGrid=false;
+ surface(floorGeometry,`
  varying vec3 v;
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
   float r=mix(.02,.00035,handNear)+uv.y*uv.y*53.;
-  vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+mix(.95,.040,handNear),r*.45),r);
+  float margin=mix(.95,.040,handNear);
+  vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+margin,r*.45)+position.z*margin,r);
   vec2 st=mapUV(p);
   float h=groundHeight(st,p)*.001;
   ${alpine?` vec2 raw=textureLod(biomes,st,0.).ba*255.-128.;
@@ -1067,6 +1070,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   return names[codes[y*width+x]]||'地表未知'
  }
  const budget=flightBudget(),rescue=flightPixelRelief(),arm=makeChaseArm(T)
+ const wildlifeReady=()=>{if(!disposed)canvas.dispatchEvent(new Event('tidal-wildlife-ready'))};
+ let marshFlock=null,marshTest=null,marshLoading=false,marshRetryAt=0;
  let previousEyeAt=null
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1167,6 +1172,18 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   // Road detail is projected from the actual chase eye, not the immutable bird anchor.
   if(un.roadRect.value.z>0.)un.roadPhase.value.set((un.origin.value.x*1032114.182)%2048,(un.origin.value.y*1001880.)%2048);
   un.eye.value=subjectHeight+chase.eye.up
+  if(publicTeaching&&!alpine){
+   // No high-resolution reallocation across the regional map, on private
+   // flight, or before the actual public sheet is staged. Spatial hysteresis
+   // avoids uploads every time a pilot hovers on the survey perimeter.
+   const box=un.publicRect.value,at=un.origin.value,ex=(at.x-box.x)*box.z,ey=(at.y-box.y)*box.w;
+   // At steep aerial viewing angles the 950 m lateral guard can be visible.
+   // Preserve its full width and sampling. The denser fan is a hand-flight LOD,
+   // not an attempt to solve high-altitude map resolution by moving vertices.
+   const close=un.handNear.value>(surveyGrid ? .96 : .995);
+   const finer=close&&!!survey.revision&&Math.min(ex,ey,1-ex,1-ey)>(surveyGrid ? .003 : .015);
+   if(finer!==surveyGrid){surveyGrid=finer;remeshSurveyFan(floorGeometry,surveyGrid)}
+  }
   p.renderEye=chase // reusable render-only receipt; not a measured point, never serialized
   if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
   if(updateDome(up,un.eye.value))dome.needsUpdate=true
@@ -1221,6 +1238,24 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     contact.needsUpdate=true
    }
   }else un.lowPass.value=0
+  // The optional public lesson does not evaluate private positions or fetch remote bird data.
+  // Use the bird's true geodetic anchor, not the offset third-person camera origin.
+  let visitors=0;
+  if(publicTeaching&&!alpine&&(p.manual||p.habitatCamera)&&weather&&up>=-.064&&Math.floor(p.lat)===58&&Math.floor(p.lon)===24){
+   // The normal night flight and private paths do not fetch even the tiny ecological predicate.
+   if(!marshTest&&!marshLoading&&performance.now()>=marshRetryAt){
+    marshLoading=true;import('./passage-flyway.mjs').then(m=>{if(!disposed)marshTest=m.riisaPassage})
+     .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false;if(marshTest)wildlifeReady()})
+   }
+   const pass=marshTest?.(p.lat,p.lon,p.ms,up,weather,subjectHeight-sampleFloor(birdU,birdV))
+   if(pass&&!marshFlock&&!marshLoading&&performance.now()>=marshRetryAt){
+    marshLoading=true;import('./passage-flyway.js').then(m=>{if(!disposed)marshFlock=m.wetlandFlock(layer,wildlifeReady)})
+      .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false;if(marshFlock)wildlifeReady()})
+   }
+   if(marshFlock)visitors=marshFlock.draw(pass,chase,(east,north)=>sampleFloor(birdU+.001*east*un.scaleUV.value.x,birdV+.001*north*un.scaleUV.value.y),subjectHeight,heading,p.manual?p:null,dt)
+  }else if(marshFlock)marshFlock.draw(null)
+  if(visitors){if(+canvas.dataset.wetlandBirds!==visitors)canvas.dataset.wetlandBirds=String(visitors)}
+  else if(canvas.dataset.wetlandBirds)delete canvas.dataset.wetlandBirds
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
   return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
@@ -1229,7 +1264,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;clearField();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

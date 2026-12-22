@@ -4,14 +4,18 @@ mod visible;
 
 #[test]
 fn measured_surface_shader_validates() {
-    let source = include_str!("../examples/passage/terrain.wgsl");
-    let module = naga::front::wgsl::parse_str(source).expect("pilot shader parses");
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(&module)
-    .expect("pilot shader validates");
+    for source in [
+        include_str!("../examples/passage/terrain.wgsl"),
+        include_str!("../examples/passage/glb_mips.wgsl"),
+    ] {
+        let module = naga::front::wgsl::parse_str(source).expect("pilot shader parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("pilot shader validates");
+    }
 }
 
 #[test]
@@ -41,4 +45,33 @@ fn conservative_crop_covers_all_inside_vertices_and_no_sector_when_camera_faces_
         p[0] += 400.;
         assert_eq!(visible::rect(&p, &clip, grid[0], grid[1]), None);
     }
+}
+
+#[test]
+fn skip_background_only_when_all_four_frustum_edges_are_inside_the_native_terrain() {
+    let poses: serde_json::Value =
+        serde_json::from_str(include_str!("../../web/geo-pilot-poses.json")).unwrap();
+    let mut gated = Vec::new();
+    for pose in poses.as_array().unwrap() {
+        let p: Vec<f64> = pose["camera"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_f64().unwrap())
+            .collect();
+        let mx = 111195. * p[6].to_radians().cos();
+        let mut a = [
+            (p[0] - 24.947) * mx,
+            p[2],
+            (p[1] - 58.459) * 111195.,
+            p[3].sin(),
+            0.078 * mx,
+            0.040 * 111195.,
+            p[3].cos(),
+        ];
+        gated.push(visible::hides_sky(&a, &p[9..], 896, 896));
+        a[0] = -5000.;
+        assert!(!visible::hides_sky(&a, &p[9..], 896, 896));
+    }
+    assert_eq!(gated, [false, true, true]);
 }
