@@ -1,0 +1,9 @@
+# Detail map of the public teaching start
+
+**Estonian Topographic Database (ETAK), Republic of Estonia Land and Spatial Development Board (Maa- ja Ruumiamet). Extracted 2026-12-22 UTC.** Source: [official WFS](https://geoportaal.maaruum.ee/eng/services/public-wms-wfs-p346.html). The underlying data retains the [Estonian open data licence](https://geoportaal.maaruum.ee/opendata-licence).
+
+This is a fixed 2026 teaching map, **not** imagery, observed land use in 2014, bird locations, a reconstructed historical landscape, or navigational guidance. It spans 25.84°–26.075° E and 58.92°–59.05° N. Outside the bounding box the UI does not invent detail. The teaching ground cover underneath is the separate ESA WorldCover 2021 product. A colour denotes a category, not a photograph.
+
+Layers extracted through WFS 1.0 GetFeature, srsName=EPSG:4326, bbox as above, no pagination truncation: e_303_haritav_maa_a (fields), e_305_puittaimestik_a (wooded areas), e_203_vooluveekogu_j (waterlines), e_501_tee_j (roads and tracks; width of 5 m separates the two map styles), e_401_hoone_ka (building footprints). Feature IDs and location attributes are **not** retained. Lines are clipped in WGS84, simplified to 2.4 m in the Estonian coordinate system EPSG:3301 (0.9 m for buildings) and quantized to an 8192-unit local SVG viewbox. Symbols are widened for legibility; do not read road widths from the map. The derivative SVG preserves each cartographic layer as standard path geometry, not a raster image.
+
+Rebuild with GDAL Python bindings: place the five public WFS exports in a directory named after their layer with the .json suffix; run `/usr/bin/python3 build_etak.py INPUT_DIR teaching.svg`. Only the fixed repository SVG and same-origin land cover tiles can be fetched while exploring the **public** teaching region. Private or offline replays do not request any position-derived map resource.

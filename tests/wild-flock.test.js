@@ -79,3 +79,45 @@ test('verified point bird guides a gentle turn with lag; a sudden peel-away rest
  p.yaw+=1.6;r=simulate(w,p,1.5);assert.equal(r.role,'solo');assert(!r.guiding)
  r=simulate(w,p,16);assert(Math.abs(r.course-r.baseCourse)<influenced*.15)
 })
+
+test('an established point bird can guide a modest bend in either direction without drifting off a parallel lane',()=>{
+ for(const side of [-1,1]){
+  const p=home();p.speed=20;p.yaw=-2.599;const f=createWildFlock(p);let s=simulate(f,p,2)
+  p.speed=25;while(s.forward<1.4){move(p,1/60);s=f.step(p,1/60)}
+  p.speed=20.65;s=simulate(f,p,1.4);assert.equal(s.role,'leader')
+  const yaw=p.yaw,course=s.course
+  for(let i=0;i<360;i++){
+   p.yaw=yaw+side*17*deg*Math.min(1,(i+1)/55)
+   move(p,1/60);s=f.step(p,1/60);assert.equal(s.role,'leader');assert(Math.abs(s.turnRate)<=.18)
+  }
+  assert(Math.abs(s.lateral)<3);assert(side*(s.course-course)>12*deg)
+ }
+})
+
+test('only the threatened goose sidesteps a same-level overtake, banks and returns; no flock-wide motion from player yaw',()=>{
+ const run=(fps,height,side)=>{
+  const p=home();p.speed=20;const w=createWildFlock(p),dt=1/fps
+  p.altitude+=height;p.lon+=side/(M*Math.cos(56*deg))
+  let clearance=Infinity,between=Infinity,peak=Array(7).fill(0),s,initial,g
+  for(let k=0;k<12*fps;k++){
+   p.speed=20+Math.min(8,k/fps*2);move(p,dt);s=w.step(p,dt)
+   if(!k)initial=observe(s)
+   for(const q of s.slots){
+    peak[q.id]=Math.max(peak[q.id],Math.abs(q.bank))
+    if(q.id===1)clearance=Math.min(clearance,q.distance)
+    for(const n of s.slots.slice(q.id+1))between=Math.min(between,Math.hypot(q.east-n.east,q.north-n.north,q.up-n.up))
+   }
+  }
+  return {clearance,between,peak,end:observe(s),course:s.course,last:s.slots[1].bank}
+ }
+ for(const side of [-2,0,2]){
+  const a=run(30,0,side),b=run(120,0,side),safe=run(120,12,side)
+  assert(a.clearance>1.72&&b.clearance>1.72);assert(Math.abs(a.clearance-b.clearance)<.08)
+  assert(Math.min(a.between,b.between)>3.6)
+  assert(Math.max(...b.peak)>.19&&Math.max(...b.peak)<.6)
+  assert(Math.max(...safe.peak)<.06)
+  assert(b.peak.filter(x=>x>.16).length<=2)
+  assert(Math.abs(b.last)<.08)
+  assert.equal(b.course,safe.course)
+ }
+})
