@@ -357,8 +357,18 @@ function escortMesh(scene,un){
 }
 
 export async function makeWorld(canvas,alpine=false){
+ // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
+ const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
- const [dem,materials,woodland,baseMap]=await Promise.all([alpine?'tatra':'relief','surface',...(alpine?[]:['woodland','land'])].map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href)))
+ const surfaces=[alpine?'tatra':'relief','surface',...(alpine?[]:['woodland','land'])]
+ const [,maps]=await Promise.all([
+  layer.load('white-fronted-goose',true,1),
+  Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href))),
+ ]).catch(error=>{
+  // 正在解码的鸟由 clear() 的世代标记回收，失败后仍可用原画布重试。
+  layer.clear();layer.r.dispose();throw error
+ })
+ const [dem,materials,woodland,baseMap]=maps
  const land=baseMap??dem
  materials.wrapS=materials.wrapT=T.RepeatWrapping
  materials.anisotropy=2
@@ -366,8 +376,6 @@ export async function makeWorld(canvas,alpine=false){
  const raster=document.createElement('canvas')
  raster.width=land.image.width;raster.height=land.image.height
  const ctx=raster.getContext('2d',{willReadFrequently:true});ctx.drawImage(land.image,0,0)
- const layer=new FlightLayer(canvas,false)
- await layer.load('white-fronted-goose',true,1)
  layer.camera.far=90000
  // 保留分类原值供手记查表。独立通道做缩小过滤，避免把不同类别的编号取平均。
  const pixels=ctx.getImageData(0,0,raster.width,raster.height).data
