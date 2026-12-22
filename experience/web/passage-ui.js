@@ -77,18 +77,28 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  let cameraTime=0,preset=0
  speed.onchange=()=>clock.rate(+speed.value,performance.now())
  let record=null,world=null
- let touring=false,sound,audible=false
+ let touring=false,sound,soundCtx,soundInit,audible=false
+ let lastAcousticTime=-Infinity,quietTimer
  const air=$('airToggle')
- air.onclick=()=>{
+ const soundGate=()=>sound?.gate(audible&&running&&!document.hidden)
+ air.textContent='声景关';air.title='教学飞行的合成声景，不是沿途实录';air.setAttribute('aria-pressed','false')
+ air.onclick=async()=>{
+  const on=!audible;audible=on
+  air.setAttribute('aria-pressed','false');air.textContent=on?'正在开启声景':'声景关'
+  clearTimeout(quietTimer)
+  if(!on){soundGate();quietTimer=setTimeout(()=>{if(!audible)soundCtx?.suspend().catch(()=>{})},500);return}
   try{
-   sound??=airSound()
-   sound.resume()
-   audible=!audible
-   air.textContent=audible?'风声开':'风声关'
-   air.setAttribute('aria-pressed',String(audible))
-   sound.update(audible&&running)
-  }catch{air.textContent='音频不可用';air.disabled=true}
+   // Open/resume inside the original trusted click, before waiting on module loading.
+   soundCtx??=new (window.AudioContext||window.webkitAudioContext)()
+   const resume=soundCtx.resume()
+   soundInit??=import('./passage-sound.js').then(m=>m.acousticGraph(soundCtx)).catch(e=>{soundInit=null;throw e})
+   ;[sound]=await Promise.all([soundInit,resume])
+   if(soundCtx.state!=='running')throw Error('音频未获播放许可')
+   air.setAttribute('aria-pressed',String(audible));air.textContent=audible?'声景开':'声景关';soundGate();if(audible)redraw()
+  }catch{audible=false;air.textContent='声景未开启';air.setAttribute('aria-pressed','false');soundGate()}
  }
+ window.addEventListener('pagehide',()=>{sound?.gate(false);soundCtx?.suspend().catch(()=>{})})
+ window.addEventListener('pageshow',e=>{if(e.persisted&&audible&&running)soundCtx?.resume().then(soundGate).catch(()=>{})})
  const clean=$('viewOnly')
  function scenery(on){
   box.classList.toggle('view-only',on)
@@ -220,7 +230,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   else if(!map.hidden)setMap(false)
   else leave()
  }
- function play(on){if(!on)unlock();held.clear();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){if(!on)unlock();held.clear();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   if(!intro.hidden)return
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
@@ -256,14 +266,15 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   if(panel)log(stamp)
   if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
+  if(!p)sound?.gate(false)
   if(p){
    if(pilot){if(!playingGame)p.ms+=pilot.elapsed;p.effort=pilot.effort;p.wildFlock=flockView}
    if(playingGame)game.paint(p,simDt,(ms-start)/(end-start),running)
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
-   sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
    p.displayMode=quality.value;p.inspectFrame=album.requested||(!running&&!moving&&!drag)
    const cover=render(p,step.seconds,0,pitch,step.seconds)
+   if(sound&&audible&&now-lastAcousticTime>=80){sound.scene(p,cover,demo&&view===screen);lastAcousticTime=now;soundGate()}
    const relief=view===screen&&quality.value==='auto'&&screen.dataset.pixelRelief==='1'
    if(relief!==shownRelief){shownRelief=relief;$('passageExit').textContent=relief?'飞行菜单 · 低帧保护':'飞行菜单'}
    if(pilot&&flockView){
@@ -302,7 +313,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
  toggle.onclick=()=>{if(ms===end){lowFlight(false);descent=0;ms=start}play(!running);redraw()}
  slider.oninput=()=>{play(false);ms=start+Number(slider.value);redraw()}
- document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0;sound?.update(audible&&running&&!document.hidden)})
+ document.addEventListener('visibilitychange',()=>{clock.reset();cameraTime=0;soundGate()})
  window.addEventListener('resize',()=>{if(render&&box.open)redraw()})
  const escort=$('escortMode')
  let companions=false
@@ -415,6 +426,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  }
  function choose(mode,file){
   if(loading)return
+  sound?.gate(false);lastAcousticTime=-Infinity
   unlock()
   const nextAlpine=mode==='mountain'
   const nextGame=mode==='game'
@@ -503,7 +515,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    }
    manual.hidden=!demo||view!==screen||playingGame
    lowKey.hidden=!demo||alpine||view!==screen
-   air.hidden=false
+   air.hidden=!demo||view!==screen
+   if(air.hidden){audible=false;air.textContent='声景关';air.setAttribute('aria-pressed','false');soundGate()}
    escort.hidden=shot.hidden=view!==screen
    formation(demo&&view===screen)
    if(alpine){
@@ -525,26 +538,5 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    $('flightError').textContent=error.message;box.classList.add('menu-open')
   }
   finally{loading=false;input.disabled=false;$('passageDemo').disabled=false}
- }
-}
-
-// 仅在用户操作后启动。风噪为合成示意，不使用外部录音。
-function airSound(){
- const ctx=new AudioContext(),src=ctx.createBufferSource()
- const buffer=ctx.createBuffer(1,ctx.sampleRate*4,ctx.sampleRate)
- const data=buffer.getChannelData(0)
- for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
- src.buffer=buffer;src.loop=true
- const tone=ctx.createBiquadFilter(),gain=ctx.createGain()
- tone.type='lowpass';tone.Q.value=.3;gain.gain.value=0
- src.connect(tone).connect(gain).connect(ctx.destination)
- src.start()
- return {
-  resume:()=>ctx.resume(),
-  update(on,effort=0,bank=0){
-   const t=ctx.currentTime
-   tone.frequency.setTargetAtTime(480+180*bank+130*effort,t,.35)
-   gain.gain.setTargetAtTime(on ? .27+.06*effort:0,t,.09)
-  }
  }
 }
