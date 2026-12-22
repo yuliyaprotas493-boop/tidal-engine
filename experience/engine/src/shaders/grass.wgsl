@@ -33,6 +33,18 @@ struct SceneUniform {
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
+struct BiomeUniform {
+    ground_low: vec4<f32>,
+    ground_main: vec4<f32>,
+    ground_slope: vec4<f32>,
+    ground_high: vec4<f32>,
+    water_shallow: vec4<f32>,
+    water_deep: vec4<f32>,
+    sky_horizon: vec4<f32>,
+    sky_zenith: vec4<f32>,
+    bounce_and_tint: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
@@ -104,7 +116,7 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let dist = length(wp - camera.camera_position.xyz);
     let h = max(wp.y - scene.fog_params.z, 0.0);
     let weight = exp(-scene.fog_params.y * h);
-    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * scene.fog_color_density.w * weight), 0.0, 1.0);
+    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 1.0);
     return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
 }
 
@@ -162,6 +174,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
     let tip = clamp(input.aux, 0.0, 1.0);
     var pos = input.position;
+    // V18: Biome-driven grass height attenuation (tundra sedge -> arid desert scrub)
+    let grass_scale = clamp(biome.ground_high.w, 0.05, 1.2);
+    pos.y -= (1.0 - grass_scale) * 0.38 * tip;
 
     // 风强为 0（或接近 0）时完全静止；风摆只弯不抬，y 不变。
     if (wind_strength > 0.0001) {
@@ -209,7 +224,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // 基色 / 低频微噪声：幅度小（0.92–1.08），频率按米标定，避免远景高频闪烁。
     let nz = noise2(wp.xz * 0.35 + vec2<f32>(0.0, scene.time_params.x * 0.05));
-    let albedo = input.color * (0.92 + 0.16 * nz);
+    let bio_tint = mix(srgb_to_linear(biome.ground_main.rgb) * 1.45, input.color, clamp(biome.ground_high.w, 0.22, 1.0));
+    let albedo = bio_tint * (0.92 + 0.16 * nz);
 
     let hemi = hemisphere_ambient(n);
     let ndotl = max(dot(n, sun_dir), 0.0);

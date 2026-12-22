@@ -30,6 +30,18 @@ struct SceneUniform {
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
+struct BiomeUniform {
+    ground_low: vec4<f32>,
+    ground_main: vec4<f32>,
+    ground_slope: vec4<f32>,
+    ground_high: vec4<f32>,
+    water_shallow: vec4<f32>,
+    water_deep: vec4<f32>,
+    sky_horizon: vec4<f32>,
+    sky_zenith: vec4<f32>,
+    bounce_and_tint: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
@@ -101,7 +113,7 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let dist = length(wp - camera.camera_position.xyz);
     let h = max(wp.y - scene.fog_params.z, 0.0);
     let weight = exp(-scene.fog_params.y * h);
-    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * scene.fog_color_density.w * weight), 0.0, 1.0);
+    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 1.0);
     return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
 }
 
@@ -195,13 +207,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // Gentle calm-lake wave slope modulated by depth (quieter right along the reed shore)
     let shore_calm = mix(0.35, 1.0, smoothstep(0.0, 0.22, depth));
-    let wave_str = 0.26 * wind * shore_calm * mix(0.45, 1.0, aa);
+    let wave_str = 0.26 * wind * biome.water_shallow.w * shore_calm * mix(0.45, 1.0, aa);
     let n = normalize(vec3<f32>((h0 - hx) * wave_str / eps, 1.0, (h0 - hz) * wave_str / eps));
 
-    // 1. Beer-Lambert Nordic lake water body color
-    let shallow_lin = srgb_to_linear(SHALLOW_COLOR);
-    let mid_lin     = srgb_to_linear(MID_COLOR);
-    let deep_lin    = srgb_to_linear(DEEP_COLOR);
+    // 1. V18: Multi-biome Beer-Lambert water body optics
+    let shallow_lin = biome.water_shallow.rgb;
+    let deep_lin    = biome.water_deep.rgb;
+    let mid_lin     = mix(shallow_lin, deep_lin, 0.48);
     var body_col = mix(shallow_lin, mid_lin, smoothstep(0.0, 0.35, depth));
     body_col = mix(body_col, deep_lin, smoothstep(0.28, 1.0, depth));
 
@@ -213,7 +225,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // 2. Sky + animated cumulus reflection + shoreline boreal forest mirror reflection
     let refl_dir = reflect(-view_dir, n);
     let r_elev = clamp(refl_dir.y, 0.0, 1.0);
-    var sky_refl = mix(srgb_to_linear(SKY_HORIZON), srgb_to_linear(SKY_ZENITH), pow(r_elev, 0.65));
+    var sky_refl = mix(biome.sky_horizon.rgb, biome.sky_zenith.rgb, pow(r_elev, 0.65));
     // Soft reflected Nordic clouds
     let r_inv = 1.0 / max(refl_dir.y, 0.14);
     let rp = vec2<f32>(refl_dir.x, refl_dir.z) * r_inv * 0.22 + vec2<f32>(t * 0.0045, t * 0.0016);
@@ -222,7 +234,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // Shoreline dark-green boreal forest mirror reflection near shallow banks
     let shore_band = (1.0 - smoothstep(0.02, 0.30, depth)) * (1.0 - smoothstep(0.04, 0.32, r_elev));
     let forest_mirror = srgb_to_linear(vec3<f32>(0.08, 0.14, 0.08)) * (0.75 + 0.35 * noise2(wp.xz * 0.18));
-    sky_refl = mix(sky_refl, forest_mirror, shore_band * 0.65);
+    sky_refl = mix(sky_refl, forest_mirror, shore_band * biome.water_deep.w);
 
     // Physical water Schlick Fresnel (F0 = 0.02)
     let cos_theta = max(dot(n, view_dir), 0.0);

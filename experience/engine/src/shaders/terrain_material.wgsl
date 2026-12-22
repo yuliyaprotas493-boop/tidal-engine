@@ -26,6 +26,18 @@ struct SceneUniform {
 };
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
+struct BiomeUniform {
+    ground_low: vec4<f32>,
+    ground_main: vec4<f32>,
+    ground_slope: vec4<f32>,
+    ground_high: vec4<f32>,
+    water_shallow: vec4<f32>,
+    water_deep: vec4<f32>,
+    sky_horizon: vec4<f32>,
+    sky_zenith: vec4<f32>,
+    bounce_and_tint: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
@@ -87,7 +99,7 @@ fn output_color_alpha(linear: vec3<f32>, a: f32) -> vec4<f32> {
 }
 fn hemisphere_ambient(n: vec3<f32>) -> vec3<f32> {
     let sky = scene.ambient_occlusion.rgb;
-    let ground = sky * vec3<f32>(0.55, 0.50, 0.42);
+    let ground = sky * biome.bounce_and_tint.rgb;
     return mix(ground, sky, 0.5 + 0.5 * n.y);
 }
 fn sun_direct(ndotl: f32) -> vec3<f32> {
@@ -97,7 +109,7 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let dist = length(wp - camera.camera_position.xyz);
     let h = max(wp.y - scene.fog_params.z, 0.0);
     let weight = exp(-scene.fog_params.y * h);
-    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * scene.fog_color_density.w * weight), 0.0, 1.0);
+    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 1.0);
     return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
 }
 
@@ -229,37 +241,38 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     nz * (NORMAL_JITTER * 1.65) + mnz * 0.085 * micro_aa));
 
     // ---- 材质调色（近似线性 albedo；视觉参数，非实测土地覆盖） ---------------
-    // 草甸（草地 albedo 0.16–0.30）
-    let meadow = vec3<f32>(0.315, 0.355, 0.155); // yellow-green May meadow, ref 01
-    // 深色湿地（albedo 0.10–0.20）
-    let wetland = vec3<f32>(0.150, 0.175, 0.120);
-    // 浅滩 / 沿岸浅色（albedo 0.32–0.42）
-    let shallow = vec3<f32>(0.360, 0.375, 0.290);
-    // 裸岩（albedo 0.30–0.38）
-    let rock = vec3<f32>(0.330, 0.325, 0.295);
+    // V18: Multi-biome data-driven 4-band ground palette
+    let meadow = biome.ground_main.rgb;
+    let wetland = biome.ground_low.rgb;
+    let shallow = biome.ground_high.rgb;
+    let rock = biome.ground_slope.rgb;
 
     // visual_wetness：高度 + 坡度驱动的材质效果（非观测湿度）。
     let low_height = 1.0 - smoothstep(band_low, band_mid, height);
     let gentle_ground = 1.0 - smoothstep(SLOPE_GENTLE, SLOPE_STEEP, slope);
-    let visual_wetness = low_height * gentle_ground;
+    let visual_wetness = low_height * gentle_ground * biome.ground_low.w;
 
     // 平缓低地的浅色沿岸过渡（浅滩视觉色）。
     let pale_band = (1.0 - smoothstep(band_low - 2.0, band_mid, height)) * gentle_ground;
 
     // 高地 + 陡坡共同驱动裸岩。
-    let rock_factor =
-        smoothstep(SLOPE_STEEP, SLOPE_ROCK, slope)
-        * smoothstep(band_high, band_rock, height);
+    let rock_bias = biome.ground_slope.w;
+    let rock_factor = clamp(
+        smoothstep(SLOPE_STEEP * (1.0 - 0.55 * rock_bias), SLOPE_ROCK, slope)
+        * mix(smoothstep(band_high, band_rock, height), 1.0, rock_bias * 0.85)
+        + rock_bias * 0.35 * smoothstep(SLOPE_GENTLE, SLOPE_STEEP, slope),
+        0.0, 1.0);
 
     // Reference 01-Finland patchwork: straw / fresh-green / dark damp patches (2-10 m).
     let patch_n = value_noise(world.xz * 0.16);
     let patch2 = value_noise(world.xz * 0.85 + vec2<f32>(31.0, 17.0));
-    // 3–8 m 尺度草甸斑块：鲜绿 → 黄绿（视觉参数；albedo 区间 0.20,0.30,0.10 – 0.46,0.54,0.22）。
-    var patch_col = mix(vec3<f32>(0.20, 0.30, 0.10), vec3<f32>(0.46, 0.54, 0.22), smoothstep(0.30, 0.78, patch_n));
-    patch_col = mix(patch_col, vec3<f32>(0.18, 0.24, 0.11), smoothstep(0.65, 0.9, patch2) * 0.55);
-    // 春季枯草斑块：偏黄区域叠麦色干草（视觉参数）。
+    // V18: Multi-biome organic patchwork derived from biome.ground_main / ground_high / ground_low
+    let dark_patch = mix(meadow * 0.68, wetland, 0.42);
+    let light_patch = mix(meadow * 1.18, shallow, 0.38);
+    var patch_col = mix(dark_patch, light_patch, smoothstep(0.28, 0.78, patch_n));
+    patch_col = mix(patch_col, dark_patch * 0.92, smoothstep(0.65, 0.90, patch2) * 0.45);
     let straw_patch = smoothstep(0.55, 0.85, patch_n) * (1.0 - smoothstep(0.60, 0.90, patch2));
-    patch_col = mix(patch_col, vec3<f32>(0.46, 0.40, 0.22), straw_patch * 0.55);
+    patch_col = mix(patch_col, shallow * 1.05, straw_patch * 0.45);
     var albedo = mix(patch_col, meadow, 0.35);
     albedo = mix(albedo, wetland, visual_wetness * 0.72);
     albedo = mix(albedo, shallow, pale_band * 0.80);
@@ -303,17 +316,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let moss = value_noise(uv*8.7);
         let detail = (straw-0.5)*0.23*(1.0-smoothstep(0.012,0.075,footprint))
                    + (moss-0.5)*0.14*(1.0-smoothstep(0.05,0.28,footprint));
-        let turf_color = srgb_to_linear(mix(vec3<f32>(0.24,0.29,0.17),vec3<f32>(0.54,0.54,0.31),turf)) + detail;
+        let turf_lo = mix(biome.ground_low.rgb, biome.ground_main.rgb, 0.65);
+        let turf_hi = mix(biome.ground_main.rgb, biome.ground_high.rgb, 0.65);
+        let turf_color = srgb_to_linear(mix(turf_lo, turf_hi, turf)) + detail * biome.ground_main.w;
         let shade = 0.72 + 0.36 * ndotl + 0.24 * (n_high-0.5);
         base = mix(lit,turf_color*shade,0.88*(1.0-smoothstep(48.0,170.0,dist))*smoothstep(81.0,86.0,height));
     }
-    // 观测棚下的遮光与谷仓接地暗部。
+    // V18: Finland-specific hide/barn contact shadow + ditch + tractor ruts only active in Finland biome
+    let is_finland = step(0.85, biome.ground_high.w);
     let barn = max(abs(uv - vec2<f32>(17.0,-62.0))-vec2<f32>(7.4,3.0),vec2<f32>(0.0));
-    base *= 0.62 + 0.38*smoothstep(0.0,2.3,length(barn));
-    base *= 0.58 + 0.42*smoothstep(0.0,2.3,length(max(abs(uv-vec2<f32>(0.0,2.5))-vec2<f32>(2.6,1.8),vec2<f32>(0.0))));
+    let fin_ao = (0.62 + 0.38*smoothstep(0.0,2.3,length(barn)))
+        * (0.58 + 0.42*smoothstep(0.0,2.3,length(max(abs(uv-vec2<f32>(0.0,2.5))-vec2<f32>(2.6,1.8),vec2<f32>(0.0)))));
+    base *= mix(1.0, fin_ao, is_finland);
     // 与 ground.rs 的 ditch_center_z 一致。水面仅模拟天光反射。
     let bank = abs(uv.y + 5.35 - sin(uv.x*0.24)*2.35);
-    if (bank < 1.65 && abs(uv.x-4.0) < 34.0) {
+    if (is_finland > 0.5 && bank < 1.65 && abs(uv.x-4.0) < 34.0) {
         let edge = bank - 0.58 - 0.34*turf - 0.23*(value_noise(uv*5.0)-0.5);
         let wave = value_noise(uv * vec2<f32>(3.0,32.0)+vec2<f32>(0.0,scene.time_params.x*scene.time_params.w*1.7));
         let sky_weight = pow(1.0-clamp(abs(view_dir.y),0.0,1.0),3.0);
@@ -325,7 +342,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     // 轮迹边缘由泥土噪声打散，积水只出现在辙内低洼区。
     let rut = abs(abs(uv.y + 11.5 - sin(uv.x*0.045)*1.3)-0.78);
-    if (rut < 0.53 && abs(uv.x-4.0)<34.0) {
+    if (is_finland > 0.5 && rut < 0.53 && abs(uv.x-4.0)<34.0) {
         let grit = value_noise(uv*24.0);
         let depth = 0.22-rut + 0.13*(grit-0.5) + 0.2*(turf-0.5);
         let wet = smoothstep(0.66,0.83,value_noise(uv*vec2<f32>(1.3,7.0))+depth*0.72);

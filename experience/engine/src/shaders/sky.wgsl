@@ -30,6 +30,18 @@ struct SceneUniform {
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
+struct BiomeUniform {
+    ground_low: vec4<f32>,
+    ground_main: vec4<f32>,
+    ground_slope: vec4<f32>,
+    ground_high: vec4<f32>,
+    water_shallow: vec4<f32>,
+    water_deep: vec4<f32>,
+    sky_horizon: vec4<f32>,
+    sky_zenith: vec4<f32>,
+    bounce_and_tint: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
@@ -192,10 +204,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let elev = clamp(view_dir.y, 0.0, 1.0);
     let sun_cos = max(dot(view_dir, sun_dir), 0.0);
 
-    // 1. Nordic Rayleigh + Mie sky dome
-    let sky_lo = mix(HORIZON_SKY, MID_SKY, smoothstep(0.0, 0.28, elev));
-    let sky_grad = mix(sky_lo, ZENITH_SKY, pow(elev, 0.68));
-    var col = srgb_to_linear(sky_grad);
+    // 1. V18: Multi-biome Rayleigh + Mie sky dome
+    let hor_lin = biome.sky_horizon.rgb;
+    let zen_lin = biome.sky_zenith.rgb;
+    let mid_lin = mix(hor_lin, zen_lin, 0.52);
+    let sky_lo = mix(hor_lin, mid_lin, smoothstep(0.0, 0.28, elev));
+    var col = mix(sky_lo, zen_lin, pow(elev, 0.68));
     // Warm horizon Mie forward scattering toward the sun
     let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
     col += scene.sun_color_intensity.rgb * mie_band * 0.16;
@@ -217,7 +231,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let az = atan2(view_dir.x, -view_dir.z);
     let side_open = smoothstep(0.30, 0.85, abs(az)) * smoothstep(0.04, 0.22, elev);
     let horizon_fade = smoothstep(0.015, 0.16, elev);
-    let dens = smoothstep(0.14, 0.64, raw_d) * (1.0 - 0.52 * side_open) * horizon_fade;
+    let c_shift = biome.sky_horizon.w;
+    let dens = smoothstep(0.14 + c_shift, 0.64 + c_shift, raw_d) * (1.0 - 0.52 * side_open) * horizon_fade;
 
     if (dens > 0.005) {
         let sun_xz = vec2<f32>(sun_dir.x, sun_dir.z);
@@ -243,7 +258,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // 4. Seamless Nordic horizon aerial perspective
     let haze = pow(1.0 - elev, 4.0);
-    col = mix(col, scene.fog_color_density.rgb, haze * 0.72);
+    let fog_haze_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.55);
+    col = mix(col, fog_haze_col, haze * clamp(0.68 * biome.sky_zenith.w, 0.35, 0.92));
     if (view_dir.y < 0.0) {
         col = scene.fog_color_density.rgb;
     }

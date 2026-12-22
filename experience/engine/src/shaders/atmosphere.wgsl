@@ -22,6 +22,18 @@ struct SceneUniform {
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 @group(0) @binding(1) var<uniform> scene: SceneUniform;
+struct BiomeUniform {
+    ground_low: vec4<f32>,
+    ground_main: vec4<f32>,
+    ground_slope: vec4<f32>,
+    ground_high: vec4<f32>,
+    water_shallow: vec4<f32>,
+    water_deep: vec4<f32>,
+    sky_horizon: vec4<f32>,
+    sky_zenith: vec4<f32>,
+    bounce_and_tint: vec4<f32>,
+};
+@group(0) @binding(2) var<uniform> biome: BiomeUniform;
 
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_sampler: sampler_comparison;
@@ -101,7 +113,7 @@ fn output_color_alpha(linear: vec3<f32>, a: f32) -> vec4<f32> {
 }
 fn hemisphere_ambient(n: vec3<f32>) -> vec3<f32> {
     let sky = scene.ambient_occlusion.rgb;
-    let meadow_bounce = sky * vec3<f32>(0.48, 0.51, 0.35);
+    let meadow_bounce = sky * biome.bounce_and_tint.rgb;
     let horizon = sky * vec3<f32>(0.86, 0.89, 0.90);
     let h_t = clamp(n.y, -1.0, 1.0);
     if (h_t >= 0.0) {
@@ -116,7 +128,7 @@ fn apply_fog(color: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
     let dist = length(wp - camera.camera_position.xyz);
     let h = max(wp.y - scene.fog_params.z, 0.0);
     let weight = exp(-scene.fog_params.y * h);
-    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * scene.fog_color_density.w * weight), 0.0, 1.0);
+    let amount = clamp(1.0 - exp(-max(dist - scene.fog_params.x, 0.0) * (scene.fog_color_density.w * biome.sky_zenith.w) * weight), 0.0, 1.0);
     return mix(scene.fog_color_density.rgb, color, 1.0 - amount);
 }
 
