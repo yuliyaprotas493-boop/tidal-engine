@@ -229,6 +229,45 @@ def single(k):
 from functools import lru_cache
 cached_single=lru_cache(maxsize=6)(single)
 from PIL import ImageDraw
+
+def birch_shoot(vi):
+ """One illustrative silver-birch twig. Local length in metres chooses the spray; the four tiles
+ carry intensity in R and a lamina/wood fraction in B. Thick woody ribs are not painted leaf green.
+ Leaf reference (not a record of a tree at Riisa): https://www.woodlandtrust.org.uk/trees-woods-and-wildlife/british-trees/a-z-of-british-trees/silver-birch/
+ """
+ sc=8
+ rng=np.random.default_rng(8293+17*vi+106);img=Image.new('RGBA',(64*sc,64*sc));d=ImageDraw.Draw(img)
+ def xy(a):return tuple(round(sc*j) for j in a)
+ def line(a,b,w,g,leaf=False):d.line((xy(a),xy(b)),fill=(g,g,230 if leaf else 0,255),width=max(1,round(sc*w)))
+ def lamina(base,direction,L,w,g):
+  # Broad flat base, asymmetrically serrate margins, sharp apex; alternate along twig.
+  v=np.array([np.cos(direction),np.sin(direction)]);n=np.array([-v[1],v[0]])
+  rr=[0,.16,.24,.37,.46,.59,.69,.79,.88,1]
+  W=[0,.86,.73,.96,.69,.70,.46,.42,.19,0]
+  plus=[base+L*t*v+w*.51*a*n for t,a in zip(rr,W)]
+  minus=[base+L*t*v-w*.49*a*n for t,a in zip(rr,W)]
+  d.polygon([xy(a) for a in plus+minus[::-1]],fill=(g,g,255,255))
+  d.polygon([xy(a) for a in [base,*plus[1:],base+v*L*.63]],fill=(min(232,g+15),min(232,g+15),255,255))
+  line(base,base+v*L*.72,.19,min(226,g+16),True)
+ def axis(t):return np.array([1+60.0*t,30+(3.8+vi*.55)*t-(3.5+vi*.52)*t*t+(10.3-vi*.35)*t*t*t])
+ for j in range(14):line(axis(j/14),axis((j+1)/14),.86-.32*min(1.,j/11)-.25*max(0.,(j-11)/2),92+2*j)
+ def shoot(a,b,n,hand,branch):
+  for j in range(n):
+   t=(j+.32+rng.uniform(-.15,.14))/n;pt=(1-t)*a+t*b if branch else axis(.05+.93*t);v=b-a if branch else axis(min(1,.05+.93*t+.012))-axis(.05+.93*t);phi=np.arctan2(v[1],v[0])+hand*(1 if j%2 else -1)*rng.uniform(.64,1.60)
+   leafdir=np.array([np.cos(phi),np.sin(phi)]);base=pt+leafdir*rng.uniform(1.1,2.5)
+   line(pt,base,.66 if branch else .70,112);L=(rng.uniform(2.3,3.5) if vi<2 else rng.uniform(4.0,6.6))*(1-.13*t)
+   lamina(base,phi+rng.uniform(-.28,.28),L,L*rng.uniform(.39,.66),int(rng.integers(102,189)))
+ shoot(axis(.05),axis(.98),11 if vi<2 else 7,1,False)
+ for t,side,L,phi in ((.16,1,18,.68),(.46,-1,17,-.88),(.65,1,12,.87)):
+  a=axis(t);az=phi+rng.uniform(-.18,.16);b=a+L*np.array([np.cos(az),np.sin(az)])
+  line(a,(a+b)*.5,.72,113);line((a+b)*.5,b,.56,104);shoot(a,b,3,side,True)
+ tip=axis(.985);phi=.69+.18*vi;lamina(tip,phi,2.3,1.18,117)
+ a=np.array(img.resize((64,64),Image.Resampling.LANCZOS))
+ # A sub-pixel petiole is still present at the base level; do not erase it through quantisation.
+ a[:,:,:3]=np.rint(a[:,:,:3]/17)*17;a[a[:,:,3]==0,:3]=0
+ return Image.fromarray(a)
+
+
 from scipy.ndimage import affine_transform
 
 def build():
@@ -275,31 +314,16 @@ def build():
     out=Image.new('RGBA',(768,834));out.paste(src,(0,0))
     for sp in range(3):
      for var in range(4):
+      if sp==2:
+       out.paste(birch_shoot(var),((8+var)*64,770));continue
       rng=np.random.default_rng(8293+17*var+53*sp);im=Image.new('RGBA',(256,256));d=ImageDraw.Draw(im);sc=4
       def line(a,b,g,w):
        d.line(tuple(sc*s for s in [*a,*b]),fill=(g,g,g,255),width=max(1,round(w*sc)))
       def bend(u):
        return np.array([1+61*u,32+(.8+var*.4)*np.sin(u*4.3+var)+5*(u-.38)**2])
-      def leaf(x,v,g):
-       side=np.array([-v[1],v[0]]);ps=[]
-       for t in np.linspace(0,1,19):
-        width=(.86*np.sin(np.pi*t)**.67)*(1-.52*t)*(.86 if len(ps)%2 else 1.);
-        ps.append(x+t*v+side*.43*width)
-       for t in np.linspace(1,0,19):
-        width=np.sin(np.pi*t)**.67*(1-.50*t)*(.87 if len(ps)%2 else 1.);
-        ps.append(x+t*v-side*.39*width)
-       d.polygon([(round(sc*a),round(sc*b)) for a,b in ps],fill=(g,g,g,255))
-       line(x,x+v*.71,min(228,g+9),.15)
       for j in range(12):
        line(bend(j/12.),bend((j+1)/12.),int(72+33*j/12.),.78-.48*j/12.)
-      if sp==2:
-       # Alternate serrate leaves on individual petioles, not opposite fishbones.
-       for j in range(8):
-        t=(j+rng.uniform(.24,.78))/8;p=bend(t);sign=-1 if j%2 else 1
-        ang=sign*rng.uniform(.67,1.75)+.14*np.sin(5*t);axis=np.array([np.cos(ang),np.sin(ang)])
-        q=p+axis*rng.uniform(1.6,3.8);r=int(rng.integers(89,211))
-        line(p,q,113,.37);leaf(q,axis*rng.uniform(6.6,10)*(1-.30*t),r)
-      elif sp==0:
+      if sp==0:
        # Short radial spruce needles around one ramifying shoot; desynchronised sides.
        for base,az,ll in [(.04,-.76,31),(.18,.66,29),(.44,-.37,23),(.69,.28,16)]:
         p=bend(base);v=np.array([np.cos(az),np.sin(az)])*ll

@@ -256,7 +256,14 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   woodNormal=vec3(dot(nn,vec2(heading.y,-heading.x)),normal.y*(root?1.:5.8*rw/max(.01,hw)),-dot(nn,heading));
   vec2 en=vec2(grove.x,-grove.z)+local;
   vec3 vertexPos=vec3(dot(en,vec2(heading.y,-heading.x)),grove.y-eye+q.y*hw,-dot(en,heading));
-  tileUV=(vec2(float(sp*4)+max(0.,partData.z),0.)*64.+partData.xy*63.+.5)/vec2(768.,834.);
+  float twigTile=max(0.,partData.z);
+  if(sp==2&&partData.z>=0.){
+   // Size the lamina to a twig in metres, not to the overall tree height.
+   // Long sprays get smaller more numerous leaves rather than enlarged paper cards.
+   float shootM=length(vec2(.24*rw,.064*hw));
+   twigTile=mod(twigTile,2.)+2.*(1.-step(.98,shootM));
+  }
+  tileUV=(vec2(float(sp*4)+twigTile,0.)*64.+partData.xy*63.+.5)/vec2(768.,834.);
   barkSpace=vec3(q.x*rw,q.y*hw,q.z*rw);
   botanical=vec4(root?-2.-partData.x:partData.z,float(sp)*.5,clamp(q.y,0.,1.),profile.w);
   vec2 solar=world(vec2(sun.x,-sun.z)),sd=normalize(vec2(cs*solar.x+sn*solar.y,-sn*solar.x+cs*solar.y)+vec2(.0001));
@@ -303,8 +310,12 @@ if(sp>.78){
     tint*=direct;
 
    }else{
-     vec4 x=texture2D(woodland,tileUV);if(x.a<.32)discard;
+     vec4 x=texture2D(woodland,tileUV);float cut=sp>.78?mix(.24,.32,smoothstep(.15,.62,x.b)):.32;if(x.a<cut)discard;
      tint=mix(mix(vec3(.027,.056,.034),vec3(.042,.064,.039),step(.26,sp)),mix(vec3(.057,.090,.045),vec3(.121,.105,.048),smoothstep(.13,.84,botanical.w)),step(.78,sp));
+     // In the four close birch spray tiles B is wood/lamina coverage. New growth
+     // is warm grey-brown, not a continuous green wire. The last centimetres of
+     // the same twig taper in the alpha source, no extra geometry or texture read.
+     if(sp>.78)tint=mix(vec3(.069,.046,.033),tint,smoothstep(.16,.83,x.b));
      tint*=.47+1.12*x.r;
    }
    vec3 c=tint*colourScale*(.65+.40*botanical.z);

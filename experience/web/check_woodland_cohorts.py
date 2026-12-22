@@ -32,3 +32,16 @@ for i in range(4, 120, 5):
     lum, taxon = (tile[:,:,j][good]/tile[:,:,3][good] for j in (0,2))
     assert np.any((lum >= np.quantile(lum, .6)) & (taxon < .38)), f'bright conifers lost in view {i}'
 print('208 root/species/hue records, 8 height cohorts and 24 close-to-far optical views verified')
+
+# Separate wood and lamina survive the cutout. Long real-world shoots use the
+# two small-leaf tiles; this catches painting them back into a single broad sheet.
+leaves = []
+for t in range(4):
+    tile = a[770:834, (t+8)*64:(t+9)*64]
+    opaque = tile[...,3] >= 90
+    stem = opaque & (tile[...,2] < 60)
+    lamina = opaque & (tile[...,2] > 195)
+    assert stem.any(axis=0)[3:43].all(), 'a twig needs visible wood across its main length'
+    assert lamina.sum() > 30, 'visible birch leaves must not vanish under the alpha cut'
+    leaves.append(int(lamina.sum()))
+assert max(leaves[:2]) < min(leaves[2:]), 'the distant end of long twigs must carry smaller individual laminas'
