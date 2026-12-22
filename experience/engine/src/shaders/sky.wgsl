@@ -248,18 +248,23 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let hg_forward = pow(sun_cos, 6.0) * 0.45 + pow(sun_cos, 2.0) * 0.18;
         let lit_w = clamp(beer * (0.55 + 0.45 * powder) + hg_forward * beer, 0.0, 1.0);
 
-        var cloud_col = mix(CLOUD_BELLY_DARK, CLOUD_BELLY, smoothstep(0.0, 0.35, lit_w));
+        // V21: Biome-reactive cloud belly & sunlit rim (warm desert bounce in Egypt/Sahel, crisp polar blue in Arctic/Alpine)
+        let biome_belly_tint = mix(vec3<f32>(0.85, 0.90, 0.98), clamp(biome.bounce_and_tint.rgb * 1.35 + vec3<f32>(0.18), vec3<f32>(0.45), vec3<f32>(1.25)), 0.55);
+        var cloud_col = mix(CLOUD_BELLY_DARK * biome_belly_tint, CLOUD_BELLY * biome_belly_tint, smoothstep(0.0, 0.35, lit_w));
         cloud_col = mix(cloud_col, CLOUD_LIT, smoothstep(0.28, 0.78, lit_w));
         cloud_col = mix(cloud_col, CLOUD_LIT_TOP, smoothstep(0.72, 1.0, lit_w));
         // Subtle warm solar rim on cloud edges facing the sun
-        let c_lin = srgb_to_linear(cloud_col) + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.22);
+        let c_lin = srgb_to_linear(cloud_col) + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.26);
         col = mix(col, c_lin, dens * 0.94);
     }
 
-    // 4. Seamless Nordic horizon aerial perspective
+    // 4. V21: Biome-reactive horizon aerial perspective + low-altitude Harmattan dust / coastal sea-mist bands
     let haze = pow(1.0 - elev, 4.0);
-    let fog_haze_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.55);
-    col = mix(col, fog_haze_col, haze * clamp(0.68 * biome.sky_zenith.w, 0.35, 0.92));
+    let mist_uv = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 1.8 + scene.time_params.x * 0.0025, elev * 14.0);
+    let mist_band = smoothstep(0.32, 0.78, fbm5(mist_uv)) * pow(1.0 - elev, 5.5) * 0.26;
+    let fog_haze_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
+    let dust_warm = mix(fog_haze_col, fog_haze_col * vec3<f32>(1.12, 1.02, 0.88), clamp((biome.sky_horizon.r - biome.sky_horizon.b) * 2.2, 0.0, 1.0));
+    col = mix(col, dust_warm, clamp(haze * clamp(0.68 * biome.sky_zenith.w, 0.35, 0.92) + mist_band, 0.0, 0.95));
     if (view_dir.y < 0.0) {
         col = scene.fog_color_density.rgb;
     }

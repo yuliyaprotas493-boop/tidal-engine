@@ -205,9 +205,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let hx = fbm3(p_swell + vec2<f32>(eps * 0.28, 0.0)) * 0.65 + noise2(p_cap + vec2<f32>(eps * 1.15, 0.0)) * 0.35 * aa;
     let hz = fbm3(p_swell + vec2<f32>(0.0, eps * 0.28)) * 0.65 + noise2(p_cap + vec2<f32>(0.0, eps * 1.15)) * 0.35 * aa;
 
+    // V21: Macro wind-gust patches break uniform noise during soaring bird's-eye flight
+    let gust_p = wp.xz * 0.028 + flow * (-t * 0.06);
+    let wind_gust = mix(0.58, 1.38, smoothstep(0.28, 0.76, fbm3(gust_p)));
     // Gentle calm-lake wave slope modulated by depth (quieter right along the reed shore)
     let shore_calm = mix(0.35, 1.0, smoothstep(0.0, 0.22, depth));
-    let wave_str = 0.26 * wind * biome.water_shallow.w * shore_calm * mix(0.45, 1.0, aa);
+    let wave_str = 0.26 * wind * wind_gust * biome.water_shallow.w * shore_calm * mix(0.45, 1.0, aa);
     let n = normalize(vec3<f32>((h0 - hx) * wave_str / eps, 1.0, (h0 - hz) * wave_str / eps));
 
     // 1. V18: Multi-biome Beer-Lambert water body optics
@@ -217,10 +220,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var body_col = mix(shallow_lin, mid_lin, smoothstep(0.0, 0.35, depth));
     body_col = mix(body_col, deep_lin, smoothstep(0.28, 1.0, depth));
 
+    // V21: Animated shallow-water caustic shimmer (brightest in clear shallow coastal/oasis shelves)
+    let c_uv1 = wp.xz * 0.85 + vec2<f32>(t * 0.18, -t * 0.13);
+    let c_uv2 = wp.xz * 1.12 + vec2<f32>(-t * 0.15, t * 0.21);
+    let caustic_raw = 1.0 - abs(noise2(c_uv1) * 2.0 - 1.0);
+    let caustic_raw2 = 1.0 - abs(noise2(c_uv2) * 2.0 - 1.0);
+    let caustic = pow(clamp(caustic_raw * caustic_raw2, 0.0, 1.0), 2.4) * (1.0 - smoothstep(0.02, 0.36, depth)) * aa;
+
     let hemi = hemisphere_ambient(n);
     let ndotl = max(dot(n, sun_dir), 0.0);
     let shad = shadow_factor(wp);
-    let base_lit = body_col * (hemi + sun_direct(ndotl) * shad);
+    let base_lit = (body_col + shallow_lin * caustic * 0.55) * (hemi + sun_direct(ndotl) * shad);
 
     // 2. Sky + animated cumulus reflection + shoreline boreal forest mirror reflection
     let refl_dir = reflect(-view_dir, n);
@@ -231,9 +241,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let rp = vec2<f32>(refl_dir.x, refl_dir.z) * r_inv * 0.22 + vec2<f32>(t * 0.0045, t * 0.0016);
     let r_cloud = smoothstep(0.46, 0.78, fbm3(rp));
     sky_refl = mix(sky_refl, srgb_to_linear(vec3<f32>(0.88, 0.91, 0.94)), r_cloud * 0.55 * smoothstep(0.04, 0.28, r_elev));
-    // Shoreline dark-green boreal forest mirror reflection near shallow banks
+    // V21: Biome-reactive shoreline terrain/foliage mirror reflection near shallow banks
     let shore_band = (1.0 - smoothstep(0.02, 0.30, depth)) * (1.0 - smoothstep(0.04, 0.32, r_elev));
-    let forest_mirror = srgb_to_linear(vec3<f32>(0.08, 0.14, 0.08)) * (0.75 + 0.35 * noise2(wp.xz * 0.18));
+    let biome_bank = clamp(biome.ground_main.rgb * 0.48, vec3<f32>(0.03), vec3<f32>(0.35));
+    let forest_mirror = biome_bank * (0.75 + 0.35 * noise2(wp.xz * 0.18));
     sky_refl = mix(sky_refl, forest_mirror, shore_band * biome.water_deep.w);
 
     // Physical water Schlick Fresnel (F0 = 0.02)
