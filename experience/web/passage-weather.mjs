@@ -3,6 +3,17 @@
 // Axis conventions: x east, y north; wind points TOWARD the named compass direction.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
+// Optical depth per kilometre along a ground-terminating segment in the
+// PUBLIC simulated atmosphere. MOR: a collimated beam has 5% transmission
+// after one visibility range. Approximate the low layer by an exponential;
+// average the inverse ranges along the segment, rather than sample one height.
+// Evaluated once per frame, never in the ground shader per fragment.
+export function groundPathExtinction(w,eyeAboveGroundM){
+ const aloft=1/Math.max(1,w.airVisibilityKm),base=1/Math.max(.38,w.visibilityKm);
+ const q=Math.max(0,eyeAboveGroundM)/Math.max(15,w.fogDepthM);
+ const weight=q<1e-5?1-.5*q:-Math.expm1(-q)/q;
+ return -Math.log(.05)*(aloft+(base-aloft)*weight);
+}
 const ref=Date.UTC(2014,8,30),rad=Math.PI/180
 function field(t,x,z){
  // An occluding moist band moves east-northeast; the western rear gradually

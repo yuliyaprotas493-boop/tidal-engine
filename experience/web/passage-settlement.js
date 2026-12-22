@@ -147,7 +147,7 @@ export function settlements(scene,uniforms,common,canvas,enabled){
   float direct=max(0.,dot(n,sun))*smoothstep(-.01,.09,sun.y)*(1.-.91*cover);
   vec3 light=mix(vec3(.055,.09,.15),vec3(.32,.405,.48),daylight)+direct*mix(vec3(.91,.52,.26),vec3(.84,.80,.67),smoothstep(.04,.30,sun.y));
   vec3 dir=normalize(point);float dist=length(point)*.001;
-  vec3 c=albedo*(light+daylight*cover*vec3(.035,.038,.040)); c=mix(c,horizon(dir)+airglow(dir),1.-exp(-.043*dist-wxSight(dist,eyeAGL)));
+  vec3 c=albedo*(light+daylight*cover*vec3(.035,.038,.040)); c=mix(c,horizon(dir)+airglow(dir),1.-exp(-airDepth(dist,.043)));
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
  }`})

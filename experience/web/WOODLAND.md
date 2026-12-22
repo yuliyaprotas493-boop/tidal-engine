@@ -54,3 +54,15 @@ check is `node experience/web/bake_wood_roofs.mjs` (Node.js and Pillow);
 `--write` regenerates the sparse table after source revisions. This is
 geometric bookkeeping, not evidence for real tree species or historical
 vegetation.
+
+### Picture quality and cost
+
+All display modes keep the same existing trees, canopy span, physical wood,
+and scientific/data boundary. Detail favours native pixels; Smooth favours
+a smaller rendering surface; Auto adapts pixel cost to the recent frame
+budget. They do not make trees vanish or change species. Very low forest
+flight costs more than the old flat cards; there is no hardware FPS claim.
+A 12-m simplification was rejected because visible boughs turned into flat
+crowns for only a 1.4% frame-time saving on our software-rendered test scene.
+Air extinction from the shared weather simulation applies to every optical
+level, fades in beyond 60 m, and is strictly disabled for private imagery.

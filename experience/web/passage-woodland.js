@@ -35,7 +35,15 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
     ${moments?'lightXY*=1.-.88*closedSky;':''}
   }
  `:''
+ const canopyPass=cloudInput?`
+ vec4 woodlandAir(vec3 eyeRay){
+  if(weatherAir.w<=.5||dot(eyeRay,eyeRay)<=3600.)return vec4(0.,0.,0.,1.);
+  float km=max(0.,length(eyeRay)*.001-.060),tr=exp(-airDepth(km,.026));
+  vec3 dir=normalize(eyeRay);return vec4((horizon(dir)+airglow(dir))*(1.-tr),tr);
+ }
+`:'vec4 woodlandAir(vec3 eyeRay){return vec4(0.,0.,0.,1.);}'
  const vertex=`${weatherDecl}
+ ${canopyPass}
  #ifdef VOLUME
  attribute vec4 grove,genome;
  #else
@@ -46,6 +54,7 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
  varying vec3 colourScale;
  varying vec3 canopyDetail;
  varying vec2 lightXY;
+ varying vec4 canopyAir;
 float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y)-salt)*0x27d4eb2du;h=(h^(h>>16u))*0x85ebca6bu;return float((h^(h>>13u))>>8u)/16777216.;}
  void main(){
   #ifdef VOLUME
@@ -112,7 +121,9 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
   ${cloudLight('exposure*(.65+.42*cube.y)')}
-  gl_Position=projectionMatrix*viewMatrix*vec4(p.x,altitude-eye-1.+tall*cube.y,-p.y,1.);
+  vec3 eyeRay=vec3(p.x,altitude-eye-1.+tall*cube.y,-p.y);
+  canopyAir=woodlandAir(eyeRay);
+  gl_Position=projectionMatrix*viewMatrix*vec4(eyeRay,1.);
  }`
  const fragment=`
 
@@ -120,6 +131,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  varying vec3 colourScale;
  varying vec3 canopyDetail;
  varying vec2 lightXY;
+ varying vec4 canopyAir;
  void main(){
   vec4 x=texture2D(woodland,tileUV);
   if(x.a<.39)discard;
@@ -133,7 +145,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float needles=texture2D(materials,canopyDetail.xy*2.73).g;
   c*=1.+(needles-.50)*.41*canopyDetail.z;
   #endif
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
   #include <colorspace_fragment>
  }`
  const individual=vertex.slice(0,vertex.indexOf('  vec2 dir=-offset'))+`
@@ -179,6 +191,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float diffuseSky=1.-.28*dot(arc,vec4(.25))*(1.-cubeHeight);
   colourScale=(exposure*diffuseSky*mix(1.,shadeWithNeighbours,daylight))*(.56+.51*cubeHeight)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
   ${cloudLight('exposure*diffuseSky*(.56+.51*cubeHeight)')}
+  canopyAir=woodlandAir(vertexPos);
   gl_Position=projectionMatrix*viewMatrix*vec4(vertexPos,1.);
  }`
  surface(farGeometry,vertex,fragment,-1)
@@ -188,7 +201,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   vec3 pigment=mix(mix(spruce,pine,step(.26,kind)),birch,step(.78,kind));
   vec3 c=pigment*(.29+1.28*pow(foliage,1.85))*colourScale*(1.+.68*facing);
   c+=twilight*vec3(.017,.011,.004)*foliage;
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
   #include <colorspace_fragment>
  }`
  surface(nearGeometry,'#define VOLUME 1\n'+individual,crownFragment,-1)
@@ -260,6 +273,8 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  }
  const closeGeom=youngWood()
  const barkVertex=`${weatherDecl}
+ ${canopyPass}
+ varying vec4 canopyAir;
  attribute vec3 pinePos,birchPos;attribute vec4 partData,grove,profile,stemArc;
  varying vec4 botanical;varying vec3 twigXYZ,barkSpace;varying vec2 tileUV;varying vec3 colourScale;
  void main(){
@@ -279,9 +294,10 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float opened=smoothstep(-.17,.23,asin(clamp(sun.y,-1.,1.))-hor),ambient=1.-.34*dot(stemArc,vec4(.25))*(1.-q.y);
   colourScale=ambient*mix(vec3(.13,.20,.29),mix(vec3(.54,.55,.52),vec3(1.1,1.025,.91),opened),daylight)*(.81+.13*profile.w);
   ${cloudLight('ambient*(.81+.13*profile.w)',false)}
+  canopyAir=woodlandAir(vertexPos);
   gl_Position=projectionMatrix*viewMatrix*vec4(vertexPos,1.);
  }`
- const barkFragment=`${weatherDecl}varying vec4 botanical;varying vec3 twigXYZ;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
+ const barkFragment=`${weatherDecl}varying vec4 canopyAir; varying vec4 botanical;varying vec3 twigXYZ;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
  void main(){
    float sp=botanical.y;vec3 tint;
    if(botanical.x<0.){
@@ -315,7 +331,7 @@ if(sp>.78){
      tint*=.47+1.12*x.r;
    }
    vec3 c=tint*colourScale*(.65+.40*botanical.z);
-   gl_FragColor=vec4(c,1.);
+   gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
    #include <colorspace_fragment>
  }`
  surface(closeGeom,'#define VOLUME 1\n'+barkVertex,barkFragment,-1)
