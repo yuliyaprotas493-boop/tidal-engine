@@ -120,6 +120,16 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
  screen.ondblclick=()=>clean.click()
  const tools=$('flightTools'),map=$('flightInset'),help=$('flightHelp')
+ // Visual study only, on the public challenge. Do not retime the simulation,
+ // the acoustic score, weather, recorded tracks, or the named field lessons.
+ const lighting=document.createElement('button')
+ const lightNames=['随航','斜阳示意','白昼示意']
+ let lightMode=Math.max(0,['route','gold','day'].indexOf(new URLSearchParams(location.search).get('light')))
+ lighting.id='flightLight';lighting.type='button';lighting.hidden=true
+ lighting.title='切换随航、斜阳和白昼光照。只改变画面，不改变航程时间和天气。'
+ function lightLabel(){lighting.textContent='光照 · '+lightNames[lightMode]}
+ lightLabel();tools.append(lighting)
+ lighting.onclick=()=>{lightMode=(lightMode+1)%lightNames.length;lightLabel();redraw()}
  // GitHub Pages/CDNs may refresh a module before a previously cached HTML shell.
  // Upgrade the immediately preceding inset structure; do not make the whole flight depend on a new button.
  const plot=$('insetPlot'),oldScale=plot.closest('#mapScale')
@@ -294,6 +304,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    p.weather=teachingWeather(p.lat,p.lon,p.ms,p.sun?.up,demo)
    if(demo&&view===screen)score.scene(p.sun?.up,!!pilot?['member','leader'].includes(flockView?.role):companions,((p.ms/3600000+p.lon/15)%24+24)%24)
    if(playingGame)game.paint(p,simDt,(ms-start)/(end-start),running)
+   lighting.hidden=!(playingGame&&demo&&view===screen&&!localFile)
+   p.lightStudy=lighting.hidden?0:lightMode
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
    p.displayMode=quality.value;p.inspectFrame=album.requested||(!running&&!moving&&!drag)

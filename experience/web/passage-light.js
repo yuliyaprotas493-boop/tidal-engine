@@ -1,0 +1,259 @@
+// The public flight uses the existing geographic clock. No timestamp,
+// navigation, weather or survey input is changed by the lighting pass.
+import * as T from 'three'
+
+const rad=Math.PI/180,{sin,cos,asin,atan2,sqrt}=Math
+// Low-order lunar mean elements, then equatorial -> local horizon.
+// For visualisation only: not a navigational ephemeris.
+function moonAt(p,heading,out){
+ const days=(p.ms-946728000000)/86400000
+ const lon=rad*(218.316+13.176396*days+6.289*sin(rad*(134.963+13.064993*days)))
+ const lat=rad*5.128*sin(rad*(93.272+13.229350*days))
+ const ob=rad*23.4397,phi=p.lat*rad
+ const ra=atan2(sin(lon)*cos(ob)-Math.tan(lat)*sin(ob),cos(lon))
+ const dec=asin(sin(lat)*cos(ob)+cos(lat)*sin(ob)*sin(lon))
+ const ha=rad*(280.16+360.9856235*days+p.lon)-ra
+ const az=atan2(-sin(ha),Math.tan(dec)*cos(phi)-sin(phi)*cos(ha))-heading
+ const y=sin(phi)*sin(dec)+cos(phi)*cos(dec)*cos(ha)
+ const horizontal=sqrt(Math.max(0,1-y*y))
+ out.set(sin(az)*horizontal,y,-cos(az)*horizontal)
+}
+
+// A small periodic erosion field (local, generated once). Cloud positions
+// and the broad coverage use the world's existing surface/meteorology.
+function volume(){
+ const n=64,bytes=new Uint8Array(n*n*n)
+ let seed=71403
+ for(const [cells,gain] of [[8,157],[16,68],[32,30]]){
+  const m=cells-1,step=n/cells
+  const field=Float32Array.from({length:cells**3},()=>{
+   seed=(Math.imul(1664525,seed)+1013904223)>>>0
+   return seed/4294967296*gain
+  })
+  const ease=Array.from({length:step},(_,j)=>{const a=j/step;return a*a*(3-2*a)})
+  let offset=0
+  for(let z=0;z<n;z++)for(let y=0;y<n;y++){
+   const j=y/step|0,k=z/step|0,b=ease[y%step],c=ease[z%step]
+   const u=(k*cells+j)*cells,v=(k*cells+((j+1)&m))*cells
+   const w=(((k+1)&m)*cells+j)*cells,t=(((k+1)&m)*cells+((j+1)&m))*cells
+   for(let x=0;x<n;x++){
+    const i=x/step|0,r=(i+1)&m,a=ease[x%step]
+    const l=(field[u+i]*(1-b)+field[v+i]*b)*(1-c)+(field[w+i]*(1-b)+field[t+i]*b)*c
+    const h=(field[u+r]*(1-b)+field[v+r]*b)*(1-c)+(field[w+r]*(1-b)+field[t+r]*b)*c
+    bytes[offset++]+=l+(h-l)*a
+   }
+  }
+ }
+ const tex=new T.Data3DTexture(bytes,n,n,n)
+ tex.format=T.RedFormat;tex.minFilter=tex.magFilter=T.LinearFilter
+ tex.wrapS=tex.wrapT=tex.wrapR=T.RepeatWrapping;tex.needsUpdate=true
+ return tex
+}
+
+// Shared by ground, water and sky. Key direction is in the same frame as
+// the live solar ephemeris; converting it to east/north makes the field
+// stationary when orbiting the bird.
+export const skyLight=`
+ uniform vec3 lunarDir;
+ uniform float lunarPower;
+ float opticalCover(vec2 xy){
+  vec2 st=mat2(.013,-.002,.003,.011)*xy;
+  float a=textureLod(materials,st,1.).b;
+  float b=textureLod(materials,st*2.39+.21,1.).b;
+  return .79*a+.21*b;
+ }
+ float cloudLoss(vec2 ground,float height,vec3 key){
+  if(key.y<=.002||height>cloudLevel()+.62)return 0.;
+  vec2 offset=world(vec2(key.x,-key.z))*(cloudLevel()+.31-height)/max(key.y,.045);
+  return cloudDeck(opticalCover(ground+wind+offset))*smoothstep(.002,.09,key.y);
+ }
+ vec3 afterglow(vec3 v){
+  float facing=max(0.,dot(normalize(sun.xz+.00001),normalize(v.xz+.00001)));
+  float band=exp(-pow(abs(sun.y+.095)/.127,2.));
+  float sunset=smoothstep(-.088,.045,sun.y)*(1.-smoothstep(.098,.34,sun.y));
+  return (vec3(.49,.132,.038)*(.19+.81*pow(facing,3.))*band+
+     vec3(.51,.123,.012)*sunset*pow(facing,4.))*exp(-max(.0,v.y)*13.);
+ }
+`
+export const cloudSky=`
+ uniform highp sampler3D airVolume;
+ float massAt(vec3 pos,float h,float weather){
+  vec3 q=pos*vec3(.081,.081,.156);
+  float large=textureLod(airVolume,q,0.).r;
+  float fine=textureLod(airVolume,q*3.34+vec3(.11,.31,.23),0.).r;
+  float base=smoothstep(.0,.26,h)*(1.-smoothstep(.38,1.,h));
+  float amount=mix(.53,weatherAir.x,weatherAir.w);
+  float field=.36*weather+.50*large+.14*fine+.257*(amount-.54);
+  return smoothstep(.493,.691,field-.44*(1.-base));
+ }
+ vec4 scatterLayer(vec3 d,vec2 bearing,vec3 haze,vec3 key){
+  float y0=eye*.001;
+  float bottom=cloudLevel();
+  float thickness=.68+.33*weatherAir.x*weatherAir.w;
+  float first=max(0.,(bottom-y0)/max(.001,d.y));
+  float last=min(30.,(bottom+thickness-y0)/max(.001,d.y));
+  if(last<=first||d.y<=.001)return vec4(0.,0.,0.,1.);
+  vec2 base=groundKm(origin)+wind;
+  vec3 light=vec3(world(vec2(key.x,-key.z)),key.y);
+  // Sample curved distance shells, not fixed horizontal slices. Otherwise
+  // shallow viewing angles turn the deck into stripes during a banking turn.
+  float stride=log(1.+last*.5)/34.;
+  float offset=.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float viewLight=max(dot(d,key),0.);
+  float phase=.35*pow(viewLight,5.)+1.42*pow(viewLight,28.)+2.24*pow(viewLight,128.);
+  float daylightKey=smoothstep(-.057,.085,sun.y);
+  vec3 tint=mix(vec3(.33,.52,.91)*lunarPower,
+                mix(vec3(1.95,.61,.14),vec3(1.,.975,.92),smoothstep(.11,.39,sun.y)),daylightKey);
+  vec3 ambient=mix(vec3(.004,.009,.023),vec3(.112,.17,.29),daylight);
+  vec3 ember=vec3(.42,.139,.046)*twilight*pow(max(.0,dot(d,sun)),3.);
+  vec3 radiance=vec3(0.);
+  float trans=1.;
+  for(int j=0;j<34;j++){
+   float t=2.*(exp((float(j)+offset)*stride)-1.);
+   if(t<first)continue;
+   float stepKm=(2.+t)*stride;
+   vec3 pos=vec3(base+bearing*t,y0+d.y*t);
+   float h=(pos.z-bottom)/thickness;
+   float weather=opticalCover(pos.xy);
+   float rho=massAt(pos,h,weather);
+   if(rho<.006)continue;
+   float tau=.89*massAt(pos+light*.15,h+light.z*.15/thickness,weather)
+            +1.53*massAt(pos+light*.51,h+light.z*.51/thickness,weather);
+   float beer=exp(-tau*1.93)+.138*exp(-tau*.45);
+   vec3 scatter=ambient*(.64+1.29*h)+ember*(.35+beer)
+       +tint*beer*(.48+1.1*h+phase*(1.-.65*rho));
+   float opacity=(1.-exp(-rho*stepKm*7.5))*(1.-smoothstep(14.,30.,t));
+   radiance+=trans*opacity*mix(scatter,haze,smoothstep(4.,29.,t)*.84);
+   trans*=1.-opacity;
+   if(trans<.012)break;
+  }
+  return vec4(radiance,trans);
+ }
+ vec3 moonlight(vec3 ray){
+  if(lunarPower<.0001)return vec3(0.);
+  float a=length(ray-lunarDir);
+  vec3 tangent=(ray-lunarDir*dot(ray,lunarDir))/.00455;
+  vec3 surface=tangent-lunarDir*sqrt(max(.0,1.-dot(tangent,tangent)));
+  float terminator=smoothstep(-.06,.065,dot(surface,sun));
+  float disk=(1.-smoothstep(.0039,.0054,a))*(.023+12.*terminator);
+  vec3 halo=vec3(.27,.51,.94)*(.65*exp(-a*12.)+2.1*exp(-a*85.));
+  return lunarPower*(halo+disk*vec3(1.05,1.13,1.22));
+ }
+`
+
+// Render the live scene into linear HDR. Texture mips are also the luminance
+// pyramid and wide bloom taps. No GPU readback, separate RAF or second camera.
+const film=`
+ uniform sampler2D radiance;
+ uniform float daytime;
+ varying vec2 st;
+ vec3 glint(float level){
+  vec3 c=textureLod(radiance,st,level).rgb;
+  return max(vec3(0.),c-mix(.18,.88,daytime));
+ }
+ void main(){
+  vec3 c=texture2D(radiance,st).rgb;
+  vec3 avg=textureLod(radiance,vec2(.5),11.).rgb;
+  float y=dot(avg,vec3(.2126,.7152,.0722));
+  float gain=clamp(pow(mix(.095,.234,daytime)/max(.006,y),.45),.71,2.75);
+  vec3 glow=.125*glint(1.8)+.16*glint(3.3)+.14*glint(4.9);
+  c=max(vec3(0.),(c+glow)*gain);
+  // Filmic highlight shoulder without lifting the night-time black point.
+  c=c*(1.+c*.115)/(1.+c*.92);
+  c*=.84+.25*smoothstep(.016,.32,c);
+  float l=dot(c,vec3(.2126,.7152,.0722));
+  c=max(mix(vec3(l),c,1.095),vec3(0.));
+  vec2 edge=st-.5;
+  gl_FragColor=vec4(c*(1.-.37*dot(edge,edge)),1.);
+  #include <colorspace_fragment>
+ }`
+
+export function passageLight(layer,un){
+ const {r,scene,sun,sky}=layer
+ const moon=new T.Vector3(),target=sun.target
+ const air=volume()
+ Object.assign(un,{airVolume:{value:air},lunarDir:{value:moon},lunarPower:{value:0}})
+ const hdr=r.extensions.has('EXT_color_buffer_float')?new T.WebGLRenderTarget(1,1,{
+   type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
+ }):null
+ const camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+  uniforms:{radiance:{value:hdr?.texture},daytime:un.daylight},
+  vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:film,depthTest:false,depthWrite:false,toneMapped:false
+ }))
+ quad.frustumCulled=false
+ const shadow=sun.shadow
+ shadow.mapSize.set(768,768);shadow.normalBias=.0013;shadow.bias=-.00007
+ Object.assign(shadow.camera,{left:-1.34,right:1.34,top:1.34,bottom:-1.34,near:.1,far:10})
+ shadow.camera.updateProjectionMatrix()
+ r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap
+ sun.castShadow=true;scene.add(target)
+ const seen=new WeakSet()
+ function feathers(o){
+  if(!o.isSkinnedMesh||seen.has(o))return
+  seen.add(o);o.castShadow=o.receiveShadow=true
+  const m=o.material
+  if(!m?.isMeshStandardMaterial||m.roughness<.58||seen.has(m))return
+  seen.add(m)
+  const previous=m.onBeforeCompile
+  m.onBeforeCompile=function(shader,renderer){
+   previous.call(this,shader,renderer)
+   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    #if NUM_DIR_LIGHTS > 0
+     vec3 look=normalize(vViewPosition);
+     float grazing=pow(1.-abs(clamp(dot(normal,look),-1.,1.)),2.8);
+     float forward=pow(max(0.,dot(-look,directionalLights[0].direction)),3.);
+     outgoingLight+=directionalLights[0].color*grazing*(.04+.23*forward);
+    #endif
+    #include <opaque_fragment>`)
+  }
+  m.needsUpdate=true
+ }
+ let transmission=1
+ // After the shared mixer has posed the wings, before Three builds its
+ // shadow list. Preserve the existing low-flight ground footprint callback.
+ const before=scene.onBeforeRender
+ scene.onBeforeRender=function(...args){
+  before.apply(this,args)
+  const leader=layer.flock?.members[0]?.root
+  if(!leader)return
+  const solar=un.sun.value,day=un.daylight.value,blue=un.lunarPower.value
+  const direct=T.MathUtils.smoothstep(solar.y,-.009,.068)
+  const warmth=1-T.MathUtils.smoothstep(solar.y,.012,.39)
+  const lunar=direct<.02&&blue>.001
+  target.position.copy(leader.position)
+  sun.position.copy(target.position).addScaledVector(lunar?moon:solar,4.2)
+  sun.updateMatrixWorld();target.updateMatrixWorld()
+  if(lunar)sun.color.setRGB(.42,.70,1.)
+  else sun.color.setRGB(1.,.96-.45*warmth,.86-.68*warmth)
+  sun.intensity=(lunar?3.03*blue:3.76*direct)*transmission
+  shadow.autoUpdate=sun.intensity>.003
+  sky.color.setRGB(.27+.35*day,.44+.34*day,.875+.125*day)
+  sky.groundColor.setRGB(.13+.29*day,.20+.17*day,.36-.055*day)
+  sky.intensity=.83+.58*day+.29*un.twilight.value
+  if(layer.rim){
+   layer.rim.color.setRGB(.83,.56,.42)
+   layer.rim.intensity=.49*un.twilight.value
+  }
+  scene.traverse(feathers)
+ }
+ return {
+  begin(p,heading,w,h,direct){
+   transmission=direct
+   moonAt(p,heading,moon)
+   const phase=(1-moon.dot(un.sun.value))*.5
+   un.lunarPower.value=T.MathUtils.smoothstep(moon.y,-.012,.105)*phase*
+       (1-T.MathUtils.smoothstep(un.sun.value.y,-.16,-.006))
+   if(hdr){hdr.setSize(w,h);r.setRenderTarget(hdr)}
+  },
+  finish(){
+   if(!hdr)return
+   r.setRenderTarget(null);r.render(quad,camera)
+  },
+  dispose(){
+   scene.onBeforeRender=before;scene.remove(target)
+   shadow.dispose();air.dispose();hdr?.dispose();quad.geometry.dispose();quad.material.dispose()
+  }
+ }
+}

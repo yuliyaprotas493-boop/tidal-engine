@@ -122,14 +122,15 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
    float ridge=textureLod(relief,st+reach*.72,1.).r*vertical;
    shadow=.55+.45*smoothstep(-45.,40.,altitude+720.*sun.y-ridge);
   }else if(cloudSun.z>0.){
-   vec2 blocker=groundKm(st)+wind+cloudSun.xy*(3.4-altitude*.001);
-   shadow-=.36*cloudSun.z*smoothstep(.42,.75,textureLod(materials,mat2(.013,-.002,.003,.011)*blocker,1.).b);
+   shadow-=.67*cloudLoss(groundKm(st),altitude*.001,sun);
   }
-  vec2 solar=world(vec2(sun.x,-sun.z));
-  lightXY=vec2(dot(bx,solar),dot(bz,solar))*daylight;
+  vec3 keyDir=sun.y>.01?sun:lunarDir;
+  vec2 solar=world(vec2(keyDir.x,-keyDir.z));
+  lightXY=vec2(dot(bx,solar),dot(bz,solar))*max(daylight,lunarPower);
   lightXY.x=axis==0?lightXY.y:axis==2?lightXY.x:.7071*(lightXY.x+lightXY.y);
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
+  colourScale+=vec3(.11,.24,.43)*lunarPower*cube.y;
   ${cloudLight('exposure*(.65+.42*cube.y)')}
   vec3 eyeRay=vec3(p.x,altitude-eye-1.+tall*cube.y,-p.y);
   canopyAir=woodlandAir(eyeRay);
@@ -199,7 +200,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float cubeHeight=clamp(.5+(uv.y-.5)*64./52.,0.,1.);
   float exposure=.82+.27*stand+.17*rnd(key+7.);
 `+vertex.slice(vertex.indexOf('  float shadow=1.;'),vertex.indexOf('  lightXY=vec2'))+`
-  lightXY=vec2(dot(bx,solar),dot(bz,solar))*daylight;
+  lightXY=vec2(dot(bx,solar),dot(bz,solar))*max(daylight,lunarPower);
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   vec2 sunInGrove=normalize(vec2(dot(world(vec2(sun.x,-sun.z)),bx),dot(world(vec2(sun.x,-sun.z)),bz))+vec2(.00001));
   vec4 dirWeights=max(vec4(sunInGrove,-sunInGrove),0.); dirWeights*=dirWeights;
@@ -207,6 +208,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float shadeWithNeighbours=mix(.57,1.,smoothstep(-.18,.16,asin(clamp(sun.y,-1.,1.))-branchMask));
   float diffuseSky=1.-.28*dot(arc,vec4(.25))*(1.-cubeHeight);
   colourScale=(exposure*diffuseSky*mix(1.,shadeWithNeighbours,daylight))*(.56+.51*cubeHeight)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
+  colourScale+=vec3(.11,.24,.43)*lunarPower*cubeHeight*diffuseSky;
   ${cloudLight('exposure*diffuseSky*(.56+.51*cubeHeight)')}
   canopyAir=woodlandAir(vertexPos);
   gl_Position=projectionMatrix*viewMatrix*vec4(vertexPos,1.);
