@@ -303,7 +303,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let mie_band = pow(1.0 - elev, 3.2) * (0.28 + 0.72 * pow(sun_cos, 3.0));
     let sunset_glow = srgb_to_linear(vec3<f32>(1.00, 0.44, 0.16)) * pow(1.0 - elev, 3.6) * (0.35 + 0.95 * pow(sun_cos, 2.5)) * sunset_w;
     col += scene.sun_color_intensity.rgb * mie_band * 0.20 + sunset_glow * 0.42;
-    // Crisp photographic moon disc & subtle silver lunar halo at twilight / night (sun_dir.y < 0.18)
+    // Crisp photographic moon disc & subtle silver lunar halo at twilight / night (sun_dir.y < 0.24)
     let moon_vis = 1.0 - smoothstep(0.04, 0.24, sun_dir.y);
     if (moon_vis > 0.01 && elev > 0.04) {
         let moon_dir = normalize(vec3<f32>(-sun_dir.x * 0.75 + 0.32, clamp(0.46 - sun_dir.y * 0.55, 0.16, 0.62), -sun_dir.z * 0.75 - 0.28));
@@ -567,6 +567,42 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 * (0.48 + 0.52 * clamp(scene.sun_color_intensity.w, 0.15, 1.25));
             col = mix(col, b_col, b_mask);
         }
+    }
+
+    // V44: Fuji/Rainier lenticular cap clouds (笠云/荚状云) hovering over northern hero summits + high-altitude laminar wind-stream wisps
+    if (view_dir.y > 0.01 && view_dir.y < 0.48 && biome.biome_fx.x < 0.65) {
+        let hero_amp_l = 620.0 + biome.biome_fx.z * 760.0 + (biome.biome_fx.z * biome.biome_fx.y) * 580.0;
+        let cap1_pos = vec3<f32>(760.0, 95.0 + hero_amp_l * 1.08 + 135.0, -2520.0) - cam_pos;
+        let cap2_pos = vec3<f32>(-1380.0, 95.0 + hero_amp_l * 0.89 + 115.0, -2280.0) - cam_pos;
+        let cd1 = normalize(cap1_pos);
+        let cd2 = normalize(cap2_pos);
+        // Horizontally elongated lenticular saucer profile (narrow in elevation, wide in azimuth)
+        let d_az1 = atan2(view_dir.x, -view_dir.z) - atan2(cd1.x, -cd1.z);
+        let d_el1 = view_dir.y - cd1.y;
+        let saucer1 = exp(-((d_az1 * d_az1) / 0.018 + (d_el1 * d_el1) / 0.00055));
+        let d_az2 = atan2(view_dir.x, -view_dir.z) - atan2(cd2.x, -cd2.z);
+        let d_el2 = view_dir.y - cd2.y;
+        let saucer2 = exp(-((d_az2 * d_az2) / 0.012 + (d_el2 * d_el2) / 0.00042)) * 0.78;
+        let lent_raw = max(saucer1, saucer2);
+        if (lent_raw > 0.02) {
+            let l_uv = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 4.5 - scene.time_params.x * 0.018, view_dir.y * 28.0);
+            let l_smooth = 0.62 + 0.38 * value_noise(l_uv);
+            let l_mask = clamp(lent_raw * l_smooth * (1.0 - biome.biome_fx.x * 1.4) * 0.62, 0.0, 0.60);
+            let l_under = smoothstep(-0.022, 0.014, select(d_el2, d_el1, saucer1 >= saucer2));
+            let l_base = mix(srgb_to_linear(vec3<f32>(0.54, 0.62, 0.74)), srgb_to_linear(vec3<f32>(1.00, 0.99, 0.97)), l_under);
+            let l_sunset = mix(srgb_to_linear(vec3<f32>(0.96, 0.48, 0.24)), srgb_to_linear(vec3<f32>(1.00, 0.86, 0.64)), l_under);
+            let l_col = mix(l_base, l_sunset, sunset_w * 0.72) * (0.45 + 0.55 * clamp(scene.sun_color_intensity.w, 0.18, 1.3));
+            col = mix(col, l_col, l_mask);
+        }
+    }
+    // V44: Subtle high-altitude laminar wind-stream wisps when soaring > 180 m (non-HUD spatial altitude/wind cue)
+    let alt_stream_w = smoothstep(180.0, 520.0, cam_pos.y) * smoothstep(0.02, 0.16, view_dir.y) * (1.0 - smoothstep(0.32, 0.62, view_dir.y));
+    if (alt_stream_w > 0.01) {
+        let az_s = atan2(view_dir.x, -view_dir.z);
+        let st_uv = vec2<f32>(az_s * 3.8 - scene.time_params.x * 0.065, view_dir.y * 34.0 + sin(az_s * 2.0) * 1.4);
+        let st_line = smoothstep(0.66, 0.88, value_noise(st_uv)) * smoothstep(0.42, 0.78, value_noise(st_uv * vec2<f32>(0.35, 2.2) + vec2<f32>(4.1, -1.7)));
+        let st_col = mix(srgb_to_linear(vec3<f32>(0.88, 0.93, 1.00)), srgb_to_linear(vec3<f32>(1.00, 0.80, 0.58)), sunset_w * 0.65);
+        col += st_col * st_line * alt_stream_w * 0.14 * (0.35 + 0.65 * clamp(scene.sun_color_intensity.w, 0.15, 1.25));
     }
 
     // V33: Biome-specific high-altitude atmospheric optics

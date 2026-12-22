@@ -766,7 +766,38 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let m_hemi = mix(hemi * shad_tint, hemi * 1.10, clamp(n_m.y, 0.0, 1.0));
             let alpen_w = golden_m * smoothstep(380.0, 780.0, height) * snow_mask;
             let alpen_tint = vec3<f32>(1.26, 0.62, 0.38) * alpen_w * max(dot(n_m, sun_dir), 0.0) * m_shad * 0.62;
-            let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * 1.26 * m_shad + alpen_tint);
+            var m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * 1.26 * m_shad + alpen_tint);
+            // V44: Alpine glacial cirque tarns (高山冰斗翠蓝冰川湖) nestled in NW pass saddle & East cirque bowl
+            if (height > 180.0 && height < 580.0 && normal.y > 0.78 && biome.biome_fx.x < 0.48) {
+                let t_warp = (fbm3_aa(uv_org, 0.0055, fp) - 0.5) * 95.0;
+                let d_tarn_nw = length((world.xz - vec2<f32>(-260.0, -2380.0)) * vec2<f32>(1.0, 1.25)) + t_warp;
+                let d_tarn_e  = length((world.xz - vec2<f32>(1520.0, -2320.0)) * vec2<f32>(1.15, 0.95)) + t_warp * 0.85;
+                let tarn_r = min(d_tarn_nw / 255.0, d_tarn_e / 215.0);
+                let flat_bowl = smoothstep(0.80, 0.94, normal.y) * smoothstep(185.0, 245.0, height) * (1.0 - smoothstep(495.0, 575.0, height));
+                let tarn_mask = (1.0 - smoothstep(0.76, 1.00, tarn_r)) * flat_bowl * (1.0 - biome.biome_fx.x * 2.0);
+                let shore_rim = smoothstep(0.72, 0.96, tarn_r) * (1.0 - smoothstep(0.98, 1.18, tarn_r)) * flat_bowl * (1.0 - biome.biome_fx.x * 2.0);
+                if (shore_rim > 0.01) {
+                    // Wet dark alpine granite shore collar
+                    m_lit = mix(m_lit, m_lit * 0.52, shore_rim * 0.65);
+                }
+                if (tarn_mask > 0.01) {
+                    let t_time = scene.time_params.x;
+                    let r_u1 = fbm3_aa(world.xz * 0.055 + vec2<f32>(t_time * 0.16, -t_time * 0.11), 1.0, fp) - 0.5;
+                    let r_u2 = fbm3_aa(world.xz * 0.12 - vec2<f32>(t_time * 0.12, t_time * 0.18), 1.0, fp) - 0.5;
+                    let n_tarn = normalize(vec3<f32>(r_u1 * 0.16, 1.0, r_u2 * 0.16));
+                    let depth_t = 1.0 - smoothstep(0.12, 0.88, tarn_r);
+                    let tarn_shallow = srgb_to_linear(vec3<f32>(0.20, 0.60, 0.64));
+                    let tarn_deep = srgb_to_linear(vec3<f32>(0.04, 0.30, 0.40));
+                    let tarn_water = mix(tarn_shallow, tarn_deep, depth_t) * (m_hemi + sun_direct(max(dot(n_tarn, sun_dir), 0.0)) * 0.85 * m_shad);
+                    let ndotv_t = max(dot(n_tarn, view_dir), 0.02);
+                    let fres_t = 0.04 + 0.96 * pow(1.0 - ndotv_t, 5.0);
+                    let sky_refl_t = mix(biome.sky_horizon.rgb, biome.sky_zenith.rgb, clamp(reflect(-view_dir, n_tarn).y * 1.4, 0.0, 1.0));
+                    let half_t = normalize(sun_dir + view_dir);
+                    let spec_t = pow(max(dot(n_tarn, half_t), 0.0), 220.0) * 1.15 * m_shad * scene.sun_color_intensity.w;
+                    let tarn_final = mix(tarn_water, sky_refl_t, clamp(fres_t * 0.78, 0.08, 0.82)) + scene.sun_color_intensity.rgb * spec_t;
+                    m_lit = mix(m_lit, tarn_final, tarn_mask);
+                }
+            }
             base = mix(base, m_lit, m_env * (1.0 - forest_env * 0.65));
         }
     }
