@@ -43,7 +43,11 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
  vec4 woodlandAir(vec3 eyeRay){
   if(weatherAir.w<=.5||dot(eyeRay,eyeRay)<=3600.)return vec4(0.,0.,0.,1.);
   float km=max(0.,length(eyeRay)*.001-.060),tr=exp(-airDepth(km,.026));
-  vec3 dir=normalize(eyeRay);return vec4((horizon(dir)+airglow(dir))*(1.-tr),tr);
+  vec3 dir=normalize(eyeRay),c=(horizon(dir)+airglow(dir))*(1.-tr);
+  #ifdef SKY_CLOUD_MEDIA
+  float optics;c=opticalCloud(dir,length(eyeRay)*.001,c,optics);tr*=optics;
+  #endif
+  return vec4(c,tr);
  }
 `:'vec4 woodlandAir(vec3 eyeRay){return vec4(0.,0.,0.,1.);}'
  const vertex=`${inputs.habitatShader||''}
