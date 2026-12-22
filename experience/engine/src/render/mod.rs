@@ -280,6 +280,8 @@ pub struct FrameParams {
     pub light_view_proj: glam::Mat4,
     pub clear_color: Color,
     pub biome: crate::biome::BiomeUniform,
+    /// >0 rain intensity (0..1), <0 snow/frost intensity (-1..0), 0 dry.
+    pub precip_signed: f32,
 }
 
 /// Meshes drawn in one pass, grouped by pipeline. All meshes are in world space.
@@ -644,7 +646,7 @@ impl SceneRenderer {
                 params.camera_position.x,
                 params.camera_position.y,
                 params.camera_position.z,
-                0.0,
+                params.precip_signed,
             ],
         };
         let scene = SceneUniform {

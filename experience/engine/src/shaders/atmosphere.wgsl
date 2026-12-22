@@ -289,6 +289,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let snow_coat = smoothstep(0.66, 0.78, biome.ground_high.b) * up_coat * 0.42;
     let dust_coat = clamp(biome.bounce_and_tint.w * 2.8, 0.0, 1.0) * up_coat * 0.24;
     albedo = mix(albedo, biome.ground_high.rgb * 1.05, clamp(snow_coat + dust_coat, 0.0, 0.48));
+    let precip_p = camera.camera_position.w;
+    if (precip_p > 0.05) {
+        albedo *= (1.0 - precip_p * 0.16);
+        rough = mix(rough, 0.28, precip_p * 0.55);
+    } else if (precip_p < -0.05) {
+        let frost = smoothstep(0.55, 0.92, n_eff.y) * (-precip_p) * 0.65;
+        albedo = mix(albedo, srgb_to_linear(vec3<f32>(0.88, 0.92, 0.97)), frost);
+    }
 
     let ndotl = max(dot(n_eff, sun_dir), 0.0);
     let base_hemi = hemisphere_ambient(n_eff);

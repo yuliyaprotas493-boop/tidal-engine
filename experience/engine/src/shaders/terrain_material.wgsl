@@ -347,9 +347,20 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let rim = fresnel_rim(normal, view_dir, RIM_STRENGTH);
 
     albedo = srgb_to_linear(albedo);
-    // Wet peat/shoreline darkening + subtle glancing sky sheen (damp ground optics)
-    let wet_sheen = visual_wetness * smoothstep(0.40, 0.78, value_noise(world.xz * 0.42));
-    albedo *= (1.0 - wet_sheen * 0.26);
+    let precip_w = camera.camera_position.w;
+    let rain_w = clamp(precip_w, 0.0, 1.0);
+    let snow_w = clamp(-precip_w, 0.0, 1.0);
+    // Natural snow/frost accumulation on upward-facing terrain during Arctic/Alpine snow
+    if (snow_w > 0.02) {
+        let snow_noise = value_noise(world.xz * 0.18) * 0.65 + value_noise(world.xz * 0.95) * 0.35;
+        let snow_mask = smoothstep(0.68, 0.92, normal.y) * smoothstep(0.28, 0.72, snow_noise + snow_w * 0.35) * snow_w;
+        albedo = mix(albedo, srgb_to_linear(vec3<f32>(0.88, 0.92, 0.97)), snow_mask * 0.78);
+    }
+    // Wet peat/shoreline darkening + rain-slick puddle sheen everywhere when raining
+    let puddle_n = value_noise(world.xz * 0.42);
+    let wet_base = clamp(visual_wetness * smoothstep(0.40, 0.78, puddle_n) + rain_w * smoothstep(0.26, 0.76, puddle_n) * 0.85, 0.0, 1.25);
+    let wet_sheen = wet_base * (1.0 - snow_w * 0.85);
+    albedo *= (1.0 - wet_sheen * 0.24);
     // Drifting macro cloud shadows across terrain (scales with biome cloudiness)
     let cloud_uv = world.xz * 0.0042 + vec2<f32>(scene.time_params.x * 0.012, scene.time_params.x * 0.005);
     let cloud_n = value_noise(cloud_uv) * 0.65 + value_noise(cloud_uv * 2.3 + vec2<f32>(3.1, 1.7)) * 0.35;
@@ -357,11 +368,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let cloud_shadow = mix(0.54, 1.0, 1.0 - smoothstep(cloud_thresh, cloud_thresh + 0.26, cloud_n));
     let shad = shadow_factor(world) * cloud_shadow;
     let to_cam_dir = normalize(camera.camera_position.xyz - world);
-    let wet_fresnel = pow(1.0 - max(dot(normal, to_cam_dir), 0.0), 3.6) * wet_sheen * 0.38;
+    let wet_fresnel = pow(1.0 - max(dot(normal, to_cam_dir), 0.0), 3.4) * wet_sheen * (0.38 + rain_w * 0.45);
     let half_t = normalize(sun_dir + to_cam_dir);
-    let wet_spec = pow(max(dot(normal, half_t), 0.0), 48.0) * wet_sheen * 0.28 * shad;
+    let wet_spec = pow(max(dot(normal, half_t), 0.0), mix(48.0, 96.0, rain_w)) * wet_sheen * (0.28 + rain_w * 0.35) * shad;
     let lit = albedo * (hemi + sun_direct(ndotl) * shad)
-        + scene.ambient_occlusion.rgb * wet_fresnel
+        + mix(scene.ambient_occlusion.rgb, biome.sky_horizon.rgb, 0.45) * wet_fresnel
         + scene.sun_color_intensity.rgb * (rim + wet_spec * scene.sun_color_intensity.w);
     let dist = length(world - camera.camera_position.xyz);
         // 斑块与草丝锚定世界坐标，远处淡出细节。

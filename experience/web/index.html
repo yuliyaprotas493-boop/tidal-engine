@@ -37,7 +37,7 @@ body.game-mode .visual{position:fixed;inset:0;width:100vw;height:100vh;aspect-ra
 </style></head><body class="game-mode">
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · M1.5</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>BUILD 0.1</span></div></header>
 <main class="wrap"><div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">北卡累利阿 · 草甸</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">芬兰观测点</button><button id="scope" class="mode-btn" disabled aria-pressed="false">望远镜 3×</button><a class="mode-btn" href="../atlas/web/" style="text-decoration:none">区域航览</a><button id="soarMode" class="mode-btn" disabled aria-pressed="false">自由飞翔 (F)</button><button id="cruiseMode" class="mode-btn" disabled aria-pressed="false">自动迁徙巡航</button><button id="ambientAudio" class="mode-btn" aria-pressed="false" title="开启或关闭随高度与纬度联动的自然风声与水声">自然声景</button><button id="flockPhase" class="mode-btn" disabled title="点击切到下一生态阶段">雁群：巡航结队</button><button id="flockDisturb" class="mode-btn" disabled title="触发群体警戒与集体起飞">惊扰起飞</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">伴飞 3104</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
-<div class="workspace"><section class="visual"><canvas id="scene" aria-label="实时 WebGPU 芬兰环境场景"></canvas>
+<div class="workspace"><section class="visual"><canvas id="scene" aria-label="实时 WebGPU 芬兰环境场景"></canvas><canvas id="weatherFx" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6"></canvas>
 <div class="game-hud-tl">
  <div class="role-bar" id="roleBar" role="group" aria-label="角色选择">
   <button class="role-btn active" data-role="0">🔭 观测者</button>
@@ -314,7 +314,67 @@ function drawEcoMinimap(r){
  if($('staminaFill'))$('staminaFill').style.width=Math.round((r.stamina??1)*100)+'%';
  if($('energyTxt'))$('energyTxt').textContent='雁群 '+Math.round((r.energy??0.7)*100)+'%';
  if($('minimapMeta'))$('minimapMeta').textContent=r.label_zh+(r.raptor?.[2]?' · 🦅猛禽俯冲!':'');
+ window.__quests=window.__quests||{q1:false,q2:false,q3:false,q4:false};
+ if(r.phase==='foraging')window.__quests.q1=true;
+ if(r.role==='goose')window.__quests.q2=true;
+ if(r.role==='hawk'&&(r.phase==='alert'||r.phase==='collective_takeoff'))window.__quests.q3=true;
+ if(currentBiomeIdx>0)window.__quests.q4=true;
+ let done=0;
+ for(const [id,txt] of [['q1','观测湿地觅食雁群'],['q2','化身白额雁乘气流升空'],['q3','化身毛脚鵟俯冲惊飞雁群'],['q4','跨越迁徙带生态群系']]){
+  const ok=window.__quests[id];if(ok)done++;
+  const el=$(id);if(el){el.textContent=(ok?'✓ ':'○ ')+txt;el.style.color=ok?'#34d399':'#cfe2ec';}
+ }
+ if($('questCount'))$('questCount').textContent=done+'/4';
+ if(engine?.weather_json&&$('hudWeather')){try{const w=JSON.parse(engine.weather_json());window.__weatherState=w;$('hudWeather').textContent='⛅ '+w.label_zh+(w.auto?' · 自动':'');}catch(_){}}
 }
+// Altitude-continuous atmospheric precipitation overlay (wind-slanted rain, 3D snow, floating dust).
+(function initWeatherFx(){
+ const c=$('weatherFx');if(!c)return;
+ const ctx=c.getContext('2d');
+ const drops=Array.from({length:160},()=>({x:Math.random(),y:Math.random(),z:0.35+Math.random()*0.65,p:Math.random()*6.28}));
+ function loop(){
+  requestAnimationFrame(loop);
+  const w=window.__weatherState;
+  const cw=c.clientWidth|0,ch=c.clientHeight|0;
+  if(cw<10||ch<10)return;
+  if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch;}
+  ctx.clearRect(0,0,cw,ch);
+  if(!w||flightMode)return;
+  const precip=w.precip||0,dust=w.dust||0,wind=w.wind||0.5;
+  if(precip>0.06){
+   const count=Math.min(drops.length,Math.round(45+precip*115));
+   ctx.lineCap='round';
+   for(let i=0;i<count;i++){
+    const d=drops[i];
+    d.y+=0.022*d.z*(1+precip*0.6);d.x+=0.0045*wind*d.z;
+    if(d.y>1.05){d.y=-0.05;d.x=Math.random();}if(d.x>1.05)d.x-=1.1;
+    const x=d.x*cw,y=d.y*ch,len=(14+22*d.z)*precip;
+    ctx.strokeStyle=`rgba(205,225,245,${(0.16+0.26*d.z)*precip})`;
+    ctx.lineWidth=0.7+0.7*d.z;
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+wind*4.5*d.z,y+len);ctx.stroke();
+   }
+  }else if(precip<-0.06){
+   const snow=-precip,count=Math.min(drops.length,Math.round(55+snow*105));
+   for(let i=0;i<count;i++){
+    const d=drops[i];d.p+=0.03;
+    d.y+=0.0032*d.z*(0.7+snow);d.x+=(0.0022*wind+Math.sin(d.p)*0.0014)*d.z;
+    if(d.y>1.04){d.y=-0.04;d.x=Math.random();}if(d.x>1.04)d.x-=1.08;if(d.x<-0.04)d.x+=1.08;
+    ctx.fillStyle=`rgba(240,248,255,${(0.28+0.48*d.z)*snow})`;
+    ctx.beginPath();ctx.arc(d.x*cw,d.y*ch,1.1+2.2*d.z,0,Math.PI*2);ctx.fill();
+   }
+  }else if(dust>0.12){
+   const count=Math.min(90,Math.round(25+dust*65));
+   for(let i=0;i<count;i++){
+    const d=drops[i];d.p+=0.02;
+    d.x+=0.0045*wind*d.z;d.y+=Math.sin(d.p)*0.0008;
+    if(d.x>1.05){d.x=-0.05;d.y=Math.random();}
+    ctx.fillStyle=`rgba(225,178,118,${(0.12+0.22*d.z)*dust})`;
+    ctx.beginPath();ctx.arc(d.x*cw,d.y*ch,1.0+1.8*d.z,0,Math.PI*2);ctx.fill();
+   }
+  }
+ }
+ requestAnimationFrame(loop);
+})();
 function setRole(roleIdx){
  engine?.set_player_role?.(roleIdx);
  soaring=roleIdx>0;
@@ -328,6 +388,7 @@ async function boot(){
   const __b64=async u=>{const t=await (await fetch(u)).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};const m=await import('./pkg/tidal_engine.js');await m.default(await __b64('./pkg/tidal_engine_bg.wasm.b64'));await m.start($('scene'));engine=m;window.__tidal=m;$('scope').disabled=false;$('soarMode').disabled=false;$('cruiseMode').disabled=false;$('flockPhase').disabled=false;$('flockDisturb').disabled=false;$('soarMode').onclick=()=>setSoar(!soaring);$('cruiseMode').onclick=()=>setCruise(!cruising);$('flockPhase').onclick=()=>engine?.flock_next_phase?.();$('flockDisturb').onclick=()=>engine?.flock_disturb?.();
   document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.onclick=()=>setRole(+b.dataset.role));
   $('hudTogglePanel').onclick=()=>document.body.classList.toggle('game-mode');
+  if($('hudWeather'))$('hudWeather').onclick=()=>engine?.cycle_weather?.();
   $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
   $('hudDisturb').onclick=()=>engine?.flock_disturb?.();
   $('hudNextBiome').onclick=()=>{currentBiomeIdx=(currentBiomeIdx+1)%8;engine?.set_biome?.(currentBiomeIdx)};

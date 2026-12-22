@@ -248,29 +248,53 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let hg_forward = pow(sun_cos, 6.0) * 0.45 + pow(sun_cos, 2.0) * 0.18;
         let lit_w = clamp(beer * (0.55 + 0.45 * powder) + hg_forward * beer, 0.0, 1.0);
 
-        // V21: Biome-reactive cloud belly & sunlit rim (warm desert bounce in Egypt/Sahel, crisp polar blue in Arctic/Alpine)
+        let precip = camera.camera_position.w;
+        let rain_w = clamp(precip, 0.0, 1.0);
+        let snow_w = clamp(-precip, 0.0, 1.0);
+        // V21/V24: Biome & weather-reactive cloud belly (storm darkens rain clouds, soft silver-white in snow)
         let biome_belly_tint = mix(vec3<f32>(0.85, 0.90, 0.98), clamp(biome.bounce_and_tint.rgb * 1.35 + vec3<f32>(0.18), vec3<f32>(0.45), vec3<f32>(1.25)), 0.55);
         var cloud_col = mix(CLOUD_BELLY_DARK * biome_belly_tint, CLOUD_BELLY * biome_belly_tint, smoothstep(0.0, 0.35, lit_w));
         cloud_col = mix(cloud_col, CLOUD_LIT, smoothstep(0.28, 0.78, lit_w));
         cloud_col = mix(cloud_col, CLOUD_LIT_TOP, smoothstep(0.72, 1.0, lit_w));
+        cloud_col = mix(cloud_col, vec3<f32>(0.22, 0.25, 0.30), rain_w * 0.52);
+        cloud_col = mix(cloud_col, vec3<f32>(0.76, 0.81, 0.88), snow_w * 0.48);
         // Subtle warm solar rim on cloud edges facing the sun
-        let c_lin = srgb_to_linear(cloud_col) + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.26);
+        let c_lin = srgb_to_linear(cloud_col) + scene.sun_color_intensity.rgb * (hg_forward * beer * 0.26 * (1.0 - rain_w * 0.75));
         col = mix(col, c_lin, dens * 0.94);
     }
 
-    // 4. V21: Biome-reactive horizon aerial perspective + low-altitude Harmattan dust / coastal sea-mist bands
+    // 4. V21/V24: Horizon aerial perspective + slanting rain shafts / drifting snow veils visible at all altitudes
     let haze = pow(1.0 - elev, 4.0);
     let mist_uv = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 1.8 + scene.time_params.x * 0.0025, elev * 14.0);
     let mist_band = smoothstep(0.32, 0.78, fbm5(mist_uv)) * pow(1.0 - elev, 5.5) * 0.26;
     let fog_haze_col = mix(scene.fog_color_density.rgb, biome.sky_horizon.rgb, 0.58);
     let dust_warm = mix(fog_haze_col, fog_haze_col * vec3<f32>(1.12, 1.02, 0.88), clamp((biome.sky_horizon.r - biome.sky_horizon.b) * 2.2, 0.0, 1.0));
-    col = mix(col, dust_warm, clamp(haze * clamp(0.68 * biome.sky_zenith.w, 0.35, 0.92) + mist_band, 0.0, 0.95));
+    col = mix(col, dust_warm, clamp(haze * clamp(0.68 * biome.sky_zenith.w, 0.35, 0.94) + mist_band, 0.0, 0.96));
+
+    let precip_sky = camera.camera_position.w;
+    if (precip_sky > 0.05) {
+        // Slanting distant rain curtains descending from storm clouds to horizon
+        let az_ang = atan2(view_dir.x, -view_dir.z);
+        let rain_uv = vec2<f32>(az_ang * 14.0 + elev * 3.8 + scene.time_params.x * 0.14, elev * 2.4 + scene.time_params.x * 0.55);
+        let curtain = smoothstep(0.42, 0.78, fbm5(rain_uv)) * (1.0 - smoothstep(0.18, 0.55, elev));
+        let rain_col = mix(scene.fog_color_density.rgb, vec3<f32>(0.26, 0.31, 0.38), 0.45);
+        col = mix(col, rain_col, curtain * precip_sky * 0.52);
+    } else if (precip_sky < -0.05) {
+        // High-altitude & horizon wind-driven snow veil
+        let snow_amt = -precip_sky;
+        let az_ang = atan2(view_dir.x, -view_dir.z);
+        let snow_uv = vec2<f32>(az_ang * 6.5 - scene.time_params.x * 0.09, elev * 5.2 + scene.time_params.x * 0.12);
+        let veil = smoothstep(0.36, 0.76, fbm5(snow_uv)) * (1.0 - smoothstep(0.28, 0.75, elev));
+        col = mix(col, srgb_to_linear(vec3<f32>(0.84, 0.89, 0.96)), veil * snow_amt * 0.55);
+    }
+
     if (view_dir.y < 0.0) {
         col = scene.fog_color_density.rgb;
     }
 
-    // Subtle crisp solar aureole
+    // Subtle crisp solar aureole (suppressed under heavy rain/snow/overcast)
     let sun_core = pow(sun_cos, 180.0) * 0.18 + pow(sun_cos, 16.0) * 0.05;
-    col += scene.sun_color_intensity.rgb * sun_core * (1.0 - dens * 0.75);
+    let precip_suppress = 1.0 - clamp(abs(camera.camera_position.w) * 0.9, 0.0, 0.9);
+    col += scene.sun_color_intensity.rgb * sun_core * (1.0 - dens * 0.75) * precip_suppress;
     return output_color(col);
 }

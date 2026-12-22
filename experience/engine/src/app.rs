@@ -1474,6 +1474,48 @@ impl Engine {
         let fov = 2.0 * (34f32.to_radians().tan() / zoom).atan();
         let projection = Mat4::perspective_rh(fov, width / height, 0.10, 20_000.0);
         let view_proj = projection * view;
+        let dt_step = (self.last_time - self.last_render_time).clamp(0.0, 0.05) as f32;
+        let step_dt = if dt_step > 0.0001 { dt_step } else { 1.0 / 60.0 };
+        let dom_biome_now = if self.biome_auto_advance || self.biome_blend_t >= 0.5 {
+            self.active_biome
+        } else {
+            self.biome_from
+        };
+        if !self.replay_follow {
+            self.microclimate.set_biome(dom_biome_now);
+            self.microclimate.step(step_dt);
+            self.wind_strength = self.microclimate.wind_strength();
+            self.flow_speed = self.microclimate.flow_speed();
+            self.mist_on = self.microclimate.mist_active();
+        }
+        let mut biome_u = {
+            if self.biome_auto_advance && self.biome_blend_t < 1.0 {
+                self.biome_blend_t = (self.biome_blend_t + 0.06).min(1.0);
+            }
+            crate::biome::BiomeUniform::lerp(
+                crate::biome::BiomeUniform::for_biome(self.biome_from),
+                crate::biome::BiomeUniform::for_biome(self.active_biome),
+                self.biome_blend_t,
+            )
+        };
+        let (mc_sun_att, mc_fog_mult, mc_fog_start, mc_fog_falloff, mc_fog_tint, mc_precip) = if !self.replay_follow {
+            self.microclimate.apply_to_biome(&mut biome_u);
+            (
+                self.microclimate.sun_attenuation(),
+                self.microclimate.fog_density_mult(),
+                self.microclimate.fog_start_m(),
+                self.microclimate.fog_height_falloff(),
+                self.microclimate.fog_tint(),
+                self.microclimate.precip_signed(),
+            )
+        } else {
+            (1.0, 1.0, env.fog_start_m, env.fog_height_falloff_per_m, [1.0, 1.0, 1.0], 0.0)
+        };
+        let weather_fog_col = [
+            (env.fog_color_linear[0] * mc_fog_tint[0]).clamp(0.02, 1.2),
+            (env.fog_color_linear[1] * mc_fog_tint[1]).clamp(0.02, 1.2),
+            (env.fog_color_linear[2] * mc_fog_tint[2]).clamp(0.02, 1.2),
+        ];
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("tidal-frame") });
         let params = FrameParams {
             view_proj,
@@ -1487,25 +1529,17 @@ impl Engine {
             flow_dir: FLOW_DIR,
             wind_dir: WIND_DIR,
             sun_color: env.sun_color_linear,
-            sun_intensity: env.sun_intensity,
+            sun_intensity: env.sun_intensity * mc_sun_att,
             ambient: env.ambient_linear,
-            fog_color: env.fog_color_linear,
-            fog_density: env.fog_density_per_m,
-            fog_start_m: env.fog_start_m,
-            fog_falloff: env.fog_height_falloff_per_m,
+            fog_color: weather_fog_col,
+            fog_density: env.fog_density_per_m * mc_fog_mult,
+            fog_start_m: mc_fog_start,
+            fog_falloff: mc_fog_falloff,
             occlusion_enabled: self.occlusion_enabled,
             light_view_proj: light_view_proj(self.position, sun_dir),
             clear_color: SCENE_CLEAR,
-            biome: {
-                if self.biome_auto_advance && self.biome_blend_t < 1.0 {
-                    self.biome_blend_t = (self.biome_blend_t + 0.06).min(1.0);
-                }
-                crate::biome::BiomeUniform::lerp(
-                    crate::biome::BiomeUniform::for_biome(self.biome_from),
-                    crate::biome::BiomeUniform::for_biome(self.active_biome),
-                    self.biome_blend_t,
-                )
-            },
+            biome: biome_u,
+            precip_signed: mc_precip,
         };
         // Field mode: real DEM terrain + lake + grass + field props.
         // 3104 mode: lake + sky + compressed track only (field props belong to a
@@ -1516,13 +1550,7 @@ impl Engine {
         let mut model_tris = 0usize;
         if !self.replay_follow {
             let obs_xz = [self.position.x, self.position.z];
-            let dt_flock = (self.last_time - self.last_render_time).clamp(0.0, 0.05) as f32;
-            let step_dt = if dt_flock > 0.0001 { dt_flock } else { 1.0 / 60.0 };
-            self.microclimate.step(step_dt);
-            self.wind_strength = self.microclimate.wind_strength;
-            self.flow_speed = self.microclimate.flow_speed;
-            self.mist_on = self.microclimate.mist_active();
-            // Harsh squall encourages cruising birds to seek wetland shelter earlier.
+            // Harsh storm/snow encourages cruising birds to seek wetland shelter earlier.
             if self.microclimate.encourages_shelter()
                 && self.flock_lifecycle.phase() == crate::flock_lifecycle::LifecyclePhase::CruiseFlight
                 && self.flock_lifecycle.phase_time() > 6.0

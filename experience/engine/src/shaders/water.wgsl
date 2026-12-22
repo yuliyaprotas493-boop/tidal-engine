@@ -223,6 +223,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         n_raw.x += wdir.x * ring;
         n_raw.z += wdir.y * ring;
     }
+    // Procedural raindrop impact rings across water surface (distance-AA'd, zero shimmer).
+    let rain_w = clamp(camera.camera_position.w, 0.0, 1.0);
+    if (rain_w > 0.05 && aa > 0.08) {
+        let cell = floor(wp.xz * 1.45);
+        let f = fract(wp.xz * 1.45) - vec2<f32>(0.5);
+        let phase = fract(hash21(cell) + t * (1.35 + 0.55 * hash21(cell + vec2<f32>(7.3, 2.1))));
+        let r_d = length(f);
+        let ring_r = phase * 0.48;
+        let drop_ring = sin((r_d - ring_r) * 34.0) * exp(-abs(r_d - ring_r) * 18.0) * (1.0 - phase) * rain_w * aa * 0.22;
+        let rdir = f / max(r_d, 0.04);
+        n_raw.x += rdir.x * drop_ring;
+        n_raw.z += rdir.y * drop_ring;
+    }
     let n = normalize(n_raw);
 
     // 1. V18: Multi-biome Beer-Lambert water body optics
