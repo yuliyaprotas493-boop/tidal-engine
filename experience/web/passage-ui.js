@@ -1,5 +1,5 @@
 import {flockGame} from './formation.mjs'
-import {makeInset,voyageLog,mapView} from './passage-log.js'
+import {makeInset,voyageLog,mapView,fieldAlbum} from './passage-log.js'
 import {passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
@@ -96,6 +96,16 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  $('resetView').onclick=()=>{setHelp(false);preset=-1;shot.click()}
  $('quickPause').onclick=()=>{toggle.click();view.focus()}
  const intro=$('passageIntro')
+ const album=fieldAlbum(intro,tools,redraw,entry=>{
+  const v=entry.viewpoint
+  wasRunning=false;leave();play(false)
+  ms=entry.ms;touring=false
+  if(view===screen){
+   formation(v.escort);lowFlight(v.low);descent=v.descent
+   rig.aim(v.side,v.pitch,v.range);rig.step(0,true);preset=-1;shot.textContent='手记机位'
+  }
+  view.focus();redraw()
+ })
  let wasRunning=false
  function leave(){
   if(loading)return
@@ -148,13 +158,18 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    p.descent=descent;p.escort=companions;p.side=side;p.range=range
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
    const cover=render(p,step.seconds,0,pitch,step.seconds)
+   if(album.requested){
+    const kind=(demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
+    // 只恢复观察模式；游戏进度与体力不可被照片倒带。
+    album.record(view,stamp,kind,playingGame?null:{side,pitch,range,low,descent,escort:companions})
+   }
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    if(panel){
     const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
     status.textContent=(companions?screen.dataset.wind+" · ":"")+label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')
     $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
    }
-  }else{status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}
+  }else{if(album.requested)album.record(null);status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}
   const encounter=notes.findLast(n=>n.ms<=ms)
   $('passageNote').textContent=p&&encounter&&ms-encounter.ms<1500000?new Date(encounter.ms).toISOString().slice(11,16)+' UTC · '+encounter.note:''
   slider.value=ms-start
@@ -218,6 +233,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(ms!==end&&e.code==='KeyM'){$('mapKey').click();return}
   if(ms!==end&&(e.key==='?'||e.code==='Slash')){$('helpKey').click();return}
   if(!help.hidden)return
+  if(e.code==='KeyP'&&!tools.hidden){e.preventDefault();album.take.click();return}
   if(e.code==='KeyL'&&!lowKey.hidden&&ms!==end){lowKey.click();return}
   if(e.code==='KeyR'&&!playingGame&&view===screen){$('resetView').click();return}
   if(playingGame){
@@ -238,7 +254,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(nextAlpine!==alpine||mapOnly!==(view!==screen)){
    world?.dispose?.();world=null;view=screen
   }
-  render=null;record=null
+  album.newTrip();render=null;record=null
   game.hide();box.classList.remove('piloting','menu-open','view-only')
   intro.hidden=true;screen.hidden=$('mapCanvas').hidden=true
   $('journeyReport').hidden=true;$('passageControls').hidden=true
