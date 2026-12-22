@@ -398,6 +398,15 @@ fn push_out_obstacles(x: f32, z: f32, y: f32, radius: f32, obstacles: &[Structur
     (rx, rz)
 }
 
+
+/// V53: Advance Afro-Palearctic migration latitude continuously from free-soaring
+/// north/south displacement (`+Z` = south, `-Z` = north).
+/// 380 m of southward flight advances 1.0° of latitude (~20.5 km full flyway).
+pub fn advance_latitude_from_dz(lat_deg: f32, dz_m: f32) -> f32 {
+    const METERS_PER_DEGREE_LAT: f32 = 380.0;
+    (lat_deg - dz_m / METERS_PER_DEGREE_LAT).clamp(15.2, 69.08)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,5 +520,14 @@ mod tests {
         }
         assert!(body.in_thermal, "windward mountain slope should trigger orographic ridge lift");
         assert!(body.position.y > start_y + 4.0, "ridge lift should climb bird: start={} end={}", start_y, body.position.y);
+    }
+    #[test]
+    fn real_flight_latitude_advances_south_and_reverses_north_with_clamps() {
+        let s1 = advance_latitude_from_dz(62.2, 380.0);
+        assert!((s1 - 61.2).abs() < 1e-4, "flying 380m south should drop lat by 1 deg, got {s1}");
+        let n1 = advance_latitude_from_dz(61.2, -380.0);
+        assert!((n1 - 62.2).abs() < 1e-4, "flying 380m north should raise lat by 1 deg, got {n1}");
+        assert_eq!(advance_latitude_from_dz(15.5, 5000.0), 15.2);
+        assert_eq!(advance_latitude_from_dz(68.9, -5000.0), 69.08);
     }
 }

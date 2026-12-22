@@ -434,11 +434,17 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
             .map_err(|e| JsValue::from_str(&format!("lanes.day ({} verts): {e}", lane_meshes.day.len())))?);
     }
     let mut biome_meshes: [Option<SceneMesh>; crate::biome::BiomeId::COUNT] = std::array::from_fn(|_| None);
-    for bi in 1..crate::biome::BiomeId::COUNT {
-        let verts = &mut lane_meshes.biome_day[bi];
+    for bi in 0..crate::biome::BiomeId::COUNT {
+        let biome = crate::biome::BiomeId::from_index(bi as u32);
+        let mut verts = std::mem::take(&mut lane_meshes.biome_day[bi]);
+        let corridor = crate::scene::corridor_landmarks::build_corridor_landmarks(biome, &terrain);
+        if !corridor.is_empty() {
+            verts.extend_from_slice(&corridor);
+        }
         if !verts.is_empty() {
-            apply_ground_aux(verts, &terrain);
-            if let Ok(m) = SceneMesh::new(&device, verts) {
+            let biome_fx = crate::biome::BiomeUniform::for_biome(biome).biome_fx;
+            apply_ground_aux_with_lift(&mut verts, &terrain, biome_fx);
+            if let Ok(m) = SceneMesh::new(&device, &verts) {
                 biome_meshes[bi] = Some(m);
             }
         }
@@ -1408,6 +1414,20 @@ impl Engine {
             self.position = self.spatial.position;
             self.yaw = self.spatial.yaw;
             self.soaring_alt_m = self.spatial.soaring_alt_m;
+            // V53: Real-flight latitude progression during free soaring (+Z = south, -Z = north).
+            // Uses velocity * dt so toroidal boundary wraps never create false latitude jumps.
+            if self.soaring_mode && !self.flyway_cruise {
+                let dz = self.spatial.velocity.z * dt;
+                if dz.abs() > 1e-4 {
+                    let next_lat = crate::spatial_physics::advance_latitude_from_dz(self.flyway_lat_deg, dz);
+                    let (north, south, t, _) = crate::biome::BiomeUniform::from_latitude_deg(next_lat as f64);
+                    self.biome_from = north;
+                    self.active_biome = south;
+                    self.biome_blend_t = t;
+                    self.biome_auto_advance = false;
+                    self.flyway_lat_deg = next_lat;
+                }
+            }
             if self.spatial.in_thermal {
                 self.player_stamina = (self.player_stamina + dt * 0.22).min(1.0);
             }
@@ -1624,6 +1644,8 @@ impl Engine {
         } else if (if self.biome_auto_advance || self.biome_blend_t >= 0.5 { self.active_biome } else { self.biome_from }) == crate::biome::BiomeId::Finland {
             let frustum = crate::culling::Frustum::from_view_proj(view_proj);
             for m in &self.prop_meshes { props.push(m); }
+            // V53: outer-corridor Nordic forest + lakeside boathouses beyond the 140m reference core.
+            if let Some(bm) = &self.biome_meshes[0] { props.push(bm); }
             // m25: M01-M10 GLB models, frustum-culled + per-placement near=LOD0 / far=LOD1.
             for m in &self.model_lods {
                 if !frustum.intersects_sphere(m.center, 18.0) { continue; }
@@ -1668,6 +1690,16 @@ fn apply_ground_aux(vertices: &mut [Vertex], terrain: &Terrain) {
     for v in vertices.iter_mut() {
         if v.aux < 0.0 { continue; } // foliage marker (translucency), keep
         let ground = terrain.sample_height(v.position[0], v.position[2]);
+        v.aux = (v.position[1] - ground).max(0.0);
+    }
+}
+
+/// Ground-contact AO helper for outer-corridor biome meshes that sit on lifted mountain terrain.
+fn apply_ground_aux_with_lift(vertices: &mut [Vertex], terrain: &Terrain, biome_fx: [f32; 4]) {
+    for v in vertices.iter_mut() {
+        if v.aux < 0.0 { continue; } // foliage marker (translucency + V49 wind sway), keep
+        let base_y = terrain.sample_height(v.position[0], v.position[2]);
+        let ground = base_y + crate::spatial_physics::outer_mountain_lift(v.position[0], v.position[2], base_y, biome_fx);
         v.aux = (v.position[1] - ground).max(0.0);
     }
 }
