@@ -44,6 +44,14 @@ export function localGround(T,canvas){
  const weights=new T.Vector4()
  const tileGrid=new T.Vector2()
  const enabled=!import.meta.url.startsWith('data:')
+ // 每块最多重试两次。仅由可见窗口的正常更新推进，不建后台定时器。
+ function request(key,img){
+  img.retryAt=0
+  const url=new URL('./landcover/'+key+'.png',import.meta.url)
+  if(img.attempts)url.searchParams.set('retry',String(img.attempts))
+  img.attempts++
+  img.src=url.href
+ }
  function update(u,v,dt){
   if(!enabled||closed)return
   if(!active||Math.abs(u*27000-active.left-240)>96||Math.abs((1-v)*13500-active.top-240)>96){
@@ -56,13 +64,16 @@ export function localGround(T,canvas){
      continue
     }
     const img=new Image()
+    img.attempts=0
+    img.onerror=()=>{if(img.attempts<3)img.retryAt=performance.now()+(img.attempts===1?1000:4000)}
     img.onload=()=>{
      if(closed||cache.get(key)!==img)return
+     if(img.naturalWidth!==1500||img.naturalHeight!==1500){img.onerror();return}
      img.age=0
      if(active.tiles.some(t=>t.key===key))dirty=true
     }
-    img.src=new URL('./landcover/'+key+'.png',import.meta.url).href
     cache.set(key,img)
+    request(key,img)
    }
    for(const key of cache.keys()){
     if(cache.size<=6)break
@@ -72,7 +83,10 @@ export function localGround(T,canvas){
   weights.set(0,0,0,0)
   for(const {key,x,y} of active.tiles){
    const img=cache.get(key)
-   if(img.age==null)continue
+   if(img.age==null){
+    if(img.retryAt&&navigator.onLine!==false&&!document.hidden&&performance.now()>=img.retryAt)request(key,img)
+    continue
+   }
    img.age+=Math.min(.16,dt)
    const slot=Number(x>0)+2*Number(y>0)
    weights.setComponent(slot,tileWeight(img.age))
@@ -82,7 +96,7 @@ export function localGround(T,canvas){
   ctx.clearRect(0,0,size,size)
   for(const {x,y,key} of active.tiles){
    const img=cache.get(key)
-   if(img.complete&&img.naturalWidth===1500)ctx.drawImage(img,x,y)
+   if(img.age!=null)ctx.drawImage(img,x,y)
   }
   const raw=ctx.getImageData(0,0,size,size).data
   for(let i=0;i<codes.length;i++){
