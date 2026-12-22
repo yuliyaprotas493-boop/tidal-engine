@@ -12,6 +12,7 @@ import {readStemRows} from './tree-sites.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {riisaStudyCover} from './study-cover.mjs'
 import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
+import {standSurvey} from './stand-survey.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {makeChaseArm,projectWorldOffset} from './passage-camera.js'
@@ -898,6 +899,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const nearby=localGround(T,canvas);
  const mapReady=()=>canvas.dispatchEvent(new Event('tidal-survey-ready'));
  const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady);
+ const canopy=publicTeaching&&!alpine?standSurvey(true,mapReady):null
  const studyAt=(u,v)=>study.sample(15+18*u,51+9*v);
  const mappedCover=(u,v)=>studyAt(u,v)||nearby.objectAt(u,v);
  const marks=new Uint8Array(512*512)
@@ -1038,9 +1040,13 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
  const publicCover=(u,v)=>survey.water(u,v)?80:mappedCover(u,v)
+ // Only suppress the grove if the source has verified *every* root cell as open.
+ // This is a visual/collision filter, never a replacement for the published land-class HUD.
+ const groveCover=(u,v)=>canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
+ let canopyRevision=0
  let terrainRevision=''
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
-    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&publicCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
+    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&groveCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
  const forest=forestSafety(trees.field,sampleFloor,alpine)
  trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
@@ -1221,6 +1227,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,3,dt)):target
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
   }else{localFloor=0;un.eye.value=altitude}
+  if(canopy){canopy.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt,p.inspectFrame===true)
+   if(canopy.revision!==canopyRevision){canopyRevision=canopy.revision;trees.field.clear();canvas.dataset.woodSurvey=canopy.active?'riisa-als-2023':'regional'}}
   wasHand=!!p.manual
   const subjectHeight=un.eye.value,now=performance.now(),armDt=previousEyeAt===null?0:(now-previousEyeAt)/1000;previousEyeAt=now
   const birdU=un.origin.value.x,birdV=un.origin.value.y
@@ -1275,7 +1283,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(publicTeaching&&!alpine)nearby.update(u,v,dt)
   if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt,p.inspectFrame===true)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:publicCover,alpine)
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:groveCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
   const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h)
   if(nearCount!==lastNear){
@@ -1328,7 +1336,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   treeSweep:trees.sweep,
   dispose(){
   disposed=true;gooseShadow.dispose();clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  contact.dispose();street.dispose();nearby.dispose();study.dispose()
+  contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()

@@ -29,13 +29,16 @@ export function calcStems(u,v,o){
  const {alpine=false,grain,meta,floor}=o,s=standSeed(u,v,grain,alpine)
  const lat=alpine?48.4+1.8*v:51+9*v,sx=1/((alpine?266868:2001510)*Math.cos(lat*Math.PI/180)),sy=1/(alpine?200151:1000755)
  const i=Math.floor(u*(alpine?4800:31000)),j=Math.floor(v*(alpine?5600:28000))
+ // The survey constrains the grove's upper canopy; atlas positions/species remain illustrative.
+ const code=o.canopy?.code(u,v)||0;if(code===1)return []
+ const tall=code>1?(code-1)*.25:s.height,radius=code>1?Math.max(.35,Math.min(1,Math.sqrt(tall/s.height))):1
  const sZ=alpine?1-smooth(1270,1480,floor(u,v)+canopyGrain(grain,u,v)*72):1,cs=Math.cos(s.angle),sn=Math.sin(s.angle),stems=[]
  if(sZ<=.015)return stems
  for(let k=0;k<26;k++){
   const a=(416+2*(26*s.atlas+k))*4
   const x=(normByte(meta[a])-.5)*s.span*sZ,z=(normByte(meta[a+1])-.5)*s.span*sZ
   const du=(cs*x-sn*z)*sx,dv=(sn*x+cs*z)*sy,U=u+du,V=v+dv
-  const H=s.height*sZ*normByte(meta[a+2]),R=s.span*sZ*normByte(meta[a+4]),sp=Math.round(2*normByte(meta[a+5])),v2=normByte(meta[a+6])
+  const H=tall*sZ*normByte(meta[a+2]),R=radius*s.span*sZ*normByte(meta[a+4]),sp=Math.round(2*normByte(meta[a+5])),v2=normByte(meta[a+6])
   if(!(H>.2&&R>.005))continue
   const arcAt=(150+26*s.atlas+k)*4
   stems.push({u:U,v:V,g:floor(U,V)-.37,H,R,sp,phase:s.angle+.79*k+.65*v2,colour:v2,id:i+','+j+':'+k,k,
