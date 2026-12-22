@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # compare the tested merge with its base without fetching all history
 
       - name: Scan for secrets and local paths
         shell: bash
@@ -68,6 +70,24 @@ jobs:
           python3 experience/web/check_tatra.py
           python3 experience/atlas/tools/test_bounce.py
           python3 experience/atlas/tools/verify.py
+
+      - name: Report default / Riisa / Koeru offline bytes with both scores (20 MB reference, not a cap)
+        env:
+          COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # PR merge checkouts contain their base. Missing base/dispatch => check conservatively.
+          if [[ "$COMPARE_BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$COMPARE_BASE^{commit}" 2>/dev/null; then
+            if git diff --quiet "$COMPARE_BASE" HEAD -- .github/workflows/build.yml experience/web \
+                experience/flight-studio/lib experience/flight-studio/flock.js experience/flight-studio/ecology.mjs \
+                experience/flight-studio/models/white-fronted-goose.glb 'experience/atlas/web/bgm-*.ogg' \
+                ':(exclude,glob)**/*.md'; then
+              echo "No change to public offline inputs; skipping the artifact rebuild."
+              exit 0
+            fi
+          fi
+          python3 experience/web/measure_portable_sizes.py
 
       - name: Install wasm-bindgen 0.2.130 and binaryen
         shell: bash

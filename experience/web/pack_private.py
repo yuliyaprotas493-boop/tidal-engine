@@ -40,19 +40,11 @@ for path in files:
     imports[name(path)]=uri(code.encode(),'text/javascript')
 # Public area extras must not enlarge private trace packs. The browser
 # already uses lossless WebP for forest. Only the container changes here.
-from io import BytesIO
-
 def map_asset(k):
     path=web/(k+'.png')
     if not public:return uri(path.read_bytes(),'image/png')
-    from PIL import Image
-    with Image.open(path) as src:
-        im=src.convert('RGBA');out=BytesIO();im.save(out,format='WEBP',lossless=True,method=4,exact=True)
-        raw=out.getvalue()
-        if len(raw)>=path.stat().st_size:return uri(path.read_bytes(),'image/png')
-        with Image.open(BytesIO(raw)) as d:
-            if d.convert('RGBA').tobytes()!=im.tobytes():raise ValueError('map pixel difference: '+k)
-        return uri(raw,'image/webp')
+    from offline_images import public_map_uri
+    return public_map_uri(path)
 # With --music, keep the two original playable recordings beside the public HTML instead of embedding 3.3 MB (plus base64).
 # Private/local historical packages never load or copy these sounds.
 with_music=public and '--music' in sys.argv[3:]
