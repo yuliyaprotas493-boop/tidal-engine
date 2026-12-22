@@ -1,4 +1,4 @@
-import {cloudDirectRatio} from './passage-weather.mjs'
+import {groundPathExtinction,cloudDirectRatio} from './passage-weather.mjs'
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
 import {settlements} from './passage-settlement.js'
@@ -59,11 +59,12 @@ float cloudDeck(float sampleValue){
  return smoothstep(.39+shift,.65+shift,sampleValue);
 }
 float cloudLevel(){return mix(3.4,.001*wxBaseM,weatherAir.w);}
-float wxSight(float slantKm,float clearanceMetres){
- float groundWeight=exp(-max(0.,clearanceMetres)/max(15.,weatherSight.z));
- float extinction=mix(1./max(1.,weatherSight.x),1./max(.38,weatherSight.y),groundWeight);
- return slantKm*max(0.,2.95*extinction-.055)*weatherAir.w;
-}
+// A weather visibility denotes the meteorological optical range (5% beam
+// transmission). Subtracting a different clear-air extinction from the one
+// added by each surface created an abrupt blue/green line at 15–26 km.
+// Keep the authored historical appearance when no public simulation is active.
+uniform float pathExtinction;
+float airDepth(float km,float basePerKm){return km*mix(basePerKm,pathExtinction,weatherAir.w);}
 uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
 uniform float sidereal,vertical;
 uniform float daylight,twilight,eye,dawn;
@@ -217,7 +218,7 @@ void main(){
  float fog=(1.-exp(-dist*.078))*(1.-smoothstep(.74,1.97,height));
  vec3 mist=vec3(.27,.345,.414)+vec3(.24,.105,.028)*max(0.,dot(ray,sun));
  col=mix(col,mist,fog*(.25+.38*coarse));
- col=mix(col,horizon(ray)+airglow(ray),1.-exp(-dist*.026-wxSight(dist,.5*max(0.,eyeAGL))));
+ col=mix(col,horizon(ray)+airglow(ray),1.-exp(-airDepth(dist,.026)));
  col=mix(col,skyBase(ray)+airglow(ray),smoothstep(25.,48.,dist));
  col=throughDeck(ray,dist,col);
  gl_FragColor=vec4(col,1.);
@@ -436,7 +437,7 @@ void main(){
  float cloudBand=texture2D(materials,(p+wind*.38)*vec2(.012,.048)).b;
  float mistPocket=smoothstep(.40,.73,cloudBand)*(.22+.78*moisture)*(1.-ridge);
  float depth=max(0.,dist-.060);
- float aerosol=depth*(.023+.006*coarse)+wxSight(depth,.5*max(0.,eyeAGL));
+ float aerosol=airDepth(depth,.023+.006*coarse);
  // The finite lower layer matters while looking across a damp valley, not
  // straight down from altitude. It is invisible at the near plane.
  float belowLayer=exp(-max(0.,(eye*.001+v.y*.5)-.23)*3.8);
@@ -696,7 +697,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
- un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
+ un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  // The optional self-hosted survey is selected from fixed public tutorial
@@ -943,6 +944,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const wind=passageWind(hours,p.yaw)
   const weather=p.weather?.source==='teaching-simulation'&&publicTeaching?p.weather:null
   if(weather){
+   un.pathExtinction.value=groundPathExtinction(weather,un.eyeAGL.value);
    const e=weather.windEastMps,n=weather.windNorthMps;
    wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
    wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';

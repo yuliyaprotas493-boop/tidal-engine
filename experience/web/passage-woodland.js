@@ -45,6 +45,7 @@ export function drawWoodland(T,surface,capacity,wide=false,weather=false){
  varying vec3 colourScale;
  varying vec3 canopyDetail;
  varying vec2 lightXY;
+ varying vec4 canopyAir;
  void main(){
   #ifdef VOLUME
   vec2 st=grove.xy;float inflate=grove.w;
@@ -102,7 +103,15 @@ export function drawWoodland(T,surface,capacity,wide=false,weather=false){
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
   ${cloudLight('exposure*(.65+.42*cube.y)')}
-  gl_Position=projectionMatrix*viewMatrix*vec4(p.x,altitude-eye-1.+tall*cube.y,-p.y,1.);
+  vec3 eyeRay=vec3(p.x,altitude-eye-1.+tall*cube.y,-p.y);
+  canopyAir=vec4(0.,0.,0.,1.);
+  // Vertex-frequency only. Use the shared simulation Sun/air in this same
+  // view; private/historical imagery must not acquire fictional weather.
+  if(weatherAir.w>.5&&dot(eyeRay,eyeRay)>3600.){
+   float km=max(0.,length(eyeRay)*.001-.060),tr=exp(-airDepth(km,.026));
+   vec3 dir=normalize(eyeRay);canopyAir=vec4((horizon(dir)+airglow(dir))*(1.-tr),tr);
+  }
+  gl_Position=projectionMatrix*viewMatrix*vec4(eyeRay,1.);
  }`
  const fragment=`
 
@@ -110,6 +119,7 @@ export function drawWoodland(T,surface,capacity,wide=false,weather=false){
  varying vec3 colourScale;
  varying vec3 canopyDetail;
  varying vec2 lightXY;
+ varying vec4 canopyAir;
  void main(){
   vec4 x=texture2D(woodland,tileUV);
   if(x.a<.39)discard;
@@ -123,7 +133,7 @@ export function drawWoodland(T,surface,capacity,wide=false,weather=false){
   float needles=texture2D(materials,canopyDetail.xy*2.73).g;
   c*=1.+(needles-.50)*.41*canopyDetail.z;
   #endif
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
   #include <colorspace_fragment>
  }`
  surface(farGeometry,vertex,fragment,-1)
