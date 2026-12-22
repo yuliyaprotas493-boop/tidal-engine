@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-world.js','passage-skylight.js','passage-woodland.js','passage-log.js','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','local-ground.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-world.js','passage-skylight.js','passage-settlement.js','passage-roofs.mjs','passage-woodland.js','passage-log.js','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','local-ground.mjs']]
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):
@@ -26,13 +26,31 @@ imports={}
 for path in files:
     code=path.read_text()
     for other in files:
-        for prefix in ['./','./lib/','../flight-studio/']:
+        for prefix in ['../flight-studio/lib/','./lib/','../flight-studio/','./']:
             code=code.replace(prefix+other.name,name(other))
     code=code.replace("new URL('land.png',import.meta.url).href","globalThis.maps.land")
     code=code.replace("new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href","globalThis.maps[s]")
     code=code.replace("new URL('./models/'+id+'.glb',import.meta.url).href","globalThis.maps.bird")
     imports[name(path)]=uri(code.encode(),'text/javascript')
-maps={k:uri((web/(k+'.png')).read_bytes(),'image/png') for k in ('land','relief','surface','tatra')}
+# Public area extras must not enlarge private trace packs. The browser
+# already uses lossless WebP for forest. Only the container changes here.
+from io import BytesIO
+
+def map_asset(k):
+    path=web/(k+'.png')
+    if not public:return uri(path.read_bytes(),'image/png')
+    from PIL import Image
+    with Image.open(path) as src:
+        im=src.convert('RGBA');out=BytesIO();im.save(out,format='WEBP',lossless=True,method=4,exact=True)
+        raw=out.getvalue()
+        if len(raw)>=path.stat().st_size:return uri(path.read_bytes(),'image/png')
+        with Image.open(BytesIO(raw)) as d:
+            if d.convert('RGBA').tobytes()!=im.tobytes():raise ValueError('map pixel difference: '+k)
+        return uri(raw,'image/webp')
+maps={k:map_asset(k) for k in ('land','relief','surface','tatra')}
+if public:
+    maps['estoniaStructure']=uri((web/'estonia-structure.webp').read_bytes(),'image/webp')
+    maps['village']=uri((web/'tutorial-villages.glb.gz').read_bytes(),'application/gzip')
 maps['woodland']=uri((web/'woodland.webp').read_bytes(),'image/webp')
 maps['bird']=uri((studio/'models/white-fronted-goose.glb').read_bytes(),'model/gltf-binary')
 src=(web/'index.html').read_text()

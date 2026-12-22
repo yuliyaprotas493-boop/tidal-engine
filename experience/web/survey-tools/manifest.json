@@ -1,0 +1,22 @@
+{
+  "bbox_WGS84": [
+    25.84,
+    58.92,
+    26.075,
+    59.05
+  ],
+  "retrieved_utc": "2026-12-22",
+  "landmark_dataset": "ETAK / Estonian Topographic Database",
+  "mesh_dataset": "Geo3D / Järva vald LoD2 / 2026-11-13",
+  "licence": "https://geoportaal.maaruum.ee/opendata-licence",
+  "source_page": "https://geoportaal.maaruum.ee/eng/spatial-data/geo3d/download-3d-data-p837.html",
+  "sha256": {
+    "e_203_vooluveekogu_j.json": "051c1760a77e80d90f483ecf79f2a2ed0ba1b9ea3e320ace7e0877eb0287a3c6",
+    "e_303_haritav_maa_a.json": "d9d8d650360e2b697227f9b5e8be7a0b2ff3b471ab6f9912aea55bc1c5dc51a8",
+    "e_305_puittaimestik_a.json": "aacf2c076420f8040e02dbc4e3b0f04035425a1e50af0e1fb3ba64d097a16c71",
+    "e_501_tee_j.json": "55fff4054185bc2613bff0a092c00e884cbbe7af39e5800d1466f70896537a50",
+    "jarva-public-lod2.zip": "a0354bbd726b002b4ae48f4d53d072565092cb4eff5f55bc48976c349ac8115b",
+    "estonia-structure.webp": "6098b2cd6df7b3e7cf14862544fdae5288e2b92e3a3b9d07bb708114e767be8e",
+    "tutorial-villages.glb.gz": "c58db9b28e7db013b702b73d751aadd09577bd75a61dc4fb792f4b8c5c7488ad"
+  }
+}

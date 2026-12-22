@@ -119,6 +119,9 @@ jobs:
             experience/web/cartography/teaching.svg
             experience/web/cartography/README.md
             experience/web/woodland.webp
+            experience/web/estonia-structure.webp
+            experience/web/tutorial-villages.glb.gz
+            experience/web/passage-roofs.mjs
             experience/web/landcover/*.png
             experience/flight-studio/flock.js
             experience/flight-studio/ecology.mjs
