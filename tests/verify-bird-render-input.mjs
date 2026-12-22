@@ -2,7 +2,7 @@ import * as T from 'three'
 import {GLTFLoader} from '/experience/flight-studio/lib/GLTFLoader.js'
 import {copyRig} from '/experience/flight-studio/flock.js'
 import {profiles} from '/experience/flight-studio/ecology.mjs'
-import {readBirdRenderSource} from '/experience/web/bird-render-input.js'
+import {readBirdRenderSource,readCompanionIndexGroups} from '/experience/web/bird-render-input.js'
 import {openPoseGroup} from '/experience/web/wingmate-pose.mjs'
 export async function run(){
  const ok=(x,m)=>{if(!x)throw Error(m)}
@@ -16,6 +16,17 @@ export async function run(){
  ok(z.materials.length===12&&z.materials[10].ior>1.35&&z.materials[10].ior<1.36,'thin-film eye optics missing')
  for(const i of [0,5])ok(z.materials[i].baseTexture?.colorSpace==='srgb'&&z.materials[i].normalTexture&&z.materials[i].normalTexture.colorSpace!=='srgb','missing linear normal/sRGB feather atlas');
  const lod=[z.lod.near.index.count,z.lod.middle.index.count];ok(lod[0]===17526&&lod[1]===4830,'bad LOD');ok(z.lod.near.position.data===z.lod.middle.position.data,'LOD vertex data duplicated');
+ // A single-device renderer already has the 12 hero vertex buffers and their images.
+ const gpuGroups=readCompanionIndexGroups(z,idx),direct=[0,0],cursor=[0,0];let comparisons=0;
+ for(const group of gpuGroups){const src=orig[group.primitive].geometry.attributes;
+  for(let l=0;l<2;l++){const compact=l?z.lod.middle:z.lod.near,from=l?group.middle:group.near;ok(from.buffer===idx,'copied index buffer');direct[l]+=from.length;
+   for(const id of from){const dst=compact.index.data[cursor[l]++];for(const [attr,prop] of [['position','position'],['normal','normal'],['uv','uv'],['skinIndex','joints'],['skinWeight','weights']]){const a=src[attr],c=compact[prop];for(let k=0;k<c.channels;k++){ok(Math.abs((a?a.getComponent(id,k):0)-c.data[dst*c.channels+k])<1e-6,'changed original vertex '+prop);comparisons++}}}
+  }
+ }
+ ok(direct[0]===lod[0]&&direct[1]===lod[1],'GPU LOD mapping mismatch');
+ const plain=readBirdRenderSource(asset),unaligned=new Uint8Array(idx.byteLength+1);unaligned.set(new Uint8Array(idx),1);
+ const ug=readCompanionIndexGroups(plain,unaligned.subarray(1));ok(ug.every((g,i)=>g.middle.every((n,k)=>n===gpuGroups[i].middle[k])),'unaligned bytes');
+ for(const bad of [idx.slice(0,16),new Uint8Array(idx.byteLength+2),(()=>{const a=idx.slice(0);new DataView(a).setUint16(20,65535,true);return a})()]){let rejected=false;try{readCompanionIndexGroups(plain,bad)}catch{rejected=true}ok(rejected,'accepted invalid optional LOD')}
  // Simulate the existing transparent display: FlightLayer already placed the official scene in a world.
  asset.scene.rotation.y+=profiles['white-fronted-goose'][6];
  const group=await openPoseGroup(z.clips),rows=[];
@@ -53,5 +64,5 @@ export async function run(){
   for(const x of [...a,...b])x.dispose();pool.dispose()
  }
  ok(maxSkinError<2e-5,'skin check '+maxSkinError);ok(!globalThis.$contexts.length,'opened a graphics device');ok(performance.getEntriesByType('resource').filter(x=>x.name.endsWith('white-fronted-goose.glb')).length===1,'model downloaded multiple times');
- return {graphicsContexts:globalThis.$contexts,publicGlbRequests:1,visiblePrimitives:z.primitives.length,sourceVertices:z.primitives.reduce((s,p)=>s+p.position.count,0),originalTriangles:faces.reduce((a,b)=>a+b,0),materials,nearMidIndexCounts:lod,sharedLodVertices:z.lod.near.position.count,rows,allValues,maxVertexWorldErrorM:maxSkinError}
+ return {zeroCopyIndexGroups:gpuGroups.length,comparedAttributeComponents:comparisons,graphicsContexts:globalThis.$contexts,publicGlbRequests:1,visiblePrimitives:z.primitives.length,sourceVertices:z.primitives.reduce((s,p)=>s+p.position.count,0),originalTriangles:faces.reduce((a,b)=>a+b,0),materials,nearMidIndexCounts:lod,sharedLodVertices:z.lod.near.position.count,rows,allValues,maxVertexWorldErrorM:maxSkinError}
 }
