@@ -31,9 +31,33 @@ pub struct Placement {
     pub y_off: f32,
 }
 
+/// Indexed triangle list. Indices keep the source triangle and provoking-vertex order.
+#[derive(Default)]
+pub struct BiomeGeometry {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+}
+
+/// Weld only bit-identical attributes within one asset part, before placing it
+/// many times. Seams, hard normals, signed zero, foliage and UVs stay distinct.
+fn index_part(vertices: &[Vertex]) -> BiomeGeometry {
+    let mut by_bits = HashMap::new();
+    let mut result = BiomeGeometry { vertices: Vec::new(), indices: Vec::with_capacity(vertices.len()) };
+    for v in vertices {
+        let key: [u32; 12] = bytemuck::cast(*v);
+        let index = by_bits.entry(key).or_insert_with(|| {
+            let n = u32::try_from(result.vertices.len()).expect("part exceeds u32 index space");
+            result.vertices.push(*v);
+            n
+        });
+        result.indices.push(*index);
+    }
+    result
+}
+
 pub struct LaneMeshes {
     pub day: Vec<Vertex>,
-    pub biome_day: [Vec<Vertex>; crate::biome::BiomeId::COUNT],
+    pub biome_day: [BiomeGeometry; crate::biome::BiomeId::COUNT],
     pub mist: Vec<Vertex>,
     pub night_dome: Vec<Vertex>,
     pub night_props: Vec<Vertex>,
@@ -297,7 +321,7 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
             Err(e) => errors.push(format!("{model}: {e}")),
         }
     }
-    let mut out = LaneMeshes { day: Vec::new(), biome_day: std::array::from_fn(|_| Vec::new()), mist: Vec::new(), night_dome: Vec::new(), night_props: Vec::new(), report: String::new() };
+    let mut out = LaneMeshes { day: Vec::new(), biome_day: std::array::from_fn(|_| BiomeGeometry::default()), mist: Vec::new(), night_dome: Vec::new(), night_props: Vec::new(), report: String::new() };
     let mut used: Vec<usize> = Vec::new();
     let mut missing_parts: Vec<String> = Vec::new();
     let mut lane_tris = [0usize; 13];
@@ -331,6 +355,7 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
         lane_tris[p.lane as usize] += tris;
         used.push(tris);
     }
+    let mut indexed_parts = HashMap::new();
     // V19: Bake deterministic ecological-zone meshes for all non-Finland flyway biomes (1..=7)
     for b in crate::biome::BiomeId::all().into_iter().filter(|&b| b != crate::biome::BiomeId::Finland) {
         let placements = crate::biome::scatter_biome_props(b, terrain, 79.30);
@@ -346,10 +371,13 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
             };
             let Some(parts) = parsed.get(model_key) else { continue };
             let Some(part) = parts.iter().find(|g| g.name == bp.part && !g.vertices.is_empty()) else { continue };
+            let part = indexed_parts.entry((model_key, bp.part)).or_insert_with(|| index_part(&part.vertices));
+            let offset = u32::try_from(dst.vertices.len()).expect("biome exceeds u32 index space");
+            dst.indices.extend(part.indices.iter().map(|&i| offset + i));
             let th = bp.yaw_deg.to_radians();
             let (sin_t, cos_t) = th.sin_cos();
             let gy = terrain.sample_height(bp.x, bp.z) + bp.y_off;
-            dst.extend(part.vertices.iter().map(|v| {
+            dst.vertices.extend(part.vertices.iter().map(|v| {
                 let (sx, sz) = (v.position[0] * bp.scale, v.position[2] * bp.scale);
                 let (rx, rz) = rot_y(sx, sz, cos_t, sin_t);
                 let (nx, nz) = rot_y(v.normal[0], v.normal[2], cos_t, sin_t);
@@ -374,4 +402,29 @@ pub async fn finish_lane_meshes(pending: PendingLaneFetches, terrain: &Terrain) 
         errors.iter().chain(missing_parts.iter()).map(|e| format!("\"{}\"", e.replace('"', "'"))).collect::<Vec<_>>().join(",")
     );
     out
+}
+#[cfg(test)]
+mod biome_mesh_tests {
+    use super::*;
+
+    #[test]
+    fn welding_preserves_triangle_order_and_every_attribute_bit() {
+        let a = Vertex::new_linear([1.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.5; 3]);
+        let mut seam = a;
+        seam.uv[0] = 0.25;
+        let mut marker = a;
+        marker.aux = -1.0;
+        let mut signed_zero = a;
+        signed_zero.position[1] = -0.0;
+        let mut hard_edge = a;
+        hard_edge.normal[1] = -1.0;
+        let mut other_color = a;
+        other_color.color[0] = 0.25;
+        let original = [a, seam, marker, a, signed_zero, hard_edge, seam, a, other_color];
+        let packed = index_part(&original);
+        assert_eq!(packed.vertices.len(), 6);
+        let expanded: Vec<_> = packed.indices.iter().map(|&i| packed.vertices[i as usize]).collect();
+        assert_eq!(bytemuck::cast_slice::<Vertex, u8>(&expanded), bytemuck::cast_slice::<Vertex, u8>(&original));
+        assert!(index_part(&[]).indices.is_empty());
+    }
 }

@@ -7,6 +7,12 @@ export function backend_name(): string;
 
 export function clear_replay_track(): void;
 
+export function cycle_weather(): string;
+
+export function ecology_radar_json(): string;
+
+export function flight_telemetry_json(): string;
+
 export function flock_disturb(): void;
 
 export function flock_lifecycle_json(): string;
@@ -70,6 +76,11 @@ export function set_night(on: boolean): void;
  * G key: toggle sun shadows + ground-contact occlusion together.
  */
 export function set_occlusion(on: boolean): void;
+
+/**
+ * Switch playable role: 0 = Observer (ground), 1 = White-Fronted Goose, 2 = Rough-Legged Hawk.
+ */
+export function set_player_role(role: number): void;
 
 /**
  * Low-preset degrade switch (visual switches, not quality claims):
@@ -138,6 +149,8 @@ export function start(canvas: HTMLCanvasElement): Promise<void>;
  */
 export function start_snapshot(canvas: HTMLCanvasElement): Promise<void>;
 
+export function weather_json(): string;
+
 /**
  * Single-writer V1 WorldState JSON snapshot (unknown values stay null, never fabricated).
  */
@@ -150,6 +163,9 @@ export interface InitOutput {
     readonly active_biome_json: (a: number) => void;
     readonly backend_name: (a: number) => void;
     readonly clear_replay_track: () => void;
+    readonly cycle_weather: (a: number) => void;
+    readonly ecology_radar_json: (a: number) => void;
+    readonly flight_telemetry_json: (a: number) => void;
     readonly flock_disturb: () => void;
     readonly flock_lifecycle_json: (a: number) => void;
     readonly flock_next_phase: (a: number) => void;
@@ -172,6 +188,7 @@ export interface InitOutput {
     readonly set_mist: (a: number) => void;
     readonly set_night: (a: number) => void;
     readonly set_occlusion: (a: number) => void;
+    readonly set_player_role: (a: number) => void;
     readonly set_quality: (a: number) => void;
     readonly set_replay_auto: (a: number) => void;
     readonly set_replay_direction: (a: number) => void;
@@ -188,15 +205,16 @@ export interface InitOutput {
     readonly snapshot_rgba: () => any;
     readonly start: (a: any) => any;
     readonly start_snapshot: (a: any) => any;
+    readonly weather_json: (a: number) => void;
     readonly world_state_json: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_870: (a: number, b: number, c: number) => void;
-    readonly __wasm_bindgen_func_elem_1549: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1549_48: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1549_49: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3549: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_3551: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1550: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1550_47: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_907: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1628: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1628_53: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1628_54: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3637: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_3639: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1629: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1629_52: (a: number, b: number, c: any) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
