@@ -919,10 +919,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const pixels=ctx.getImageData(0,0,raster.width,raster.height).data
  const codes=new Uint8Array(raster.width*raster.height)
  const wet=new Uint8Array(codes.length)
- // 一次写完四个独立权重。查表和输出共享同样的字节序，不假定机器为小端。
- const ink=new Uint8Array(256*4)
- ink[10*4]=ink[80*4+1]=ink[50*4+2]=ink[40*4+3]=255
- const palette=new Uint32Array(ink.buffer),packed=new Uint32Array(pixels.buffer,pixels.byteOffset,codes.length)
+ // Four independent binary optical weights fit RGBA4 exactly at level 0.
+ // Never filter the categorical scientific codes or quantize alpine slopes.
+ const palette=new Uint16Array(256)
+ palette[10]=0xf000;palette[80]=0x0f00;palette[50]=0x00f0;palette[40]=0x000f
+ let packed=alpine?null:new Uint16Array(pixels.buffer,pixels.byteOffset,codes.length)
  if(alpine){
   // Packed B/A were unused by the alpine terrain/forest. Copy terrain class,
   // east and north differences before replacing red heights with forest weights.
@@ -938,11 +939,18 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   wet[i]=k===90?255:k===0?0:64
   packed[i]=palette[k]
  }
+ // The four regional material weights are binary at level zero. Compact their
+ // decoded backing in place when supported; older engines can retain the original
+ // CPU backing without changing the GPU format, source codes or rendering.
+ if(!alpine && pixels.byteOffset===0 && typeof pixels.buffer.transferToFixedLength==='function'){
+  try{packed=new Uint16Array(pixels.buffer.transferToFixedLength(packed.byteLength))}catch{}
+ }
  // 湿地与无覆盖区域使用单通道过滤，原分类仍供航迹查表。
  const mask=new T.DataTexture(wet,raster.width,raster.height,T.RedFormat)
  mask.flipY=true;mask.generateMipmaps=true;mask.needsUpdate=true
  mask.magFilter=T.LinearFilter;mask.minFilter=T.LinearMipmapLinearFilter
- const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),raster.width,raster.height)
+ const biomes=alpine?new T.DataTexture(new Uint8Array(pixels.buffer),width,height):new T.DataTexture(packed,width,height,T.RGBAFormat,T.UnsignedShort4444Type)
+ if(!alpine)biomes.internalFormat='RGBA4'
  biomes.flipY=true;biomes.generateMipmaps=true;biomes.needsUpdate=true
  biomes.magFilter=T.LinearFilter;biomes.minFilter=T.LinearMipmapLinearFilter
  // Display colours only: codes remains the original classification for route
