@@ -114,6 +114,8 @@ jobs:
             experience/web/pilot-input.mjs
             experience/web/local-ground.mjs
             experience/web/*.png
+            experience/web/cartography/teaching.svg
+            experience/web/cartography/README.md
             experience/web/landcover/*.png
             experience/flight-studio/flock.js
             experience/flight-studio/ecology.mjs

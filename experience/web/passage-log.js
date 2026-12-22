@@ -51,122 +51,25 @@ export function voyageLog(points,route,notes,demo){
 }
 
 // 无三维加速时直接在同一张真实分类底图上追踪。轨迹尾迹只画已走过的部分。
-export async function mapView(canvas,points){
+export async function mapView(canvas,points,route,publicDetail=false){
+ const {createChart}=await import('./passage-cartography.js')
  const image=new Image()
  image.src=new URL('land.png',import.meta.url).href
  await image.decode()
- const sheet=document.createElement('canvas')
- const w=sheet.width=image.width,h=sheet.height=image.height
- const c=sheet.getContext('2d'),g=canvas.getContext('2d')
+ const sheet=document.createElement('canvas'),w=sheet.width=image.width,h=sheet.height=image.height,c=sheet.getContext('2d',{willReadFrequently:true})
  c.drawImage(image,0,0)
- const pixels=c.getImageData(0,0,w,h),data=pixels.data,codes=new Uint8Array(w*h)
- const palette={0:0x243644,10:0x204338,20:0x516548,30:0x7b895b,40:0xa99261,50:0x9a8476,60:0xb29c89,80:0x1b546b,90:0x547570}
- for(let i=0;i<codes.length;i++){
-  const k=codes[i]=data[i*4],color=palette[k]??palette[0]
-  data[4*i]=color>>16;data[4*i+1]=(color>>8)&255;data[4*i+2]=color&255
- }
- c.putImageData(pixels,0,0)
- const x=p=>(p.lon-15)*w/18,y=p=>(60-p.lat)*h/9
- const names={10:'森林',20:'灌丛',30:'草地',40:'农田',50:'建成区',60:'裸地',80:'水面',90:'湿地'}
- const coverAt=p=>names[codes[Math.floor(y(p))*w+Math.floor(x(p))]]||'地表未知'
- function render(p){
-  if(canvas.width!==innerWidth||canvas.height!==innerHeight){canvas.width=innerWidth;canvas.height=innerHeight}
-  const z=Math.max(innerWidth/800,innerHeight/640)
-  g.fillStyle='#152b39';g.fillRect(0,0,innerWidth,innerHeight)
-  g.save();g.translate(innerWidth/2,innerHeight*.46)
-  g.scale(z,z);g.translate(-x(p),-y(p))
-  g.drawImage(sheet,0,0)
-  g.fillStyle='rgba(5,12,31,'+Math.max(0,Math.min(.5,-p.sun.up))+')'
-  g.fillRect(0,0,w,h)
-  g.strokeStyle='#ffdb91';g.lineWidth=2/z;g.beginPath()
-  for(const [i,a] of points.entries()){
-   if(+a.time>p.ms)break
-   if(i&&a.time-points[i-1].time>5400000)g.moveTo(x(a),y(a))
-   else g.lineTo(x(a),y(a))
-  }
-  g.lineTo(x(p),y(p));g.stroke()
-  g.translate(x(p),y(p));g.scale(1/z,1/z);g.rotate(p.yaw)
-  g.fillStyle='#fff9d6';g.strokeStyle='#091d2a';g.lineWidth=2
-  g.beginPath();g.moveTo(0,-18);g.lineTo(12,12);g.lineTo(0,6);g.lineTo(-12,12);g.closePath()
-  g.fill();g.stroke();g.restore()
-  return coverAt(p)
- }
- return {coverAt,render,codes,width:w,height:h}
+ const pixels=c.getImageData(0,0,w,h).data,codes=new Uint8Array(w*h)
+ for(let i=0;i<codes.length;i++)codes[i]=pixels[i*4]
+ sheet.width=sheet.height=1
+ const src={codes,width:w,height:h}, chart=createChart(canvas,points,route,src,{publicDetail})
+ const names={10:'森林',20:'灌丛',30:'草地',40:'农田',50:'建成区',60:'裸地',70:'雪冰',80:'水面',90:'湿地',95:'红树林',100:'苔藓/地衣'}
+ const coverAt=p=>names[chart.coverAt(p)]||'地表未知'
+ return {...src,coverAt,render(p){chart.draw(p,p.ms);return coverAt(p)},dispose:chart.dispose}
 }
 
-// 北向朝上。底图复用已经解码的地表数据，首次打开时才生成。
-export function makeInset(canvas,points,route,world,alpine,center){
- const {codes,width,height}=world
- const lon=points.map(p=>p.lon),lat=points.map(p=>p.lat)
- const midX=center?.lon??(Math.min(...lon)+Math.max(...lon))/2
- const midY=center?.lat??(Math.min(...lat)+Math.max(...lat))/2
- const factor=Math.cos(midY*Math.PI/180)
- const span=center?(alpine ? .22:.48):Math.max(.01,(Math.max(...lon)-Math.min(...lon))*factor,Math.max(...lat)-Math.min(...lat))*1.22
- const size=canvas.width,scale=size/span
- const x=p=>size/2+(p.lon-midX)*factor*scale,y=p=>size/2-(p.lat-midY)*scale
- const bg=document.createElement('canvas')
- bg.width=bg.height=size
- const c=bg.getContext('2d'),g=canvas.getContext('2d')
- const pixels=c.createImageData(size,size)
- const colors={10:0x23453e,20:0x475a42,30:0x68704d,40:0x877451,50:0xad8660,60:0x928b83,80:0x153c55,90:0x45615d}
- const [west,north,dx,dy]=alpine?[18.8,50.2,2.4,1.8]:[15,60,18,9]
- for(let j=0;j<size;j++){
-  const row=Math.floor((north-midY+(j-size/2)/scale)/dy*height)
-  for(let i=0;i<size;i++){
-   const col=Math.floor((midX-west+(i-size/2)/scale/factor)/dx*width)
-   const rgb=col>=0&&col<width&&row>=0&&row<height?colors[codes[row*width+col]]:0
-   const v=rgb||0x152b39,k=(j*size+i)*4
-   pixels.data[k]=v>>16;pixels.data[k+1]=(v>>8)&255;pixels.data[k+2]=v&255;pixels.data[k+3]=255
-  }
- }
- c.putImageData(pixels,0,0)
- c.fillStyle='#04122266';c.fillRect(0,0,size,size)
- const path=[]
- for(let i=0;i<points.length;i++){
-  const a=points[i]
-  if(i){
-   const b=points[i-1]
-   if(a.time-b.time>5400000)path.push(null)
-   else for(let k=1;k<8;k++){
-    const ms=+b.time+(a.time-b.time)*k/8
-    path.push({...route.at(ms),ms})
-   }
-  }
-  path.push({...a,ms:+a.time})
- }
- function trace(ctx,until,p){
-  ctx.beginPath()
-  let start=true
-  for(const q of path){
-   if(!q){start=true;continue}
-   if(q.ms>until)break
-   ctx[start?'moveTo':'lineTo'](x(q),y(q));start=false
-  }
-  if(!start&&p)ctx.lineTo(x(p),y(p))
-  ctx.stroke()
- }
- c.strokeStyle='#fffc';c.lineWidth=4;c.setLineDash([7,6]);trace(c,Infinity)
- c.font='bold 25px system-ui';c.fillStyle='white'
- for(const [p,name] of [[points[0],'起'],[points.at(-1),'终']]){
-  c.fillStyle='#fff';c.fillText(name,x(p)+(x(p)>size/2?-33:10),y(p)+8)
- }
- return (p,ms,zoom)=>{
-  const scaleUp=zoom&&p?2:1
-  g.save()
-  const offset=a=>Math.min(size,Math.max(0,2*a-size/2))
-  const left=scaleUp>1?offset(x(p)):0,top=scaleUp>1?offset(y(p)):0
-  g.translate(-left,-top)
-  g.scale(scaleUp,scaleUp)
-  g.drawImage(bg,0,0)
-  g.strokeStyle='#ffcb71';g.lineWidth=6;trace(g,ms,p?.manual?null:p)
-  g.restore()
-  g.font='bold 26px system-ui';g.fillStyle='white';g.fillText('北 ↑',12,30)
-  if(!p)return
-  g.save();g.translate(x(p)*scaleUp-left,y(p)*scaleUp-top);g.rotate(p.yaw)
-  g.beginPath();g.moveTo(0,-19);g.lineTo(13,13);g.lineTo(0,7);g.lineTo(-13,13);g.closePath()
-  g.strokeStyle='#091929';g.lineWidth=5;g.stroke();g.fillStyle='#ffdf88';g.fill()
-  g.restore()
- }
+export async function makeInset(canvas,points,route,world,mountain,publicDetail,onChange){
+ const {createChart}=await import('./passage-cartography.js')
+ return createChart(canvas,points,route,world,{mountain,publicDetail,onChange,inset:true})
 }
 
 // 相册仅驻留本标签页。只在按下快门后复制已绘完的帧，不开启 preserveDrawingBuffer。
