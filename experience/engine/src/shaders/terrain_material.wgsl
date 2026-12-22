@@ -459,9 +459,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     albedo = mix(albedo, sunlit_straw, smoothstep(0.42, 0.80, macro_b * 0.60 + mid_clump * 0.40) * 0.62);
     albedo = mix(albedo, mossy_shade, smoothstep(0.52, 0.84, 1.0 - mid_clump) * 0.44);
     let near_clump = fbm3_aa(uv_org + vec2<f32>(-14.2, 8.6), 0.42, fp);
-    albedo = mix(albedo, sunlit_straw * 0.96, smoothstep(0.52, 0.84, near_clump * 0.6 + turf_tuft * 0.4) * 0.48 * nyq(0.42, fp));
-    albedo = mix(albedo, mossy_shade * 0.88, smoothstep(0.56, 0.86, 1.0 - near_clump) * 0.36 * nyq(0.42, fp));
-    albedo *= (1.0 + (blade_fiber - 0.5) * 0.28);
+    albedo = mix(albedo, sunlit_straw * 0.94, smoothstep(0.54, 0.85, near_clump * 0.6 + turf_tuft * 0.4) * 0.42 * nyq(0.42, fp));
+    albedo = mix(albedo, mossy_shade * 0.82, smoothstep(0.50, 0.84, 1.0 - near_clump) * 0.44 * nyq(0.42, fp));
+    // Rich micro-clover & mossy turf grain at 0..45 m so soil between grass tufts never looks smooth or bare
+    let micro_turf_w = nyq(5.8, fp) * (1.0 - smoothstep(18.0, 48.0, dist_cam));
+    if (micro_turf_w > 0.005) {
+        let clover = gnoise(uv * 6.4 + vec2<f32>(3.7, -8.2)) * 0.58 + gnoise(uv * 15.5 + vec2<f32>(-11.4, 5.1)) * 0.42;
+        let rich_moss = meadow * vec3<f32>(0.58, 0.88, 0.46);
+        albedo = mix(albedo, rich_moss, smoothstep(0.32, 0.76, clover) * 0.36 * micro_turf_w);
+        albedo *= (1.0 + (clover - 0.5) * 0.30 * micro_turf_w);
+    }
+    albedo *= (1.0 + (blade_fiber - 0.5) * 0.32);
 
     let bog_flow_uv = vec2<f32>(uv_macro.x * 0.72 + uv_macro.y * 0.35, uv_macro.y * 1.35 - uv_macro.x * 0.25);
     let bog_macro = fbm3_aa(bog_flow_uv + vec2<f32>(29.4, -18.7), 0.015, fp);
@@ -779,13 +787,26 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (is_finland > 0.5 && bank < 1.65 && abs(uv.x - 4.0) < 34.0) {
         let edge_n = fbm3_aa(uv_org, 0.95, fp);
         let edge = bank - 0.58 - 0.32 * (mid_clump - 0.5) - 0.22 * (edge_n - 0.5);
-        let wave = mix(0.5, gnoise(uv * vec2<f32>(2.2, 18.0) + vec2<f32>(0.0, scene.time_params.x * scene.time_params.w * 1.4)), nyq(2.2, fp));
-        let sky_weight = pow(1.0 - clamp(abs(view_dir.y), 0.0, 1.0), 3.0);
-        let glint = smoothstep(0.42, 0.76, wave) * 0.16;
-        let stream = mix(srgb_to_linear(vec3<f32>(0.11, 0.15, 0.13)), srgb_to_linear(vec3<f32>(0.72, 0.80, 0.88)), sky_weight * 0.88 + glint);
-        let mud = srgb_to_linear(vec3<f32>(0.21, 0.175, 0.125)) * (0.76 + edge_n * 0.48) * (hemi + sun_direct(ndotl) * shad);
-        let wet = mix(stream, mud, smoothstep(-0.19, 0.04, edge + 0.08 * (wave - 0.5)));
-        base = mix(base, wet, (1.0 - smoothstep(0.04, 0.38, edge)) * (1.0 - smoothstep(32.0, 34.0, abs(uv.x - 4.0))));
+        let t_flow = scene.time_params.x * max(scene.time_params.w, 0.35);
+        let rip1 = gnoise(uv * vec2<f32>(2.4, 16.0) + vec2<f32>(t_flow * 0.35, t_flow * 1.1));
+        let rip2 = gnoise(uv * vec2<f32>(5.6, 26.0) - vec2<f32>(t_flow * 0.22, t_flow * 0.75));
+        let wave = mix(0.5, rip1 * 0.6 + rip2 * 0.4, nyq(2.4, fp));
+        let w_norm = normalize(vec3<f32>((rip1 - 0.5) * 0.16, 1.0, (rip2 - 0.5) * 0.24));
+        let w_ndotv = max(dot(w_norm, to_cam_dir), 0.0);
+        // Physical Schlick Fresnel (F0 = 0.02 for water) instead of overly white 0.88 washout
+        let w_fresnel = 0.02 + 0.98 * pow(1.0 - w_ndotv, 4.4);
+        // Deep tea-brown Nordic peat-bog tannin water + bank overhang reed-shadow darkening
+        let bank_depth = clamp(-edge / 0.55, 0.0, 1.0);
+        let reed_bank_ao = mix(0.42, 1.0, smoothstep(0.0, 0.65, bank_depth));
+        let peat_water = mix(srgb_to_linear(vec3<f32>(0.09, 0.08, 0.05)), srgb_to_linear(vec3<f32>(0.035, 0.055, 0.048)), bank_depth) * reed_bank_ao;
+        let refl_sky = mix(biome.sky_zenith.rgb * 1.15, biome.sky_horizon.rgb * 0.96, pow(1.0 - w_ndotv, 1.4)) * mix(0.55, 1.0, reed_bank_ao);
+        let w_half = normalize(sun_dir + to_cam_dir);
+        let sun_glint = pow(max(dot(w_norm, w_half), 0.0), 140.0) * 1.6 * shad;
+        let stream = mix(peat_water, refl_sky, clamp(w_fresnel * 1.15, 0.04, 0.82))
+            + scene.sun_color_intensity.rgb * sun_glint * scene.sun_color_intensity.w;
+        let mud = srgb_to_linear(vec3<f32>(0.15, 0.12, 0.085)) * (0.72 + edge_n * 0.52) * (hemi + sun_direct(ndotl) * shad);
+        let wet = mix(stream, mud, smoothstep(-0.22, 0.04, edge + 0.07 * (wave - 0.5)));
+        base = mix(base, wet, (1.0 - smoothstep(0.04, 0.36, edge)) * (1.0 - smoothstep(32.0, 34.0, abs(uv.x - 4.0))));
     }
 
     let rut = abs(abs(uv.y + 11.5 - sin(uv.x * 0.045) * 1.3) - 0.78);

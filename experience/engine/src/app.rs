@@ -2548,94 +2548,152 @@ pub(crate) fn build_grass(terrain: &Terrain) -> (Vec<Vertex>, usize) {
 // 3104 replay geometry (illustrative compressed projection; gaps never bridged)
 // ---------------------------------------------------------------------------
 
-/// Real-world extras (autumn migration, North Karelia): split-rail fence,
-/// gravel road, bird tower, silage bales, boulders, reeds, sign, boardwalk.
+/// Real-world extras (autumn migration, North Karelia): weathered split-rail
+/// pasture fence, contoured twin-track farm lane with centre grass crown,
+/// boardwalk with timber stringers, signpost with pitched hood, and concrete culvert.
 fn build_real_world_extras(terrain: &Terrain, skip_tower: bool) -> Vec<Vertex> {
     let mut out = Vec::new();
     let mut rng = Lcg(0x5eed_2026);
-    let wood = [0.36, 0.28, 0.20];
-    let grey_wood = [0.45, 0.42, 0.38];
-    // Split-rail fence diagonal left-to-centre, posts + 2 slanted rails.
+    let wood = [0.30, 0.23, 0.16];
+    let grey_wood = [0.42, 0.39, 0.34];
+    let moss_base = [0.16, 0.22, 0.11];
+
+    // 1. Weathered Finnish split-rail fence: slightly leaning cedar posts with mossy bases, bevelled top & twin split rails.
     for i in 0..18 {
         let t = i as f32 / 17.0;
-        let x = -28.0 + t * 34.0; let z = -18.0 - t * 10.0;
+        let x = -28.0 + t * 34.0;
+        let z = -18.0 - t * 10.0;
         let y = terrain.sample_height(x, z);
-        cylinder_colored(&mut out, Vec3::new(x, y - 0.1, z), Vec3::new(x + 0.12, y + 1.05, z), 0.055, 0.045, wood, grey_wood, 6);
+        let lean_x = (rng.next_f32() - 0.5) * 0.10;
+        let lean_z = (rng.next_f32() - 0.5) * 0.08;
+        cylinder_colored(
+            &mut out,
+            Vec3::new(x, y - 0.08, z),
+            Vec3::new(x + lean_x * 0.3, y + 0.24, z + lean_z * 0.3),
+            0.062,
+            0.056,
+            moss_base,
+            wood,
+            6,
+        );
+        cylinder_colored(
+            &mut out,
+            Vec3::new(x + lean_x * 0.3, y + 0.24, z + lean_z * 0.3),
+            Vec3::new(x + lean_x, y + 1.06, z + lean_z),
+            0.056,
+            0.044,
+            wood,
+            grey_wood,
+            6,
+        );
         if i < 17 {
-            let x2 = -28.0 + (i + 1) as f32 / 17.0 * 34.0; let z2 = -18.0 - (i + 1) as f32 / 17.0 * 10.0;
+            let t2 = (i + 1) as f32 / 17.0;
+            let x2 = -28.0 + t2 * 34.0;
+            let z2 = -18.0 - t2 * 10.0;
             let y2 = terrain.sample_height(x2, z2);
-            for h in [0.45f32, 0.82] {
-                cylinder_colored(&mut out, Vec3::new(x, y + h, z), Vec3::new(x2, y2 + h + 0.06, z2), 0.035, 0.035, grey_wood, wood, 5);
+            for (ri, h) in [0.44f32, 0.80].iter().enumerate() {
+                let sag = if (i + ri) % 3 == 0 { -0.03 } else { 0.02 };
+                let xm = (x + x2) * 0.5;
+                let zm = (z + z2) * 0.5;
+                let ym = (y + y2) * 0.5 + h + sag;
+                cylinder_colored(&mut out, Vec3::new(x, y + h, z), Vec3::new(xm, ym, zm), 0.033, 0.031, grey_wood, wood, 5);
+                cylinder_colored(&mut out, Vec3::new(xm, ym, zm), Vec3::new(x2, y2 + h + 0.03, z2), 0.031, 0.033, wood, grey_wood, 5);
             }
         }
     }
-    // Gravel road right side receding, twin tracks + centre grass (flat quads).
-    for i in 0..24 {
-        let t0 = i as f32 / 24.0; let t1 = (i + 1) as f32 / 24.0;
-        let (x0, z0) = (14.0 + t0 * 10.0, 2.0 - t0 * 70.0);
-        let (x1, z1) = (14.0 + t1 * 10.0, 2.0 - t1 * 70.0);
-        let gravel = [0.52, 0.50, 0.46];
-        face_col(&mut out,
-            Vec3::new(x0 - 1.6, terrain.sample_height(x0 - 1.6, z0) + 0.04, z0),
-            Vec3::new(x0 + 1.6, terrain.sample_height(x0 + 1.6, z0) + 0.04, z0),
-            Vec3::new(x1 + 1.6, terrain.sample_height(x1 + 1.6, z1) + 0.04, z1),
-            Vec3::new(x1 - 1.6, terrain.sample_height(x1 - 1.6, z1) + 0.04, z1),
-            gravel, gravel, gravel, gravel);
+
+    // 2. Contoured twin-track Nordic farm road (replaces flat single grey strip):
+    //    weathered outer shoulders -> crushed granite wheel tracks -> raised mossy grass crown in centre.
+    let road_prof: [(f32, f32, [f32; 3]); 7] = [
+        (-1.68, 0.005, [0.24, 0.27, 0.16]), // outer grass verge
+        (-1.12, 0.024, [0.39, 0.36, 0.31]), // left gravel track
+        (-0.46, 0.022, [0.36, 0.33, 0.28]), // inner track edge
+        ( 0.00, 0.038, [0.25, 0.30, 0.16]), // raised centre grass strip
+        ( 0.46, 0.022, [0.36, 0.33, 0.28]), // inner track edge
+        ( 1.12, 0.024, [0.39, 0.36, 0.31]), // right gravel track
+        ( 1.68, 0.005, [0.24, 0.27, 0.16]), // outer grass verge
+    ];
+    for i in 0..28 {
+        let t0 = i as f32 / 28.0;
+        let t1 = (i + 1) as f32 / 28.0;
+        let curve0 = (t0 * 5.2).sin() * 0.65;
+        let curve1 = (t1 * 5.2).sin() * 0.65;
+        let (x0, z0) = (14.0 + t0 * 10.0 + curve0, 2.0 - t0 * 70.0);
+        let (x1, z1) = (14.0 + t1 * 10.0 + curve1, 2.0 - t1 * 70.0);
+        let shade0 = 0.92 + 0.14 * (i as f32 * 1.7).sin();
+        let shade1 = 0.92 + 0.14 * ((i + 1) as f32 * 1.7).sin();
+        for k in 0..(road_prof.len() - 1) {
+            let (ox_a, hy_a, ca) = road_prof[k];
+            let (ox_b, hy_b, cb) = road_prof[k + 1];
+            let p0 = Vec3::new(x0 + ox_a, terrain.sample_height(x0 + ox_a, z0) + hy_a, z0);
+            let p1 = Vec3::new(x0 + ox_b, terrain.sample_height(x0 + ox_b, z0) + hy_b, z0);
+            let p2 = Vec3::new(x1 + ox_b, terrain.sample_height(x1 + ox_b, z1) + hy_b, z1);
+            let p3 = Vec3::new(x1 + ox_a, terrain.sample_height(x1 + ox_a, z1) + hy_a, z1);
+            face_col(
+                &mut out,
+                p0, p1, p2, p3,
+                scale_col(ca, shade0),
+                scale_col(cb, shade0),
+                scale_col(cb, shade1),
+                scale_col(ca, shade1),
+            );
+        }
     }
-    // Bird tower far left: fallback only when M06 GLB did not load.
+
+    // 3. Bird tower fallback (only if M06 GLB failed).
     if !skip_tower {
         let (tx, tz) = (-34.0f32, -52.0f32);
         let ty = terrain.sample_height(tx, tz);
-        for (dx, dz) in [(-1.2,-1.2),(1.2,-1.2),(-1.2,1.2),(1.2,1.2)] {
-            cylinder_colored(&mut out, Vec3::new(tx+dx, ty-0.2, tz+dz), Vec3::new(tx+dx*0.8, ty+5.2, tz+dz*0.8), 0.09, 0.08, wood, wood, 6);
+        for (dx, dz) in [(-1.2, -1.2), (1.2, -1.2), (-1.2, 1.2), (1.2, 1.2)] {
+            cylinder_colored(&mut out, Vec3::new(tx + dx, ty - 0.2, tz + dz), Vec3::new(tx + dx * 0.8, ty + 5.2, tz + dz * 0.8), 0.09, 0.08, wood, wood, 6);
         }
-        face_col(&mut out, Vec3::new(tx-1.7,ty+5.2,tz-1.5), Vec3::new(tx+1.7,ty+5.2,tz-1.5),
-            Vec3::new(tx+1.7,ty+7.0,tz-1.5), Vec3::new(tx-1.7,ty+7.0,tz-1.5), wood,wood,grey_wood,grey_wood);
-        cone_colored(&mut out, Vec3::new(tx, ty+7.0, tz), 2.4, 1.1, [0.30,0.28,0.26], [0.38,0.36,0.34], 4);
+        face_col(&mut out, Vec3::new(tx - 1.7, ty + 5.2, tz - 1.5), Vec3::new(tx + 1.7, ty + 5.2, tz - 1.5),
+            Vec3::new(tx + 1.7, ty + 7.0, tz - 1.5), Vec3::new(tx - 1.7, ty + 7.0, tz - 1.5), wood, wood, grey_wood, grey_wood);
+        cone_colored(&mut out, Vec3::new(tx, ty + 7.0, tz), 2.4, 1.1, [0.30, 0.28, 0.26], [0.38, 0.36, 0.34], 4);
     }
-    // Wrapped silage bales (white/grey cylinders lying) scattered right field.
-    for i in 0..2 {
-        let x = 35.0 + rng.next_f32() * 8.0; let z = -24.0 - rng.next_f32() * 26.0;
-        let y = terrain.sample_height(x, z);
-        cylinder_colored(&mut out, Vec3::new(x-0.65, y+0.62, z), Vec3::new(x+0.65, y+0.62, z),
-            0.62, 0.62, [0.78,0.80,0.78], [0.68,0.70,0.68], 12);
-        let _ = i;
-    }
-    // Glacial boulders + stones, varied scale/colour, no repetition.
-    for _ in 0..12 {
-        let x = (27.0 + 11.0 * rng.next_f32()) * if rng.next_f32() < 0.5 { -1.0 } else { 1.0 }; let z = -8.0 - rng.next_f32() * 58.0;
-        let y = terrain.sample_height(x, z);
-        let r = 0.12 + rng.next_f32() * 0.55;
-        let g = 0.34 + rng.next_f32() * 0.22;
-        ellipsoid_colored(&mut out, Vec3::new(x, y + r*0.35, z), Vec3::new(r, r*0.62, r*0.8),
-            [g*0.85, g*0.87, g*0.82], [g+0.14, g+0.15, g+0.12]);
-    }
-    // Reed / sedge clumps on the ditch banks (kept off the water strip), straw colour.
-    for _ in 0..160 {
-        let x = -34.0 + rng.next_f32() * 68.0;
-        let side = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
-        let z = crate::scene::ground::ditch_center_z(x) + side * (1.05 + rng.next_f32() * 0.5);
-        let y = terrain.sample_height(x, z);
-        let h = 0.45 + rng.next_f32() * 0.55;
-        let lean = (rng.next_f32() - 0.5) * 0.35;
-        cylinder_colored(&mut out, Vec3::new(x, y, z), Vec3::new(x+lean, y+h, z),
-            0.016, 0.006, [0.48,0.40,0.22], [0.66,0.56,0.34], 4);
-    }
-    // Signpost + boardwalk planks foreground left, culvert under road.
-    let (sx, sz) = (-6.5f32, -4.0f32); let sy = terrain.sample_height(sx, sz);
-    cylinder_colored(&mut out, Vec3::new(sx, sy, sz), Vec3::new(sx, sy+1.7, sz), 0.05, 0.045, wood, wood, 6);
-    face_col(&mut out, Vec3::new(sx, sy+1.25, sz), Vec3::new(sx+0.85, sy+1.25, sz),
-        Vec3::new(sx+0.85, sy+1.55, sz), Vec3::new(sx, sy+1.55, sz),
-        [0.16,0.30,0.42],[0.16,0.30,0.42],[0.20,0.36,0.50],[0.20,0.36,0.50]);
+
+    // 4. Foreground left duckboard trail (2 parallel split-pine planks + dark wet sleepers underneath) & nature-reserve sign.
+    let (sx, sz) = (-6.5f32, -4.0f32);
+    let sy = terrain.sample_height(sx, sz);
+    cylinder_colored(&mut out, Vec3::new(sx, sy - 0.05, sz), Vec3::new(sx, sy + 1.62, sz), 0.048, 0.042, moss_base, wood, 6);
+    // Wooden sign frame + blue-green reserve plaque + small pitched rain cap
+    face_col(&mut out, Vec3::new(sx - 0.03, sy + 1.20, sz - 0.02), Vec3::new(sx + 0.82, sy + 1.20, sz - 0.02),
+        Vec3::new(sx + 0.82, sy + 1.54, sz - 0.02), Vec3::new(sx - 0.03, sy + 1.54, sz - 0.02), wood, wood, grey_wood, grey_wood);
+    face_col(&mut out, Vec3::new(sx + 0.02, sy + 1.24, sz + 0.005), Vec3::new(sx + 0.77, sy + 1.24, sz + 0.005),
+        Vec3::new(sx + 0.77, sy + 1.50, sz + 0.005), Vec3::new(sx + 0.02, sy + 1.50, sz + 0.005),
+        [0.13, 0.25, 0.34], [0.13, 0.25, 0.34], [0.17, 0.31, 0.42], [0.17, 0.31, 0.42]);
+    face_col(&mut out, Vec3::new(sx - 0.06, sy + 1.55, sz + 0.08), Vec3::new(sx + 0.85, sy + 1.55, sz + 0.08),
+        Vec3::new(sx + 0.85, sy + 1.59, sz - 0.08), Vec3::new(sx - 0.06, sy + 1.59, sz - 0.08), grey_wood, grey_wood, wood, wood);
+
+    // Split-plank Finnish duckboard (pitkospuut): two narrow weathered planks side-by-side on cross-sleepers
     for i in 0..14 {
-        let z = 1.5 - i as f32 * 0.55; let x = -5.2;
-        let y = terrain.sample_height(x, z) + 0.16;
-        face_col(&mut out, Vec3::new(x-0.55,y,z), Vec3::new(x+0.55,y,z),
-            Vec3::new(x+0.55,y,z-0.48), Vec3::new(x-0.55,y,z-0.48), grey_wood,grey_wood,wood,wood);
+        let z = 1.4 - i as f32 * 0.56;
+        let x = -5.2 + (i as f32 * 0.35).sin() * 0.12;
+        let gy = terrain.sample_height(x, z);
+        if i % 2 == 0 {
+            cylinder_colored(&mut out, Vec3::new(x - 0.38, gy + 0.05, z - 0.24), Vec3::new(x + 0.38, gy + 0.05, z - 0.24),
+                0.045, 0.045, [0.20, 0.17, 0.14], [0.24, 0.20, 0.16], 5);
+        }
+        for side in [-0.15f32, 0.15] {
+            let c0 = scale_col(grey_wood, 0.90 + 0.18 * ((i as f32 * 2.3 + side).sin() * 0.5 + 0.5));
+            let c1 = scale_col(wood, 0.92 + 0.14 * ((i as f32 * 1.7 - side).cos() * 0.5 + 0.5));
+            let px = x + side;
+            let py = gy + 0.11;
+            // Top plank face + side thickness lip
+            face_col(&mut out, Vec3::new(px - 0.11, py, z), Vec3::new(px + 0.11, py, z),
+                Vec3::new(px + 0.11, py, z - 0.53), Vec3::new(px - 0.11, py, z - 0.53), c0, c0, c1, c1);
+            face_col(&mut out, Vec3::new(px + 0.11, py - 0.035, z), Vec3::new(px + 0.11, py - 0.035, z - 0.53),
+                Vec3::new(px + 0.11, py, z - 0.53), Vec3::new(px + 0.11, py, z), wood, wood, c0, c0);
+        }
     }
-    cylinder_colored(&mut out, Vec3::new(15.2, terrain.sample_height(15.2,-12.0)+0.25, -12.0),
-        Vec3::new(18.4, terrain.sample_height(18.4,-12.0)+0.25, -12.0), 0.28, 0.28,
-        [0.42,0.44,0.45],[0.36,0.38,0.39], 10);
+
+    // Concrete ditch culvert under farm road with dark hollow end openings & mossy stone headwall
+    let cul_y0 = terrain.sample_height(15.2, -12.0) + 0.14;
+    let cul_y1 = terrain.sample_height(18.4, -12.0) + 0.14;
+    cylinder_colored(&mut out, Vec3::new(15.1, cul_y0, -12.0), Vec3::new(18.5, cul_y1, -12.0),
+        0.26, 0.26, [0.36, 0.37, 0.36], [0.30, 0.31, 0.30], 12);
+    cylinder_colored(&mut out, Vec3::new(15.08, cul_y0, -12.0), Vec3::new(15.12, cul_y0, -12.0),
+        0.21, 0.21, [0.05, 0.06, 0.06], [0.05, 0.06, 0.06], 10);
     out
 }
 

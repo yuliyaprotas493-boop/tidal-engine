@@ -294,6 +294,21 @@ fn build_specs() -> Vec<Spec> {
         for (part, x, z, yaw, scale) in m09_curated {
             v.push(Spec::ground("M09", part, x, z, yaw, scale, -0.12));
         }
+        // Curated grey alder / willow shrubs along ditch edges & meadow margins (already in FILES, lightweight 221 KB)
+        let m10_curated: [(&'static str, f32, f32, f32, f32); 9] = [
+            ("AlderWillowShrub_V1_GreyAlderClump", -15.5, -24.5, 25.0, 0.92),
+            ("AlderWillowShrub_V2_UprightWillow", -21.5, -29.0, 130.0, 0.96),
+            ("AlderWillowShrub_V3_LowDenseShrub", -10.8, -19.5, 200.0, 0.95),
+            ("AlderWillowShrub_V1_GreyAlderClump", 23.5, -31.5, 260.0, 0.90),
+            ("AlderWillowShrub_V3_LowDenseShrub", 29.0, -35.0, 100.0, 0.98),
+            ("AlderWillowShrub_V2_UprightWillow", -18.0, -44.0, 310.0, 0.92),
+            ("AlderWillowShrub_V3_LowDenseShrub", 14.5, -7.8, 65.0, 0.86),
+            ("AlderWillowShrub_V1_GreyAlderClump", -16.2, -7.2, 145.0, 0.84),
+            ("AlderWillowShrub_V2_UprightWillow", 8.2, -55.0, 15.0, 0.88),
+        ];
+        for (part, x, z, yaw, scale) in m10_curated {
+            v.push(Spec::ground("M10", part, x, z, yaw, scale, -0.08));
+        }
         return v;
     }
 
@@ -620,7 +635,14 @@ fn bake_lod(asset: &ParsedAsset, lod: u8, spec: &Spec, terrain: &Terrain) -> Opt
                 point[2] += 0.45 * (wz * 4.1 + wy * 6.1).sin();
                 tint = [0.16 + 0.08*gust, 0.24 + 0.09*gust, 0.096 + 0.03*gust];
             }
-            out.push(Vertex::new_linear(point, [nx * inv, ny * inv, nz * inv], tint).with_aux(v.aux).with_uv(v.uv));
+            let aux = if v.aux < 0.0 {
+                v.aux
+            } else if spec.ground_anchor {
+                (wy - gy).max(0.0)
+            } else {
+                8.0
+            };
+            out.push(Vertex::new_linear(point, [nx * inv, ny * inv, nz * inv], tint).with_aux(aux).with_uv(v.uv));
         }
     }
     Some(out)

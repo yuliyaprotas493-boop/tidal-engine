@@ -165,127 +165,147 @@ fn build_rut_road(out: &mut Vec<Vertex>, terrain: &Terrain) {
     }
 }
 
-/// M20 DuckboardTrail: short plank walkway crossing the ditch on the right.
+/// M20 DuckboardTrail: weathered plank footbridge arching over the ditch on the right with rustic timber handrail.
 fn build_duckboard(out: &mut Vec<Vertex>, terrain: &Terrain) {
     let a = Vec3::new(6.5, 0.0, -4.5);
     let b = Vec3::new(11.5, 0.0, -8.0);
     let path = b - a;
-    let yaw = path.x.atan2(path.z); // path angle around Y
-    let n_planks = 14u32;
+    let yaw = path.x.atan2(path.z);
+    let perp = Vec3::new(-path.z, 0.0, path.x).normalize();
+    let n_planks = 18u32;
     for k in 0..n_planks {
         let t = k as f32 / (n_planks - 1) as f32;
+        let arch = (t * std::f32::consts::PI).sin() * 0.14;
         let cx = a.x + path.x * t;
         let cz = a.z + path.z * t;
         let gy = terrain.sample_height(cx, cz);
-        let col = if k % 3 == 0 { DECK_WORN } else { DECK_GREY };
+        let col = if k % 4 == 0 {
+            DECK_WORN
+        } else if k % 2 == 0 {
+            DECK_GREY
+        } else {
+            scale_col(DECK_GREY, 0.90)
+        };
         push_box(
             out,
-            Vec3::new(cx, gy + 0.16, cz),
-            Vec3::new(0.55, 1.02, 0.07),
-            yaw,
+            Vec3::new(cx, gy + 0.13 + arch, cz),
+            Vec3::new(0.28, 0.96, 0.055),
+            yaw + ((k as f32 * 2.1).sin() * 0.025),
             col,
         );
     }
-    // two longitudinal runners under the planks
-    let mid = (a + b) / 2.0;
+    // Two longitudinal stringer beams under the planks
+    let mid = (a + b) * 0.5;
     let len = path.length();
-    for side in [-0.36f32, 0.36] {
-        let offset = Vec3::new(-path.z, 0.0, path.x).normalize() * side;
+    for side in [-0.34f32, 0.34] {
+        let offset = perp * side;
+        let py = terrain.sample_height(mid.x + offset.x, mid.z + offset.z) + 0.12;
         push_box(
             out,
-            Vec3::new(mid.x + offset.x, terrain.sample_height(mid.x + offset.x, mid.z + offset.z) + 0.07,
-                      mid.z + offset.z),
-            Vec3::new(len, 0.12, 0.10),
+            Vec3::new(mid.x + offset.x, py, mid.z + offset.z),
+            Vec3::new(len, 0.10, 0.09),
             yaw,
             TIMBER_WET,
         );
     }
+    // Single rustic single-side handrail (3 posts + top rail) so the footbridge reads like a real reserve crossing
+    let rail_off = perp * 0.44;
+    let mut post_tops = [Vec3::ZERO; 3];
+    for (pi, &pt) in [0.08f32, 0.50, 0.92].iter().enumerate() {
+        let arch = (pt * std::f32::consts::PI).sin() * 0.14;
+        let px = a.x + path.x * pt + rail_off.x;
+        let pz = a.z + path.z * pt + rail_off.z;
+        let gy = terrain.sample_height(px, pz);
+        let top = Vec3::new(px, gy + 0.86 + arch, pz);
+        post_tops[pi] = top;
+        cylinder_colored(out, Vec3::new(px, gy - 0.05, pz), top, 0.036, 0.032, TIMBER_WET, DECK_GREY, 6);
+    }
+    cylinder_colored(out, post_tops[0], post_tops[1], 0.028, 0.028, DECK_GREY, DECK_WORN, 6);
+    cylinder_colored(out, post_tops[1], post_tops[2], 0.028, 0.028, DECK_WORN, DECK_GREY, 6);
 }
 
-/// M15 CottonGrassTuft: small white-cotton grass tufts along the ditch banks.
+/// M15 CottonGrassTuft (Eriophorum vaginatum): slender sedge stems + fluffy white nodding cotton plumes along wet banks.
 fn build_cotton_tufts(out: &mut Vec<Vertex>, terrain: &Terrain) {
     let mut rng = Lcg(0x1515_0002);
-    for _ in 0..10 {
-        let x = -10.0 + rng.next_f32() * 22.0;
-        let z = -7.0 - rng.next_f32() * 7.0;
+    for _ in 0..24 {
+        let x = -18.0 + rng.next_f32() * 38.0;
+        let side = if rng.next_f32() < 0.5 { -1.0 } else { 1.0 };
+        let cz = crate::scene::ground::ditch_center_z(x);
+        let z = cz + side * (0.95 + rng.next_f32() * 2.6);
+        if (5.8..12.2).contains(&x) && z > -9.0 && z < -3.8 {
+            continue;
+        }
         let gy = terrain.sample_height(x, z);
-        // ground skirt
-        ellipsoid_lowpoly(
-            out,
-            Vec3::new(x, gy + 0.02, z),
-            Vec3::new(0.11, 0.09, 0.05),
-            GRASS_OLIVE,
-            GRASS_MID,
-        );
-        // blades + cotton heads
-        for _ in 0..4 {
+        // Slender basal sedge blades
+        for _ in 0..6 {
             let ang = rng.next_f32() * std::f32::consts::TAU;
-            let rad = rng.range(0.02, 0.09);
+            let h = rng.range(0.14, 0.28);
+            let lean = h * rng.range(0.35, 0.65);
+            let base = Vec3::new(x, gy - 0.005, z);
+            let tip = Vec3::new(x + ang.cos() * lean, gy + h, z + ang.sin() * lean);
+            let s = Vec3::new(-ang.sin(), 0.0, ang.cos()) * 0.007;
+            let n = Vec3::new(ang.cos() * 0.35, 0.92, ang.sin() * 0.35);
+            push_tri(out, base - s, base + s, tip, n, [0.12, 0.22, 0.09]);
+        }
+        // 3–5 tall nodding culms topped with multi-petal fluffy white cotton plumes
+        let stems = 3 + (rng.next_f32() * 3.0) as u32;
+        for _ in 0..stems {
+            let ang = rng.next_f32() * std::f32::consts::TAU;
+            let rad = rng.range(0.01, 0.07);
             let bx = x + ang.cos() * rad;
             let bz = z + ang.sin() * rad;
-            let h = rng.range(0.35, 0.62);
-            let lean = rng.range(0.02, 0.10);
+            let h = rng.range(0.32, 0.56);
+            let lean = rng.range(0.05, 0.15);
             let tx = bx + ang.cos() * lean;
             let tz = bz + ang.sin() * lean;
             let base = Vec3::new(bx, gy, bz);
+            let mid = Vec3::new(bx + ang.cos() * lean * 0.42, gy + h * 0.58, bz + ang.sin() * lean * 0.42);
             let tip = Vec3::new(tx, gy + h, tz);
-            let side = Vec3::new(-ang.sin(), 0.0, ang.cos()) * 0.02;
-            push_tri(out, base - side, base + side, tip, Vec3::Y, REED_GREEN);
-            // cotton head: small tapered cone
-            cylinder_colored(
+            cylinder_colored(out, base, mid, 0.0045, 0.0035, [0.10, 0.19, 0.08], REED_GREEN, 4);
+            cylinder_colored(out, mid, tip, 0.0035, 0.0025, REED_GREEN, [0.38, 0.44, 0.22], 4);
+
+            // Nodding white cotton puff: dark bract calyx + 3 intersecting soft white silk tufts
+            let nod = Vec3::new(ang.cos() * 0.022, 0.028, ang.sin() * 0.022);
+            let puff_c = tip + nod * 0.55;
+            cylinder_colored(out, tip - Vec3::Y * 0.006, tip + nod * 0.22, 0.007, 0.011, [0.20, 0.16, 0.11], [0.28, 0.23, 0.16], 5);
+            ellipsoid_lowpoly(
                 out,
-                tip,
-                tip + Vec3::new(0.0, 0.07, 0.0),
-                0.04,
-                0.005,
-                COTTON_WHITE,
-                COTTON_WHITE,
-                5,
+                puff_c,
+                Vec3::new(0.024, 0.028, 0.022),
+                [0.74, 0.73, 0.68],
+                [0.95, 0.94, 0.90],
             );
         }
     }
 }
 
-/// M14 PeatBogTile: low mottled peat/moss patch on the right-rear meadow edge.
+/// M14 PeatBogHummocks: organic low sphagnum-moss cushions scattered in damp hollows (replaces sharp square 10x10 tile).
 fn build_bog_tile(out: &mut Vec<Vertex>, terrain: &Terrain) {
-    let cx = 24.0;
-    let cz = -42.0;
-    let half = 7.0;
-    let n = 10;
-    let mut heights = [[0.0f32; 11]; 11];
-    for i in 0..=n {
-        for j in 0..=n {
-            let x = cx - half + 2.0 * half * i as f32 / n as f32;
-            let z = cz - half + 2.0 * half * j as f32 / n as f32;
-            let gy = terrain.sample_height(x, z);
-            heights[i][j] = gy + 0.05 + 0.18 * n2(x, z, 14);
-        }
-    }
-    for i in 0..n {
-        for j in 0..n {
-            let x0 = cx - half + 2.0 * half * i as f32 / n as f32;
-            let x1 = cx - half + 2.0 * half * (i + 1) as f32 / n as f32;
-            let z0 = cz - half + 2.0 * half * j as f32 / n as f32;
-            let z1 = cz - half + 2.0 * half * (j + 1) as f32 / n as f32;
-            let t = n2(x0, z0, 15);
-            let col = if t < 0.25 { PEAT_DARK } else if t < 0.55 { MOSS_GREEN }
-                else if t < 0.8 { GRASS_OLIVE } else { MOSS_GOLD };
-            let p0 = Vec3::new(x0, heights[i][j], z0);
-            let p1 = Vec3::new(x1, heights[i + 1][j], z0);
-            let p2 = Vec3::new(x1, heights[i + 1][j + 1], z1);
-            let p3 = Vec3::new(x0, heights[i][j + 1], z1);
-            push_top_quad(out, p0, p1, p2, p3, col, col, col, col);
-        }
+    let mut rng = Lcg(0x1414_77A1);
+    for _ in 0..22 {
+        let angle = rng.next_f32() * std::f32::consts::TAU;
+        let dist = rng.next_f32().sqrt() * 8.5;
+        let x = 23.5 + angle.cos() * dist;
+        let z = -40.5 + angle.sin() * dist * 0.75;
+        let gy = terrain.sample_height(x, z);
+        let rx = rng.range(0.32, 0.78);
+        let rz = rx * rng.range(0.75, 1.25);
+        let ry = rng.range(0.06, 0.15);
+        let t = rng.next_f32();
+        let (lo, hi) = if t < 0.35 {
+            (PEAT_DARK, MOSS_GREEN)
+        } else if t < 0.75 {
+            ([0.18, 0.25, 0.12], MOSS_GOLD)
+        } else {
+            ([0.24, 0.20, 0.11], [0.46, 0.36, 0.18])
+        };
+        ellipsoid_lowpoly(out, Vec3::new(x, gy + ry * 0.25, z), Vec3::new(rx, ry, rz), lo, hi);
     }
 }
 
 /// Entry point wired by `app.rs` (build_props).
 pub fn build_models_m11_m20(terrain: &Terrain) -> Vec<Vertex> {
     let mut out = Vec::new();
-    // M17 foreground ditch (banks + water), M18 mid-ground rut road,
-    // M20 right-side duckboard, M15 cotton-grass tufts, M14 bog tile.
-    // 排水沟与泥辙已由 ground 统一生成，避免重复铺面。
-
     build_duckboard(&mut out, terrain);
     build_cotton_tufts(&mut out, terrain);
     build_bog_tile(&mut out, terrain);
