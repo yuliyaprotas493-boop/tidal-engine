@@ -1,5 +1,5 @@
 // Near companions use the existing adult reference mesh, maps and animation.
-// The 35 kB index table picks authored vertices. One shared geometry; one
+// The compact index table picks authored vertices. One shared geometry; one
 // independently animated palette and one draw per visible near bird.
 import * as T from 'three'
 import {copyRig} from '../flight-studio/flock.js'
@@ -7,12 +7,12 @@ const expected=['Plumage / hand-painted contours','Inner coverts','Rachis','Bill
 function build(source,bytes){
  const lookup=new Map();source.traverse(o=>{if(o.isSkinnedMesh)lookup.set(o.material.name,o)})
  const part=expected.map(name=>lookup.get(name));if(part.some(p=>!p))throw Error('incompatible bird material table')
- const v=new DataView(bytes);if(v.getUint32(0)!==0x574e4731||v.getUint32(4,true)!==part.length)throw Error('incompatible wingmate index table')
- const position=[],normal=[],color=[],uv=[],joints=[],weights=[],kind=[],index=[]
+ const v=new DataView(bytes);if(v.getUint32(0)!==0x574e4732||v.getUint32(4,true)!==part.length)throw Error('incompatible wingmate index table')
+ const position=[],normal=[],color=[],uv=[],joints=[],weights=[],kind=[],index=[],midIdx=[]
  let offset=8
  for(let k=0;k<part.length;k++){
-  const src=part[k],a=src.geometry.attributes,n=v.getUint32(offset,true),count=v.getUint32(offset+4,true);offset+=8
-  if(n!==a.position.count||count%3||offset+2*count>bytes.byteLength)throw Error('incompatible wingmate vertex table')
+  const src=part[k],a=src.geometry.attributes,n=v.getUint32(offset,true),count=v.getUint32(offset+4,true),mid=v.getUint32(offset+8,true);offset+=12
+  if(n!==a.position.count||(count%3||mid%3)||offset+2*(count+mid)>bytes.byteLength)throw Error('incompatible wingmate vertex table')
   const remap=new Map(),mat=src.material
   for(let j=0;j<count;j++){
    const id=v.getUint16(offset,true);offset+=2;if(id>=n)throw Error('source vertex out of bounds')
@@ -25,12 +25,16 @@ function build(source,bytes){
     for(const [name,dest] of [['skinIndex',joints],['skinWeight',weights]]){const x=a[name];dest.push(x.getX(id),x.getY(id),x.getZ(id),x.getW(id))}
    }index.push(ri)
   }
+  for(let j=0;j<mid;j++){const ri=remap.get(v.getUint16(offset,true));offset+=2;if(ri===undefined)throw Error('wingmate LOD does not share its source vertices');midIdx.push(ri)}
  }
  if(offset!==bytes.byteLength)throw Error('extra wingmate index data')
  const geo=new T.BufferGeometry()
  for(const [name,data,n,attr] of [['position',position,3,T.Float32BufferAttribute],['normal',normal,3,T.Float32BufferAttribute],['color',color,3,T.Float32BufferAttribute],['uv',uv,2,T.Float32BufferAttribute],['skinIndex',joints,4,T.Uint16BufferAttribute],['skinWeight',weights,4,T.Float32BufferAttribute],['featherPart',kind,1,T.Uint8BufferAttribute]])geo.setAttribute(name,new attr(data,n))
  geo.setIndex(index)
- return {geo,part}
+ const middle=new T.BufferGeometry()
+ for(const [name,attr] of Object.entries(geo.attributes))middle.setAttribute(name,attr)
+ middle.setIndex(midIdx)
+ return {geo,middle,part}
 }
 function plumage(part,alpha,dither){
  const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.83,map:part[0].material.map,normalMap:part[0].material.normalMap})
@@ -76,6 +80,14 @@ export function nearWingmates(layer,bytes,dither){
    const target=T.MathUtils.smoothstep(screenPx,12,35)
    a.mix=dt>0&&target>a.mix?Math.min(target,a.mix+5*dt):target
    const k=a.fade.value=a.mix;a.spatial.visible=k>0;if(!k)return 0
+   // Only one bird draw. Both LODs use the same skinned vertices and maps.
+   // The spread between thresholds prevents oscillation during wingbeats.
+   // Restrict fine detail to genuinely close companions; a wide 720p
+   // formation should not spend the full wing budget on every middle bird.
+   // Keep it whenever either angular size or the absolute image warrants it.
+   const footprint=Math.min(screenPx,Math.max(.54*screenPx,screenPx*360/Math.max(360,layer.canvas.height)))
+   const high=a.high===undefined?footprint>=174:a.high?footprint>148:footprint>=194
+   a.high=high;a.mesh.geometry=high?resources.geo:resources.middle
    a.spatial.position.copy(point);a.spatial.rotation.set(0,attitude,-q.bank,'YXZ')
    const row=Math.ceil(q.id/2),side=q.id===0?0:q.id%2?1:-1,t=time-.29*row
    const phase=t*(21+q.id*.16)+q.id*2.4
@@ -86,6 +98,6 @@ export function nearWingmates(layer,bytes,dither){
    a.mixer.update(0);return k
   },
   hide(){for(const a of actors.values()){a.spatial.visible=false;a.mix=0}},
-  dispose(){for(const a of actors.values()){a.mixer.stopAllAction();a.mixer.uncacheRoot(a.spatial.children[0]);a.spatial.removeFromParent();a.mat.dispose();a.mesh.skeleton.dispose()}actors.clear();resources?.geo.dispose()}
+  dispose(){for(const a of actors.values()){a.mixer.stopAllAction();a.mixer.uncacheRoot(a.spatial.children[0]);a.spatial.removeFromParent();a.mat.dispose();a.mesh.skeleton.dispose()}actors.clear();resources.middle.dispose();resources.geo.dispose()}
  }
 }
