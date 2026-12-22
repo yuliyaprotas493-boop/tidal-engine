@@ -13,7 +13,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  // Quality lives in the active flight menu, not the archived Rust station. No per-frame DOM writes.
  const sharpLabel=document.createElement('label'),quality=document.createElement('select'),sizeNote=document.createElement('small')
  let shownRelief=false
- const options={auto:'自动 · 平衡',detail:'清晰优先',speed:'流畅优先'}
+ const options={auto:'自动 · 平衡',detail:'清晰优先 · 最高 1080p',large:'大屏精细 · 最高 1440p',speed:'流畅优先'}
  sharpLabel.textContent='三维画质　';quality.setAttribute('aria-label','三维画质')
  for(const [k,v] of Object.entries(options))quality.add(new Option(v,k))
  try{const m=localStorage.getItem('tidal-flight-quality');if(Object.hasOwn(options,m))quality.value=m}catch{}
@@ -22,7 +22,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  flightMenu.querySelector('small').after(sharpLabel,sizeNote)
  function qualityNote(){
   sizeNote.textContent=(view===screen&&render?'上帧 '+screen.width+' × '+screen.height+' 像素。':'')+
-   (quality.value==='detail'?'清晰优先保留实际细节；弱显卡可能变慢。':quality.value==='speed'?'流畅优先可降低飞行中的分辨率。':'自动兼顾轮廓和流畅度；觉得模糊可选清晰优先。')+' 暂停和留影会重新精绘。'
+   (quality.value==='large'?'最高约 369 万绘制像素；只建议大屏显卡使用，变慢请切回自动。':quality.value==='detail'?'最高约 207 万绘制像素；弱显卡可能变慢。':quality.value==='speed'?'流畅优先可降低飞行中的分辨率。':'自动兼顾轮廓和流畅度；觉得模糊可选清晰优先。')+' 暂停和留影会重新精绘。'
  }
  quality.onchange=()=>{try{localStorage.setItem('tidal-flight-quality',quality.value)}catch{}qualityNote();if(render&&flightMenu.hidden)redraw()}
  qualityNote()

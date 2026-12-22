@@ -36,3 +36,15 @@ test('balanced extreme-load guard avoids silent permanent low mode; manual captu
  assert.equal(read(12,0,.46),true)
  assert.equal(read(1,.017,.7),false)
 })
+
+test('large is an explicit 1440p-class raster, never an automatic or hidden capture upgrade',async()=>{
+ const {flightResolution:s}=await api
+ assert.deepEqual(s(2560,1440,1,.46,'large'),[2560,1440])
+ assert.deepEqual(s(3840,2160,2,.46,'large'),[2560,1440])
+ assert.deepEqual(s(2160,3840,1,1,'large',true),[1440,2560])
+ assert.deepEqual(s(2560,1440,1,.46,'detail'),[1920,1080])
+ assert.deepEqual(s(2560,1440,1,.46,'auto',true),[1920,1080])
+ assert.deepEqual(s(800,450,1,.46,'large'),[800,450])
+ assert.deepEqual(s(390,720,3,.46,'auto'),s(390,720,3,.46))
+ assert.deepEqual(s(5120,900,1,.46,'large'),[2880,506])
+})
