@@ -332,3 +332,54 @@ test('V34 whispers: triggers high-altitude thin-air and barrier-massif scientifi
   const wRidge = dir.update({ biomeSlug: 'alpine', worldY: 320, camX: 1500, camZ: -1500, airspeed: 20 }, 25000);
   assert.ok(wRidge && /山脊|山口/.test(wRidge.kicker + wRidge.text));
 });
+
+// 6. Track B Round 3: 8-biome topo palettes, 3104 observed-only elevation profile & 19:10 UTC moonset whisper
+test('R3 minimap: covers all 8 biome topographic palettes & renders wind indicator', () => {
+  assert.equal(Object.keys(hud.BIOME_MAP_PALETTES).length, 8);
+  const texts = [];
+  const mockCtx = {
+    clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    fill() {}, arc() {}, closePath() {}, save() {}, restore() {},
+    setLineDash() {}, fillRect() {}, strokeRect() {},
+    fillText(t) { texts.push(String(t)); },
+  };
+  const res = hud.drawRectMinimap(
+    mockCtx, 196, 118,
+    { player: [0, 0, 0], wetland: [10, -20], birds: [[5, -8, false]], phase: 'foraging' },
+    null,
+    { zoomMode: 'basin', aglM: 320, biomeSlug: 'egypt', wind: 0.65 }
+  );
+  assert.equal(res.biomeSlug, 'egypt');
+  assert.ok(texts.some(t => t === 'W 65%'), 'wind percentage badge must be rendered');
+});
+
+test('R3 3104 replay minimap: plots observed heights only (never fabricates null) and marks 19:10 UTC moonset', () => {
+  const mockCtx = {
+    clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+    fill() {}, arc() {}, closePath() {}, save() {}, restore() {},
+    setLineDash() {}, fillText() {}, fillRect() {}, strokeRect() {},
+  };
+  const res = hud.drawRectMinimap(mockCtx, 196, 118, null, {
+    active: true,
+    points: [
+      { time: new Date(Date.UTC(2014, 8, 30, 17, 0)), lat: 68.5, lon: 49.0, height: 610.2 },
+      { time: new Date(Date.UTC(2014, 8, 30, 19, 0)), lat: 66.8, lon: 46.2, height: null },
+      { time: new Date(Date.UTC(2014, 9, 1, 4, 0)), lat: 61.1, lon: 39.2, height: 1120.5 },
+    ],
+    currentPoint: { lat: 66.8, lon: 46.2 },
+    utcMs: Date.UTC(2014, 8, 30, 19, 30),
+  });
+  assert.equal(res.mode, 'replay');
+  assert.equal(res.observedHeights, 2, 'must plot only observed non-null heights');
+  assert.equal(res.moonsetMarked, true, 'must mark 19:10 UTC moonset line');
+});
+
+test('R3 whispers & HTML: triggers 19:10 UTC moonset whisper and includes #immReplayStrip', () => {
+  const dir = hud.createWhisperDirector({ cooldownMs: 5000, holdMs: 4000 });
+  const wMoon = dir.update({ replayActive: true, replayUtcMs: Date.UTC(2014, 8, 30, 19, 15) }, 12000);
+  assert.ok(wMoon && /19:10 UTC/.test(wMoon.kicker + wMoon.text) && /不加假光/.test(wMoon.text));
+
+  const html = fs.readFileSync(path.join(__dirname, '..', 'experience', 'web', 'index.html'), 'utf8');
+  assert.ok(html.includes('id="immReplayStrip"'), 'immersive 3104 mini playback strip must exist');
+  assert.ok(html.includes('id="immReplayPlay"'), 'immersive 3104 play/pause button must exist');
+});
