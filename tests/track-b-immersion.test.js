@@ -902,3 +902,40 @@ test('R18: spatial-soundscape handles dive_pullout & index.html wires wingtipVap
   assert.ok(html.includes('dive_pullout'));
   assert.ok(html.includes('rgba(255,248,228,0.72)'));
 });
+
+test('R19: computeSunGlare peaks when facing golden-hour sun and stays strictly 0 in night or 3104 replay', () => {
+  // sunPhase=0.80 -> sunAz = 95 + 0.8*170 = 231 deg (SW). yawRad for heading 231°: yaw = (360-231)*pi/180
+  const yawToSun = ((360 - 231) * Math.PI) / 180;
+  const g = hud.computeSunGlare(yawToSun, 0.80, 5, false, false);
+  assert.ok(g.intensity > 0.5, 'facing golden-hour sun should produce warm glare');
+  assert.equal(g.warm, true);
+
+  // Facing opposite direction (NE) -> 0
+  const away = hud.computeSunGlare(yawToSun + Math.PI, 0.80, 5, false, false);
+  assert.equal(away.intensity, 0);
+
+  // Night & 3104 replay strictly 0
+  assert.equal(hud.computeSunGlare(yawToSun, 0.80, 5, true, false).intensity, 0);
+  assert.equal(hud.computeSunGlare(yawToSun, 0.80, 5, false, true).intensity, 0);
+});
+
+test('R19: spatial-soundscape handles curlew_song & water_bird_splash, and index.html wires sunGlare & shoreBirds', () => {
+  const sc = soundscapeMod.createSoundscape({ startMuted: true });
+  sc.emit('curlew_song', { pan: 0.4 });
+  sc.emit('water_bird_splash', { pan: -0.3 });
+
+  const chorus = hud.createWildlifeChorus({ minGapMs: 60000 });
+  const evs = chorus.update({
+    biomeSlug: 'wadden',
+    season: 'summer',
+    replayActive: false,
+    shorelineSkim: true,
+    aglM: 18
+  }, 6000);
+  assert.ok(evs.some((e) => e.kind === 'water_bird_splash' || e.kind === 'curlew_song'));
+
+  const html = fs.readFileSync(path.join(__dirname, '../experience/web/index.html'), 'utf8');
+  assert.ok(html.includes('computeSunGlare'));
+  assert.ok(html.includes('const shoreBirds ='));
+  assert.ok(html.includes('__shorelineSkim'));
+});
