@@ -402,6 +402,14 @@ void main(){
  c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
  }else c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
 
+ // Herbaceous wetland is a diffuse surface, not emitted light. Select the
+ // illustrative albedo before the common sky, cloud, relief and soil response.
+ // Open water and the near-bank reflection are still composed afterwards.
+ if(observedBog>.0){
+  vec3 mire=mix(vec3(.073,.072,.030),vec3(.170,.132,.060),.55*grove+.45*textureFine);
+  mire*=.80+.25*coarse+.13*textureFine;
+  c=mix(c,mire,observedBog*(1.-water));
+ }
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
  base=texture2D(relief,uv0).r;
@@ -546,11 +554,7 @@ void main(){
   // 积水与草甸交错，避免把一整格湿地画成水塘。
   float pools=smoothstep(.35,.75,.48*textureFine+.36*grove+.16*coarse);
   c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83*(1.-observedBog));
-  // Sphagnum / graminoid colour is illustrative; only the habitat polygon is data.
-  // It is not a 2014 observation, a species inventory or a record of a pool.
-  vec3 bog=mix(vec3(.073,.072,.030),vec3(.170,.132,.060),.55*grove+.45*textureFine);
-  bog*=.80+.25*coarse+.13*textureFine;
-  c=mix(c,bog,observedBog*(1.-water));
+
 
  }
  c=mix(vec3(.027,.045,.064)*(.45+daylight),c,smoothstep(.01,.19,mask));
