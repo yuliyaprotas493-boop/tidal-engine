@@ -31,7 +31,12 @@ for path in files:
             code=code.replace(prefix+other.name,name(other))
     code=code.replace("new URL('land.png',import.meta.url).href","globalThis.maps.land")
     code=code.replace("new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href","globalThis.maps[s]")
-    code=code.replace("new URL('./models/'+id+'.glb',import.meta.url).href","await globalThis.tidalBirdURL()" if public else "globalThis.maps.bird")
+    if path==studio/'flock.js':
+        model_url="new URL('./models/'+id+'.glb',import.meta.url).href"
+        load_call='new GLTFLoader().loadAsync('+model_url+')'
+        if code.count(load_call)!=1:raise ValueError('recheck packaged GLTFLoader entry point')
+        if public:code=code.replace(load_call,'new GLTFLoader().parseAsync(await globalThis.tidalBirdBytes(),"")')
+        else:code=code.replace(model_url,'globalThis.maps.bird')
     imports[name(path)]=uri(code.encode(),'text/javascript')
 # Public area extras must not enlarge private trace packs. The browser
 # already uses lossless WebP for forest. Only the container changes here.
@@ -83,6 +88,9 @@ maps['wingmate']=uri((web/'wingmate.idx').read_bytes(),'application/octet-stream
 # All public packs store the original GLB only once, with lossless transport encoding.
 bird=(studio/'models/white-fronted-goose.glb').read_bytes()
 if public:
+    # parseAsync receives a self-contained GLB, never an implicit external dependency.
+    gltf=json.loads(bird[20:20+int.from_bytes(bird[12:16],'little')])
+    if any('uri' in a for kind in ('buffers','images') for a in gltf.get(kind,[])):raise ValueError('external URI in offline bird')
     imports['tidal-offline-bird']=uri((web/'offline-bird.mjs').read_bytes(),'text/javascript')
     imports['tidal-fflate-gunzip']=uri((web/'vendor/fflate-gunzip-0.8.4.mjs').read_bytes(),'text/javascript')
     maps['packedBird']=uri(gzip.compress(bird,compresslevel=9,mtime=0),'application/gzip')
@@ -99,7 +107,7 @@ if public:doc+='<!-- '+(web/'vendor/fflate-LICENSE.txt').read_text()+' -->'
 doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+ui
 doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'
 if public:
-    doc+='import {packedBirdURL} from "tidal-offline-bird";globalThis.tidalBirdURL=packedBirdURL(globalThis.maps,'+str(len(bird))+');'
+    doc+='import {packedBirdBytes} from "tidal-offline-bird";globalThis.tidalBirdBytes=packedBirdBytes(globalThis.maps,'+str(len(bird))+');'
 doc+=js
 if public:
     doc=doc.replace('3104 私人离线版','秋迁伴飞 · 教学版')
