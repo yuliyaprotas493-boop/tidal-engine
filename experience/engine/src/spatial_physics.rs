@@ -118,8 +118,15 @@ pub fn outer_mountain_lift(x: f32, z: f32, base_y: f32, biome_fx: [f32; 4]) -> f
 
     // Monumental biome-calibrated scale:
     // Finland ~1,080m Nordic massif, Alpine ~1,850m Matterhorn-class wall, Adriatic/Levant ~1,250m, Egypt ~850m
+    // V35: Winding U-shaped glacial trough slicing through the migratory pass down to the plain
+    let valley_cx = -280.0 + (z * 0.0014).sin() * 230.0 + (z * 0.0007).cos() * 90.0;
+    let v_dx = (x - valley_cx).abs();
+    let valley_u = smoothstep(135.0, 520.0, v_dx);
+    let valley_env = smoothstep(0.0, -780.0, z);
+    let valley_carve = 1.0 + ((0.16 + 0.84 * valley_u) - 1.0) * valley_env;
+
     let hero_amp = 620.0 + ridge_s * 760.0 + (ridge_s * snow_w) * 580.0;
-    let base_form = peaks.max(spine_col).max(outer_ring).max(foothill_band);
+    let base_form = peaks.max(spine_col).max(outer_ring).max(foothill_band) * valley_carve;
     let lift = base_form * (0.56 + 0.64 * detail) * hero_amp + dune_wave * 115.0 * arid_w;
     lift * env
 }
