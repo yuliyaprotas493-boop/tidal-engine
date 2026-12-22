@@ -5,7 +5,7 @@ import {terrainRoofBound} from './eye-broadphase.mjs'
 import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
-import {localGround,terrainEnvelope} from './local-ground.mjs'
+import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
@@ -924,6 +924,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    const obstacle=(u,v)=>hasObstacles?Math.max(sampleFloor(u,v),village.roofAt(u,v,sampleFloor)??-Infinity):sampleFloor(u,v);
    const floor=hasObstacles?obstacle(cu,cv):terrainFloor,speed=Math.max(0,Math.min(420,p.speed||0)),reach=.036+speed*(.0032+.0019*T.MathUtils.smoothstep(speed,45,320))
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
+   // Only a manual flight has an aerodynamic state. This steering floor is
+   // guidance for the next fixed step, never an elevation rewrite for a recorded bird.
+   p.terrainPitchFloor=publicTeaching&&Number.isFinite(p.flightPitch)
+    ?divePitchFloor(p.altitude,p.airspeed,p.flightPitch,m=>m===0?floor:obstacle(cu+dx*m*.001,cv+dy*m*.001),dt)
+    :null
    let target=floor+6,safeSpeed=speed
    // Look along the flight path rather than lifting the bird for the entire
    // surrounding mountainside. Distances are km, clearance is metres.
@@ -1023,7 +1028,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     contact.needsUpdate=true
    }
   }else un.lowPass.value=0
-  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
  return {render,coverAt,codes,width,height,

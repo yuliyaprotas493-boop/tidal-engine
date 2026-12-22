@@ -113,6 +113,7 @@ jobs:
             experience/web/wild-flock.mjs
             experience/web/wingmates.js
             experience/web/wingmate.idx
+            experience/web/flight-dynamics.mjs
             experience/web/pilot-input.mjs
             experience/web/local-ground.mjs
             experience/web/tree-sites.mjs
@@ -138,6 +139,8 @@ jobs:
             experience/flight-studio/models/white-fronted-goose.glb
             experience/web/pkg/tidal_engine.js
             experience/web/pkg/tidal_engine_bg.wasm
+            experience/atlas/web/bgm-escort-v3.ogg
+            experience/atlas/web/bgm-sunshine-loop.ogg
             experience/atlas/web/index.html
             experience/atlas/web/atlas.js
             experience/atlas/web/stream.js

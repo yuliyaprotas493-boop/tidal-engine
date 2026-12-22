@@ -840,7 +840,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <a class="chart-attribution" target="_blank" rel="noopener noreferrer" href="https://geoportaal.maaruum.ee/opendata-licence" title="Estonian Topographic Database · Republic of Estonia Land and Spatial Development Board · 2026-12-22 · 地物非 2014 年历史实测" id="mapAttribution" hidden>ETAK · 爱沙尼亚土地与空间发展局 · 2026</a><canvas id="mapCanvas" hidden tabindex="0" aria-label="可拖动的北向航图，滚轮或双指缩放；Home 回到当前位置"></canvas><canvas id="passageCanvas" tabindex="0"></canvas>
 <header><button id="passageExit">飞行菜单</button><strong id="passageID">潮汐重影　/　3104</strong><button hidden id="escortMode" title="F 键切换模拟雁阵与单飞"></button><div id="passageStatus" role="status">白额雁　·　2014 年秋迁</div></header>
 <section id="passageIntro" hidden><button id="continueFlight">继续飞行</button><h1>飞行菜单</h1><div id="flightError" role="alert"></div>
-<p>你只控制一只雁。靠近雁群自然归队，飞到前方可领飞；鼠标负责看，方向键负责飞。跟群至少 60% 并在队内抵达。挑战与 90 秒伴飞使用教学航线。载入 3104 档案可回放约 860 公里的真实记录，数据只在本机读取。</p>
+<p>你只控制一只雁。靠近雁群自然归队，飞到前方可领飞；空格爬升、Shift 下降；松键滑翔。点画面或按 Enter 捕获鼠标，朝下看可俯冲；按住 Alt 只环顾，不改变飞行方向。跟群至少 60% 并在队内抵达。挑战与 90 秒伴飞使用教学航线。载入 3104 档案可回放约 860 公里的真实记录，数据只在本机读取。</p>
 <button id="gameStart" title="左右转向、上下升降，自行追上鸟群。保持跟群至少 60% 并在队内抵达。">重新挑战</button> <button id="tatraStart">飞越塔特拉山</button> <button id="tourStart">90 秒伴飞</button> <button id="passageDemo">体验模拟航线</button><label id="passageLocal" tabindex="0" onkeydown="if(event.key==='Enter')this.querySelector('input').click()">载入 3104 真数据<input id="passageFile" type="file" accept=".json,.csv" hidden></label>
 <div style="margin-top:12px"><input id="mapOnly" type="checkbox" style="width:auto;vertical-align:middle"> <label for="mapOnly" style="padding:0;border:none;background:none">轻量航图模式</label></div><small>支持原始 front.csv、Fig1 的 track-points.json 或 23 行定位 CSV。按 M 打开地图，按 ? 查看操作。</small></section>
 <section id="journeyReport" hidden><strong>飞行手记　/　UTC</strong><h2 id="journeyEnd"></h2><div id="journeyTotal"></div><small>点选时间重看这一段。地表和日照为估算。</small><div id="journeyMoments"></div></section>
@@ -854,12 +854,12 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <button id="helpKey" aria-controls="flightHelp" aria-expanded="false" aria-label="操作帮助">?</button>
 <button id="manualFlight" hidden aria-pressed="false">自由飞 G</button>
 <button id="lowFlight" aria-pressed="false" hidden title="L 键切换低空慢飞">低飞 L</button>
-<button id="quickPause" aria-keyshortcuts="Space">暂停</button>
+<button id="quickPause" aria-keyshortcuts="K">暂停 K</button>
 <figure id="flightInset" hidden><canvas width="320" height="320" id="insetPlot" tabindex="0" aria-label="北向航图。拖动浏览，滚轮或双指缩放。金线为已飞航段，虚线为估算航线"></canvas><div class="chart-actions"><button id="chartOut" type="button" aria-label="缩小航图">−</button><button id="chartIn" type="button" aria-label="放大航图">＋</button><button id="mapScale" type="button" aria-pressed="false" aria-label="跟随当前位置">跟随</button><span>拖动 · 双指缩放</span></div><figcaption id="insetText"></figcaption><a class="chart-attribution" target="_blank" rel="noopener noreferrer" href="https://geoportaal.maaruum.ee/opendata-licence" title="Estonian Topographic Database · Republic of Estonia Land and Spatial Development Board · 2026-12-22 · 地物非 2014 年历史实测" id="insetAttribution" hidden>地物：爱沙尼亚土地与空间发展局 · 2026</a></figure>
 <div id="flightHelp" hidden>
 <small>爱沙尼亚公开教学区道路、田林、建筑来自 <a target="_blank" rel="noopener noreferrer" href="https://geoportaal.maaruum.ee/opendata-licence">ETAK / Geo3D，爱沙尼亚土地与空间发展局（提取：2026-12-22）</a>。建筑形体取自公开测绘，表面颜色和窗纹为示意，不是2014年观测。</small><br>
-<b>飞行操作</b><br>M　开关地图，点图放大<br>G　自由飞行 / 返回原航线<br>A D　左右转向　Q E　降低 / 爬升<br>W S　加速 / 减速<br>L　低地教学慢飞<br>空格　暂停或继续<br>
-<div id="cameraKeys">C　切换镜头　R　回到后方<br>移动鼠标环视，点画面锁定鼠标，Esc 释放；触屏可拖动<br>接近即可归队；准星短暂停在队友身上可跟随。主动转向即可脱离。<br><button id="resetView">复位镜头</button></div>
+<b>飞行操作</b><br>M　开关地图，点图放大<br>G　自由飞行 / 返回原航线<br>A D　左右转向　Q E　降低 / 爬升<br>W S　加速 / 减速<br>L　低地教学慢飞<br>空格　爬升，Shift　下降。K　暂停或继续（历史回放也可按空格）<br>
+<div id="cameraKeys">C　切换镜头　R　回到后方<br>点画面或按 Enter 捕获鼠标。朝视线滑翔，按住 Alt 可独立环顾。Esc 暂停回菜单；未锁定需按住拖动，触屏可直接拖动<br>接近即可归队；瞄准只选择目标，按 F 才跟飞；再按 F 或自己转向即取消。<br><button id="resetView">复位镜头</button></div>
 <div id="gameKeys">A/D 或 ← → 转向　E/Q 或 ↑↓ 升降<br>W/S 加减速 · 飞到队伍前方可领飞</div>
 <div id="hideKeys">H　显示或隐藏仪表</div>
 Esc　收起面板<br><button id="helpClose">知道了</button></div>

@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','local-ground.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','passage-skylight.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','local-ground.mjs']]
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):
@@ -47,8 +47,24 @@ def map_asset(k):
         with Image.open(BytesIO(raw)) as d:
             if d.convert('RGBA').tobytes()!=im.tobytes():raise ValueError('map pixel difference: '+k)
         return uri(raw,'image/webp')
+# With --music, keep the two original playable recordings beside the public HTML instead of embedding 3.3 MB (plus base64).
+# Private/local historical packages never load or copy these sounds.
+with_music=public and '--music' in sys.argv[3:]
+if '--music' in sys.argv[3:] and not public:raise SystemExit('--music is for the public teaching example only')
+if with_music:
+    if out.exists():raise SystemExit('output already exists')
+    directory=out.parent/'tidal-music'
+    audio=[(web.parent/'atlas'/'web'/n,directory/n) for n in ('bgm-escort-v3.ogg','bgm-sunshine-loop.ogg')]
+    for src,dst in audio:
+        if not src.is_file():raise SystemExit('missing original score: '+src.name)
+        if dst.exists() and dst.read_bytes()!=src.read_bytes():raise SystemExit('existing different sidecar: '+dst.name)
+    directory.mkdir(exist_ok=True)
+    for src,dst in audio:
+        if not dst.exists():
+            with dst.open('xb') as f:f.write(src.read_bytes())
 maps={k:map_asset(k) for k in ('land','relief','surface','tatra')}
 if public:
+    maps['musicSidecar']=with_music
     maps['streets']=uri((web/'koeru-streets.bin.gz').read_bytes(),'application/gzip')
     maps['estoniaStructure']=uri((web/'estonia-structure.webp').read_bytes(),'image/webp')
     maps['woodRoof']=uri((web/'koeru-wood-roofs.bin.gz').read_bytes(),'application/gzip')

@@ -1,10 +1,11 @@
+import {advanceFlight} from './flight-dynamics.mjs'
 // Simulation only. No input path mutates a research fix, a flock bird, or recorded time.
 export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v))
 export function sight(){
  let free=null,bearing=0,wanted=null,id=null,dwell=0,lost=0,intent=false
  return {
-  get target(){return id},get manual(){return !!free},
+  get az(){return free?.az},get pitch(){return free?.pitch},restore(az,pitch,range){free={az,pitch,range};id=wanted=null;intent=false;dwell=lost=0},get target(){return id},get manual(){return !!free},
   clear(){free=null;id=wanted=null;dwell=lost=0;intent=false},
   release(){id=wanted=null;dwell=lost=0;intent=false},
   turn(dx,dy,cam,heading,w,h){
@@ -25,6 +26,14 @@ export function sight(){
    if(best===null||wanted!==best){wanted=best;dwell=0;return}
    dwell+=Math.min(.20,dt);if(dwell>=.50){id=best;intent=false}
   },
+  confirm(slots,cam,heading,w,h){
+   // No snapping to an unseen or simply closest bird. Only an explicit F on the actual reticle.
+   let best=null,dist=Math.max(13,Math.min(24,Math.min(w,h)*.037))
+   for(const s of slots){if(!s.visible||!Number.isFinite(s.screenX)||!Number.isFinite(s.screenY))continue
+    const d=Math.hypot(s.screenX*w*.5,s.screenY*h*.5);if(d<dist){dist=d;best=s.id}}
+   if(best===null)return null
+   free??={az:heading+cam.side,pitch:cam.pitch,range:cam.range};id=wanted=best;intent=false;dwell=lost=0;return id
+  },
   follow(t,dt){
    if(!free||id===null)return
    if(!t?.visible||t.id!==id){lost+=Math.min(.2,dt);if(lost>.85){id=wanted=null;lost=dwell=0}return}
@@ -37,31 +46,16 @@ export function sight(){
   }
  }
 }
-export function pilotStep(p,held,seconds,alpine,assist){
- const down=k=>held.has(k)?1:0
- const axis=(a,b,c,d)=>Math.sign(down(a)+down(b)-down(c)-down(d))
- const turn=axis('KeyD','ArrowRight','KeyA','ArrowLeft'),lift=axis('KeyE','ArrowUp','KeyQ','ArrowDown')
- const throttle=down('KeyW')-down('KeyS'), [west,east,south,north]=alpine?[18.82,21.18,48.42,50.18]:[15.02,32.98,51.02,59.98]
+export function pilotStep(p,held,seconds,alpine,assist,driveAim=null,lookAround=false){
+ const pressed=(...codes)=>codes.some(c=>held.has(c))?1:0
+ const turn=pressed('KeyD','ArrowRight')-pressed('KeyA','ArrowLeft'),lift=pressed('Space','KeyE','ArrowUp')-pressed('ShiftLeft','ShiftRight','KeyQ','ArrowDown')
+ const throttle=pressed('KeyW')-pressed('KeyS'),[west,east,south,north]=alpine?[18.82,21.18,48.42,50.18]:[15.02,32.98,51.02,59.98]
+ const controls={turn,lift,throttle,assist,lookAround,viewPitch:driveAim?.pitch,viewHeading:driveAim?.heading}
  p.edge=false
- for(let rem=Math.min(.32,Math.max(0,seconds));rem>0;rem-=1/60){
-  const dt=Math.min(1/60,rem), active=!!assist&& !turn&&!lift&&!throttle
-  let yaw=turn,climb=lift*Math.min(13,p.speed*.46),acc=throttle*8
-  if(active){
-   // Approach a moving bird, then settle into parallel flight without snapping into its slot.
-   const near=clamp((assist.distance-6)/19,0,1),course=assist.yaw+wrap(assist.bearing-assist.yaw)*near
-   yaw=clamp(wrap(course-p.yaw)*1.5,-.64,.64)
-   climb=clamp((assist.altitude-p.altitude)*.38,-8,8)
-   const sp=clamp(assist.speed+clamp((assist.distance-9)*.15,-2,7),8,42)
-   acc=clamp((sp-p.speed)*.8,-5,5)
-  }
-  p.bank+=(yaw-p.bank)*(1-Math.exp(-dt*4.5))
-  p.yaw=wrap(p.yaw+.80*p.bank*dt)
-  p.speed=clamp(p.speed+acc*dt,8,45)
-  p.vz=(p.vz||0)+(climb-(p.vz||0))*(1-Math.exp(-dt*4))
-  p.altitude=clamp(p.altitude+p.vz*dt,-400,5000)
-  const arc=p.speed*dt/111195
-  let lat=p.lat+Math.cos(p.yaw)*arc,lon=p.lon+Math.sin(p.yaw)*arc/Math.cos(p.lat*Math.PI/180)
+ for(let rem=Math.min(.32,Math.max(0,seconds));rem>1e-9;rem-=1/60){
+  const dt=Math.min(1/60,rem)
+  advanceFlight(p,controls,dt)
+  const arc=p.speed*dt/111195,lat=p.lat+Math.cos(p.yaw)*arc,lon=p.lon+Math.sin(p.yaw)*arc/Math.cos(p.lat*Math.PI/180)
   p.lat=clamp(lat,south,north);p.lon=clamp(lon,west,east);p.edge||=lat!==p.lat||lon!==p.lon
  }
- p.effort=clamp((p.vz||0)/12+throttle*.18,-1,1)
 }

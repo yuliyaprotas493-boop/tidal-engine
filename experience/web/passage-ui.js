@@ -1,3 +1,5 @@
+import {recoverGround} from './flight-dynamics.mjs'
+import {flightScore} from './passage-score.js'
 import {teachingWeather,riisaLesson} from './passage-weather.mjs'
 import {sight,pilotStep} from './pilot-input.mjs'
 import {createWildFlock} from './wild-flock.mjs'
@@ -31,13 +33,16 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
  const manual=$('manualFlight'),readout=$('manualStats'),held=new Set()
- let pilot=null,wild=null,flockView=null,lastBearing=0,lastPointer=null
+ let pilot=null,wild=null,flockView=null,lastBearing=0,assistId=null,freeAz=null,freePitch=null,priorAim=null,driveAim=null
+ function freelook(){return held.has('AltLeft')||held.has('AltRight')}
+ function clearHeld(){if(freelook()){unhold('AltLeft');unhold('AltRight')}held.clear();freeAz=freePitch=priorAim=null}
+ function unhold(code){const was=freelook();held.delete(code);if(was&&!freelook()){if(pilot&&freeAz!==null){look.restore(freeAz,freePitch,rig.camera.range);driveAim=priorAim}freeAz=freePitch=null}}
  const look=sight(),reticle=$('flightReticle')
  for(const key of $('manualPad').querySelectorAll('button')){
   key.onpointerdown=e=>{
    e.preventDefault()
    key.setPointerCapture(e.pointerId)
-   look.release();held.add(key.dataset.steer)
+   look.release();assistId=null;held.add(key.dataset.steer)
   }
   key.onpointerup=key.onpointercancel=key.onlostpointercapture=()=>held.delete(key.dataset.steer)
  }
@@ -48,10 +53,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    const p=route.at(ms)
    if(!p||ms===end||view!==screen||!demo)return
    pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:20,altitude:Number(screen.dataset.eye)||flightProfile(points,ms)||1000}
-   wild=createWildFlock(pilot);flockView=null;look.clear()
+   wild=createWildFlock(pilot);flockView=null;look.clear();driveAim=null
    touring=false
    scaleMap(true)
-  }else{pilot=wild=flockView=null;look.clear();lastPointer=null}
+  }else{pilot=wild=flockView=null;look.clear();assistId=null}
   reticle.hidden=!pilot;box.classList.toggle('wild-flight',!!pilot)
   releaseMap()
   box.classList.toggle('manual',!!pilot)
@@ -62,9 +67,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   if(render&&intro.hidden){view.focus();redraw()}
  }
  manual.onclick=()=>takeControl(!pilot)
- box.addEventListener('keyup',e=>held.delete(e.code))
- window.addEventListener('blur',()=>held.clear())
- document.addEventListener('visibilitychange',()=>held.clear())
+ box.addEventListener('keyup',e=>unhold(e.code))
+ window.addEventListener('blur',clearHeld)
+ document.addEventListener('visibilitychange',clearHeld)
  let low=false,descent=0
  const lowKey=$('lowFlight')
  function lowFlight(on){
@@ -81,11 +86,16 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  let touring=false,sound,soundCtx,soundInit,audible=false
  let lastAcousticTime=-Infinity,quietTimer
  const air=$('airToggle')
- const soundGate=()=>sound?.gate(audible&&running&&!document.hidden)
- air.textContent='声景关';air.title='教学飞行的合成声景，不是沿途实录';air.setAttribute('aria-pressed','false')
+ let heardGesture=false
+ const score=flightScore({notify:(key,ok)=>{if(key){air.dataset.music=ok?key:'unavailable';air.title=ok?'原版配乐：'+(key==='home'?'伴飞／夜航':'日间飞行')+'；N 切换，Shift+N 恢复自动。':'原配乐未能播放，仍可使用环境声。'}else delete air.dataset.music}})
+ function soundGate(){const on=audible&&demo&&running&&!document.hidden&&view===screen
+  sound?.gate(on);score.gate(on)}
+ function autoSound(e){if(heardGesture||!e.isTrusted||!running||!demo||view!==screen||air.hidden)return
+  heardGesture=true;let off=false;try{off=localStorage.getItem('tidal-flight-sound')==='off'}catch{}if(!off&&!audible)air.click()}
+ air.textContent='声音关 · B';air.title='原版配乐与教学环境声 · B 开关，N 切曲；不是现场录音';air.setAttribute('aria-pressed','false')
  air.onclick=async()=>{
-  const on=!audible;audible=on
-  air.setAttribute('aria-pressed','false');air.textContent=on?'正在开启声景':'声景关'
+  const on=!audible;audible=on;heardGesture=true;try{localStorage.setItem('tidal-flight-sound',on?'on':'off')}catch{};soundGate()
+  air.setAttribute('aria-pressed','false');air.textContent=on?'正在开启声景':'声音关 · B'
   clearTimeout(quietTimer)
   if(!on){soundGate();quietTimer=setTimeout(()=>{if(!audible)soundCtx?.suspend().catch(()=>{})},500);return}
   try{
@@ -95,10 +105,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    soundInit??=import('./passage-sound.js').then(m=>m.acousticGraph(soundCtx)).catch(e=>{soundInit=null;throw e})
    ;[sound]=await Promise.all([soundInit,resume])
    if(soundCtx.state!=='running')throw Error('音频未获播放许可')
-   air.setAttribute('aria-pressed',String(audible));air.textContent=audible?'声景开':'声景关';soundGate();if(audible)redraw()
-  }catch{audible=false;air.textContent='声景未开启';air.setAttribute('aria-pressed','false');soundGate()}
+   air.setAttribute('aria-pressed',String(audible));air.textContent=audible?'声音开 · B':'声音关 · B';soundGate();if(audible)redraw()
+  }catch{air.textContent=audible?'配乐开 · 环境声不可用':'声音关 · B';air.setAttribute('aria-pressed',String(audible));soundGate()}
  }
- window.addEventListener('pagehide',()=>{sound?.gate(false);soundCtx?.suspend().catch(()=>{})})
+ window.addEventListener('pagehide',()=>{score.gate(false);sound?.gate(false);soundCtx?.suspend().catch(()=>{})})
  window.addEventListener('pageshow',e=>{if(e.persisted&&audible&&running)soundCtx?.resume().then(soundGate).catch(()=>{})})
  const clean=$('viewOnly')
  function scenery(on){
@@ -147,7 +157,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  function releaseMap(){paintMap?.dispose();mapPending=paintMap=null;$('insetAttribution').hidden=true}
  $('chartIn').onclick=()=>paintMap?.zoom(.55);$('chartOut').onclick=()=>paintMap?.zoom(1/.55)
  function setMap(on){
-  if(on)unlock();else if(!paintMap)mapPending=null;map.hidden=!on
+  if(on){unlock();held.clear()}else if(!paintMap)mapPending=null;map.hidden=!on
   $('mapKey').setAttribute('aria-expanded',String(on))
   if(on){
 
@@ -192,7 +202,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   resume=false;setHelp(false);setMap(false)
   tools.hidden=true;releaseMap();scaleMap(false)
  }
- $('mapKey').onclick=()=>{setHelp(false);setMap(map.hidden);view.focus()}
+ $('mapKey').onclick=()=>{setHelp(false);setMap(map.hidden);(map.hidden?view:plot).focus({preventScroll:true})}
  $('helpKey').onclick=()=>setHelp(help.hidden)
  $('helpClose').onclick=()=>setHelp(false)
  $('resetView').onclick=()=>{setHelp(false);preset=-1;shot.click()}
@@ -226,12 +236,13 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  $('passageExit').onclick=leave
  box.oncancel=e=>{
   e.preventDefault()
-  if(document.pointerLockElement===screen||performance.now()-releasedAt<180){unlock();return}
+  if(performance.now()-releasedAt<180)return
+  if(document.pointerLockElement===screen){leave();return}
   if(!help.hidden)setHelp(false)
   else if(!map.hidden)setMap(false)
   else leave()
  }
- function play(on){if(!on)unlock();held.clear();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){if(!on)unlock();clearHeld();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   if(!intro.hidden)return
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
@@ -239,8 +250,12 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   descent+=((low?1:0)-descent)*(1-Math.exp(-step.seconds*1.5))
   if(pilot){
    pilot.elapsed+=simDt*1000
-   const focus=flockView?.slots.find(o=>o.id===look.target)
-   pilotStep(pilot,held,simDt,alpine,flockView?.role==='leader'?null:focus)
+   // The flight sight guides the glide. Alt observation and a passive reticle never take over an individual.
+   if(assistId!==null&&assistId!==look.target)assistId=null
+   const focus=assistId===null?null:flockView?.slots.find(o=>o.id===assistId)
+   const nearForest=world?.moveForest&&Number.isFinite(pilot.clearance)&&pilot.clearance<74,prior=nearForest?{lat:pilot.lat,lon:pilot.lon,altitude:pilot.altitude}:null
+   pilotStep(pilot,held,simDt,alpine,flockView?.role==='leader'?null:focus,driveAim,freelook())
+   if(prior&&simDt>0){const turn=(held.has('KeyD')||held.has('ArrowRight')?1:0)-(held.has('KeyA')||held.has('ArrowLeft')?1:0),m=world.moveForest(prior,pilot,simDt,{publicFreeFlight:demo,turning:turn});if(m.avoid||m.contacts.length){recoverGround(pilot,null,m.pose.speed);pilot.lat=m.pose.lat;pilot.lon=m.pose.lon;pilot.altitude=m.pose.altitude;pilot.yaw=m.pose.yaw}}
    flockView=wild.step(pilot,simDt,look.target)
    // Challenge time has its own simulated itinerary; free flight never edits the research/teaching clock.
    if(playingGame)ms=Math.min(end,ms+step.travel)
@@ -267,11 +282,12 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   if(panel)log(stamp)
   if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
-  if(!p)sound?.gate(false)
+  if(!p){sound?.gate(false);score.gate(false)}
   if(p){
    if(pilot){if(!playingGame)p.ms+=pilot.elapsed;p.effort=pilot.effort;p.wildFlock=flockView}
    if(habitat&&!pilot)p.habitatCamera=true
    p.weather=teachingWeather(p.lat,p.lon,p.ms,p.sun?.up,demo)
+   if(demo&&view===screen)score.scene(p.sun?.up,!!pilot?['member','leader'].includes(flockView?.role):companions,((p.ms/3600000+p.lon/15)%24+24)%24)
    if(playingGame)game.paint(p,simDt,(ms-start)/(end-start),running)
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
@@ -284,9 +300,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
     const cw=screen.clientWidth,ch=screen.clientHeight
     look.see(flockView.slots,step.seconds,cw,ch)
     const aimed=flockView.slots.find(o=>o.id===look.target)
-    look.follow(aimed,step.seconds);reticle.classList.toggle('tracking',!!aimed)
+    if(assistId!==null)look.follow(aimed,step.seconds);reticle.classList.toggle('tracking',!!aimed)
     screen.dataset.flockRole=flockView.role
-    screen.dataset.flockTarget=look.target??''
+    screen.dataset.flockTarget=look.target??'';screen.dataset.followAssist=assistId??''
    }else{delete screen.dataset.flockRole;delete screen.dataset.flockTarget}
    if(album.requested){
     const kind=(pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
@@ -294,10 +310,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
     album.record(view,stamp,kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions})
    }
    if(pilot){
-    pilot.altitude=p.altitude;if(p.avoid&&pilot.vz<0)pilot.vz=0
-    if(Number.isFinite(p.terrainSpeed))pilot.speed=Math.min(pilot.speed,p.terrainSpeed)
-    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':look.target!=null?'已瞄准 · 随时转向脱离':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'
+    if(p.avoid||Number.isFinite(p.terrainSpeed))recoverGround(pilot,p.avoid?p.altitude:null,p.terrainSpeed)
+    pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
+    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'
     if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米')
+    screen.dataset.motion=[pilot.airspeed,pilot.vz,pilot.flightPitch,pilot.glideBlend].map(x=>Number(x??0).toFixed(3)).join(',')
     screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
    }else delete screen.dataset.flight
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
@@ -337,8 +354,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  helpShot.type='button';helpShot.textContent='切换镜头'
  helpShot.onclick=()=>{setHelp(false);shot.click()}
  $('resetView').before(helpShot)
+ const hints=document.createElement('p');hints.textContent='B 声音 · N 切原配乐，Shift+N 自动 · P 留影 · C/V 镜头 · R 正后方 · ＋/− 推拉镜头 · 按住 Alt＋鼠标／方向键 独立环顾 · F 确认/取消跟飞 · [ ] 回放倍速。M 打开航图后方向键平移、＋/−缩放、Home 跟随。Space 爬升、Shift 下降；松键滑翔，低头俯冲。K 暂停，Esc 菜单/返回；? 或 F1 帮助。'
+ help.prepend(hints)
+
  shot.onclick=()=>{
-  look.clear();lastPointer=null;touring=false
+  look.clear();assistId=null;driveAim=null;touring=false
   const active=playingGame||pilot?chaseShots:shots
   preset=(preset+1)%active.length
   rig.aim(...active[preset]);shot.textContent=(active===chaseShots?chaseTitles:titles)[preset]
@@ -350,42 +370,42 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
   cameraTime=performance.now()
   if(!running)redraw()
  }
- let clickStart=null,wasDrag=false,wasLocked=false,releasedAt=-Infinity
- function unlock(){if(document.pointerLockElement===screen)document.exitPointerLock?.()}
+ let clickStart=null,wasDrag=false,wasLocked=false,releasedAt=-Infinity,releasingUI=false,captureAt=-Infinity
+ function capture(){captureAt=performance.now();if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||!matchMedia('(pointer:fine)').matches)return;try{screen.requestPointerLock?.()?.catch?.(()=>{})}catch{}}
+ function unlock(){if(document.pointerLockElement===screen){releasingUI=true;document.exitPointerLock?.()}}
  document.addEventListener('pointerlockchange',()=>{
   const locked=document.pointerLockElement===screen
-  if(wasLocked&&!locked){releasedAt=performance.now();held.clear()}
-  wasLocked=locked;lastPointer=null;drag=null
+  if(wasLocked&&!locked){releasedAt=performance.now();clearHeld();if(!releasingUI&&!document.hidden&&intro.hidden&&help.hidden&&map.hidden)leave()}
+  releasingUI=false
+  wasLocked=locked;drag=null
  })
  screen.addEventListener('click',e=>{
-  if(!pilot||!intro.hidden||!help.hidden||!map.hidden||e.detail!==1||wasDrag||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
-  // Browsers without Pointer Lock still get same-sign mouse drag / hover.
-  try{screen.requestPointerLock?.()?.catch?.(()=>{})}catch{}
+  autoSound(e);if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||e.detail!==1||wasDrag||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
+  // Unlocked drag works where keyboard-/click-requested pointer capture is unavailable.
+  capture()
  })
  function moveSight(dx,dy){
   if(!dx&&!dy)return
   look.turn(dx,dy,rig.camera,lastBearing,screen.clientWidth,screen.clientHeight)
+  if(pilot&&!freelook()){driveAim={heading:look.az,pitch:look.pitch};if(assistId!==null&&Math.hypot(dx,dy)>4){assistId=null;look.release()}}
   custom()
  }
  screen.onpointerdown=e=>{
   if(!e.isPrimary||e.button!==0||document.pointerLockElement===screen)return
-  screen.focus();drag={x:e.clientX,y:e.clientY};clickStart=drag;wasDrag=false;lastPointer=null
+  screen.focus();drag={x:e.clientX,y:e.clientY};clickStart=drag;wasDrag=false
   screen.setPointerCapture(e.pointerId)
  }
  screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{
-  if(e.isPrimary){drag=null;lastPointer=null}
+  if(e.isPrimary)drag=null
  }
- screen.onpointerleave=()=>{lastPointer=null}
  screen.onpointermove=e=>{
   if(!e.isPrimary||!intro.hidden||!help.hidden||!map.hidden)return
   const at={x:e.clientX,y:e.clientY}
-  if(document.pointerLockElement===screen){moveSight(e.movementX,e.movementY);return}
+  // A cursor warped to the centre on entry may report its entire previous screen offset as movement.
+  if(document.pointerLockElement===screen){if(performance.now()-captureAt<150&&(Math.abs(e.movementX)>screen.clientWidth*.1||Math.abs(e.movementY)>screen.clientHeight*.1))return;moveSight(e.movementX,e.movementY);return}
   if(drag&&clickStart&&Math.hypot(at.x-clickStart.x,at.y-clickStart.y)>4)wasDrag=true
   if(drag){moveSight(at.x-drag.x,at.y-drag.y);drag=at;return}
-  if(e.pointerType==='mouse'&&pilot&&document.activeElement===screen){
-   if(lastPointer)moveSight(at.x-lastPointer.x,at.y-lastPointer.y)
-   lastPointer=at
-  }
+  // An unlocked pointer is a UI cursor. Moving it to a button never tilts the horizon.
  }
  screen.onwheel=e=>{
   e.preventDefault();const f=Math.exp(Math.sign(e.deltaY)*.1)
@@ -393,42 +413,43 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
  }
  box.onkeydown=e=>{
   e.stopPropagation()
-  if(!intro.hidden||!render||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return
-  if(e.key==='Escape'&&(!help.hidden||!map.hidden)){
-   e.preventDefault()
-   if(!help.hidden)setHelp(false)
-   else setMap(false)
-   return
-  }
-  if(e.target.matches('input:not([type=range]),select,textarea,[contenteditable=true]'))return
-  if(ms!==end&&e.code==='KeyM'){$('mapKey').click();return}
-  if(ms!==end&&(e.key==='?'||e.code==='Slash')){$('helpKey').click();return}
+  if(!intro.hidden||!render||e.ctrlKey||e.metaKey||e.isComposing)return
+  const key=e.code,act=fn=>{e.preventDefault();fn()}
+  if(key==='Escape'&&(!help.hidden||!map.hidden)){act(()=>{if(!help.hidden)setHelp(false);else{setMap(false);view.focus()}});return}
+  if(e.target.matches('input,select,textarea,[contenteditable=true]'))return
+  if(help.hidden&&map.hidden&&(key==='AltLeft'||key==='AltRight')&&pilot){act(()=>{if(!freelook()){priorAim=driveAim;freeAz=lastBearing+rig.camera.side;freePitch=rig.camera.pitch}held.add(key)});return}
+  if((key==='Slash'||key==='F1')&&!e.repeat){act(()=>$('helpKey').click());return}
   if(!help.hidden)return
-  if(e.code==='KeyP'&&!tools.hidden){e.preventDefault();album.take.click();return}
-  if((pilot||!manual.hidden)&&ms!==end){
-   if(e.code==='KeyG'&&!playingGame){manual.click();return}
-   if(['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code)){
-    e.preventDefault()
-    if(!pilot)takeControl(true)
-    if(pilot){look.release();held.add(e.code)}
-    return
-   }
-  }
-  if(e.code==='KeyL'&&!lowKey.hidden&&ms!==end){lowKey.click();return}
-  if(e.code==='KeyR'&&view===screen){$('resetView').click();return}
-  if(pilot&&e.code==='Space'){e.preventDefault();toggle.click();return}
-  if(e.code==='KeyC'&&view===screen&&ms!==end){e.preventDefault();shot.click();return}
-  if(playingGame){
-   if(e.code==='Space'&&e.target===view){e.preventDefault();$('flockPause').click()}
-   return
-  }
-  if(e.code==='KeyF'&&view===screen&&!e.ctrlKey&&!e.metaKey)escort.click()
-  if(e.code==='KeyH'&&!clean.hidden&&!e.ctrlKey&&!e.metaKey)clean.click()
-  if(e.code==='Space'&&e.target===view){e.preventDefault();toggle.click()}
-  if(e.key==='Escape'&&box.classList.contains('view-only')){e.preventDefault();scenery(false)}
+  if(key==='KeyM'&&!e.repeat&&ms!==end){act(()=>$('mapKey').click());return}
+  if(!map.hidden)return // chart handles its own arrows / +/- / Home; never steer the bird underneath.
+  if((key==='Enter'||key==='NumpadEnter')&&view===screen&&e.target===screen&&!e.repeat){act(()=>{autoSound(e);capture()});return}
+  const walking=['Space','ShiftLeft','ShiftRight','KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)
+  if(e.altKey&&key.startsWith('Arrow')&&view===screen){act(()=>moveSight((key==='ArrowRight'?1:key==='ArrowLeft'?-1:0)*screen.clientWidth*.027,(key==='ArrowDown'?1:key==='ArrowUp'?-1:0)*screen.clientHeight*.036));return}
+  if(e.altKey&&!walking)return
+  if(e.repeat){if(pilot&&walking)e.preventDefault();return}
+  if(key==='KeyB'&&!air.hidden){act(()=>air.click());return}
+  if(key==='KeyN'&&!air.hidden){act(()=>{if(e.shiftKey){unhold('ShiftLeft');unhold('ShiftRight');score.reset()}else score.next();if(!audible)air.click()});return}
+  if(key==='KeyP'&&!tools.hidden){act(()=>album.take.click());return}
+  if(key==='Space'&&e.target!==view&&e.target.closest('button,a,[role=button]'))return
+  if(key==='KeyK'||(key==='Space'&&!pilot)){if(e.target!==view&&e.target.closest('button,a,[role=button]'))return;act(()=>toggle.click());return}
+  if(key==='KeyG'&&!manual.hidden&&ms!==end){act(()=>manual.click());return}
+  if((pilot||!manual.hidden)&&ms!==end&&walking){act(()=>{autoSound(e);if(!pilot)takeControl(true);if(pilot){assistId=null;look.release();if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(key)){driveAim=null;look.clear();rig.aim(0,rig.camera.pitch,rig.camera.range)}held.add(key)}});return}
+  if(key==='KeyF'&&view===screen){act(()=>{
+   if(!pilot){escort.click();return}
+   if(assistId!==null){assistId=null;look.release()}
+   else if(flockView)assistId=look.confirm(flockView.slots,rig.camera,lastBearing,screen.clientWidth,screen.clientHeight)
+   redraw()
+  });return}
+  if(key==='KeyL'&&!lowKey.hidden&&ms!==end){act(()=>lowKey.click());return}
+  if(key==='KeyR'&&view===screen){act(()=>$('resetView').click());return}
+  if((key==='KeyC'||key==='KeyV')&&view===screen&&ms!==end){act(()=>shot.click());return}
+  if(['Equal','Minus','NumpadAdd','NumpadSubtract'].includes(key)&&view===screen){act(()=>{const f=key==='Equal'||key==='NumpadAdd'?.9:1/.9;look.zoom(f);rig.zoom(f);custom()});return}
+  if(key==='KeyH'&&!clean.hidden){act(()=>clean.click());return}
+  if((key==='BracketLeft'||key==='BracketRight')&&!pilot&&!speed.disabled){act(()=>{speed.selectedIndex=Math.max(0,Math.min(speed.length-1,speed.selectedIndex+(key==='BracketLeft'?-1:1)));speed.onchange()});return}
  }
  function choose(mode,file){
   if(loading)return
+  score.gate(false);score.reset();assistId=null
   sound?.gate(false);lastAcousticTime=-Infinity
   unlock()
   habitat=!file&&['riisa-clear','riisa-shower'].includes(mode)?mode:null
@@ -528,7 +549,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL}){
    manual.hidden=!demo||view!==screen||playingGame
    lowKey.hidden=!demo||alpine||view!==screen
    air.hidden=!demo||view!==screen
-   if(air.hidden){audible=false;air.textContent='声景关';air.setAttribute('aria-pressed','false');soundGate()}
+   if(air.hidden){audible=false;air.textContent='声音关 · B';air.setAttribute('aria-pressed','false');soundGate()}
    escort.hidden=shot.hidden=view!==screen
    formation(demo&&view===screen)
    if(alpine){
