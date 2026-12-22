@@ -183,7 +183,26 @@ void main(){
  #include <colorspace_fragment>
 }`
 // 太阳斜照与山脊遮挡。山地植被、残雪均为海拔分带示意。
+const birdReceiver=`
+uniform sampler2D birdMask;uniform vec3 birdLightX,birdLightY,birdLoc;uniform float birdShadowWeight;
+float directBirdTransmission(vec3 v,float dist,float water,float groundSun){
+ // Opaque land receives an optical projection of the posed goose, not a screen-space blob.
+ if(birdShadowWeight>.004&&dist<.18&&groundSun>.01&&water<.98){
+  vec3 delta=v*1000.-birdLoc;float flightDepth=-dot(delta,sun);
+  vec2 b=vec2(dot(delta,birdLightX),dot(delta,birdLightY));
+  if(flightDepth>0.&&all(lessThan(abs(b),vec2(1.14)))){
+   // The finite angular radius of the Sun forms a widening penumbra along the true optical path.
+   float pixel=max(length(dFdx(b)),length(dFdy(b)));
+   float penumbra=max(pixel,.00465*flightDepth);
+   float occ=textureLod(birdMask,.5+b/2.28,max(0.,log2(max(1.,56.14*penumbra)))).r;
+   return 1.-birdShadowWeight*occ*(1.-water)*groundSun;
+  }
+ }
+ return 1.;
+}
+`
 const alpineGround=`
+${birdReceiver}
 varying vec3 v;
 varying vec2 viewSlope;
 void main(){
@@ -225,6 +244,7 @@ void main(){
  float rim=smoothstep(.02,.19,height-textureLod(relief,uv,3.).r*2.805);
  vec3 col=base*(.73+.51*rock)*(vec3(.23,.34,.49)*(.65+.35*n.y)+vec3(1.8,1.22,.69)*diffuse);
  col+=rim*vec3(.09,.057,.03)*shade;
+ col*=directBirdTransmission(v,dist,0.,shade);
  float fog=(1.-exp(-dist*.078))*(1.-smoothstep(.74,1.97,height));
  vec3 mist=vec3(.27,.345,.414)+vec3(.24,.105,.028)*max(0.,dot(ray,sun));
  col=mix(col,mist,fog*(.25+.38*coarse));
@@ -235,7 +255,54 @@ void main(){
  #include <colorspace_fragment>
 }`
 
+// Low flight, daylight only: the same rig that is displayed supplies its opaque body and wings.
+// Positions in metres; rasterising a tiny silhouette needs neither another WebGL pass nor an asset.
+function poseShadow(T,un,layer,fallback,canvas){
+ const samples=[["Plumage / hand-painted contours",12259],["Plumage / feather vane atlas",4620],["Covert field / matte continuous upper & underwing",11360],["Bill / keratin, tomia and nares",6710]];
+const points=[[2,5730],[1,3779],[2,5905],[1,3294],[2,6205],[1,3459],[2,6405],[1,2203],[2,6655],[1,2662],[1,3077],[1,2905],[1,3113],[1,3130],[2,50],[1,4215],[2,225],[1,1440],[2,525],[1,1605],[2,725],[1,345],[2,975],[1,804],[1,1235],[1,1047],[1,1271],[1,1272],[3,5225],[3,5219],[3,5203],[3,5283],[3,5273],[3,5268],[3,5251],[3,5234],[3,1054],[0,8858],[0,8851],[0,8844],[3,1106],[3,1195],[0,8823],[3,1159],[0,4169],[0,10536],[0,4699],[0,4598],[0,4113],[0,2743],[0,2736],[0,2785],[0,2037],[0,2201],[0,2194],[0,2187],[0,2009],[0,2002],[0,1995],[0,2044],[0,1410],[0,1403],[0,1396],[0,1389],[0,1382],[0,1375],[0,1368],[0,1417],[0,954],[0,948],[0,940],[0,932],[0,926],[0,920],[0,912],[0,960],[0,612],[0,606],[0,598],[0,590],[0,584],[0,578],[0,570],[0,618],[0,270],[0,264],[0,256],[0,248],[0,242],[0,236],[0,228],[0,276]],faces=[[0,1,3,2],[2,3,5,4],[4,5,7,6],[6,7,9,8],[8,9,11,10],[10,11,13,12],[14,15,17,16],[16,17,19,18],[18,19,21,20],[20,21,23,22],[22,23,25,24],[24,25,27,26],[28,29,30,31,32,33,34,35],[28,29,37,36],[29,30,38,37],[30,31,39,38],[31,32,40,39],[32,33,41,40],[33,34,42,41],[34,35,43,42],[35,28,36,43],[36,37,45,44],[37,38,46,45],[38,39,47,46],[39,40,48,47],[40,41,49,48],[41,42,50,49],[42,43,51,50],[43,36,44,51],[44,45,53,52],[45,46,54,53],[46,47,55,54],[47,48,56,55],[48,49,57,56],[49,50,58,57],[50,51,59,58],[51,44,52,59],[52,53,61,60],[53,54,62,61],[54,55,63,62],[55,56,64,63],[56,57,65,64],[57,58,66,65],[58,59,67,66],[59,52,60,67],[60,61,69,68],[61,62,70,69],[62,63,71,70],[63,64,72,71],[64,65,73,72],[65,66,74,73],[66,67,75,74],[67,60,68,75],[68,69,77,76],[69,70,78,77],[70,71,79,78],[71,72,80,79],[72,73,81,80],[73,74,82,81],[74,75,83,82],[75,68,76,83],[76,77,85,84],[77,78,86,85],[78,79,87,86],[79,80,88,87],[80,81,89,88],[81,82,90,89],[82,83,91,90],[83,76,84,91],[84,85,86,87,88,89,90,91]];
+
+ const oldAxis=new T.Vector3(),oldRot=new T.Quaternion(),worldRot=new T.Quaternion();
+ const size=128,width=2.28,axisX=new T.Vector3(),axisY=new T.Vector3(),pos=new T.Vector3(),scratch=new T.Vector3();
+ const xy=new Float32Array(points.length*2);
+ un.birdMask={value:fallback};un.birdLightX={value:axisX};un.birdLightY={value:axisY};un.birdLoc={value:pos};un.birdShadowWeight={value:0};
+ let enabled=false,wasSampled=false,power=0,meshes=null,owner=null,canvas2=null,ctx=null,tex=null,lastSample=-1e3,lastBlend=-1;
+ function reset(root){
+  owner=root;const byName=new Map();root.traverse(m=>{if(m.isSkinnedMesh)byName.set(m.material.name,m)});
+  meshes=samples.map(([name,count])=>{const m=byName.get(name);return m?.geometry.attributes.position.count===count?m:null});
+  if(meshes.some(m=>!m)){meshes=null;return}
+  if(!tex){canvas2=document.createElement('canvas');canvas2.width=canvas2.height=size;ctx=canvas2.getContext('2d',{alpha:false});if(!ctx){meshes=null;return}tex=new T.CanvasTexture(canvas2);tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;un.birdMask.value=tex}
+ }
+ function sample(){
+  const root=layer.flock?.members[0]?.root;if(!enabled||!root)return;
+  if(owner!==root)reset(root);if(!meshes)return;
+  // Called by scene.onBeforeRender, AFTER this frame's AnimationMixer and scene matrix updates.
+  const light=un.sun.value;axisX.set(light.z,0,-light.x).normalize();if(axisX.lengthSq()<.5)axisX.set(1,0,0);
+  axisY.crossVectors(light,axisX).normalize();pos.setFromMatrixPosition(root.matrixWorld);
+  const t=layer.flock.time,blend=layer.flock.members[0].glideClip?.weight??0;
+  root.getWorldQuaternion(worldRot);
+  if(Math.abs(blend-lastBlend)>.1||t<lastSample||t-lastSample>=1/24||oldAxis.dot(light)<.9999||Math.abs(worldRot.dot(oldRot))<.9999){
+   for(let i=0;i<points.length;i++){
+    const [mi,vi]=points[i],m=meshes[mi];
+    m.getVertexPosition(vi,scratch).applyMatrix4(m.matrixWorld).sub(pos);
+    xy[i*2]=size*(.5+scratch.dot(axisX)/width);xy[i*2+1]=size*(.5-scratch.dot(axisY)/width)
+   }
+   ctx.fillStyle='#000';ctx.fillRect(0,0,size,size);ctx.fillStyle='#fff';
+   for(const poly of faces){ctx.beginPath();let id=poly[0];ctx.moveTo(xy[id*2],xy[id*2+1]);for(let i=1;i<poly.length;i++){id=poly[i];ctx.lineTo(xy[id*2],xy[id*2+1])}ctx.closePath();ctx.fill()}
+   tex.needsUpdate=true;lastSample=t;lastBlend=blend;oldAxis.copy(light);oldRot.copy(worldRot)
+  }
+  un.birdShadowWeight.value=power;if(!wasSampled){canvas.dataset.birdShadow='posed';wasSampled=true};
+ }
+ const prior=layer.scene.onBeforeRender;layer.scene.onBeforeRender=function(renderer,scene,camera,target){prior?.call(this,renderer,scene,camera,target);if(enabled)sample()};
+ return {stage(publicFlight,clearance,direct){
+   const up=un.sun.value.y;
+   enabled=publicFlight&&Number.isFinite(clearance)&&clearance<42&&up>.065&&direct>.26;
+   un.birdShadowWeight.value=0;if(!enabled){if(wasSampled){delete canvas.dataset.birdShadow;wasSampled=false}return}
+   power=.56*direct*T.MathUtils.smoothstep(direct,.26,.65)*T.MathUtils.smoothstep(up,.065,.25)*(1.-T.MathUtils.smoothstep(clearance,26,42))
+  },dispose(){layer.scene.onBeforeRender=prior;tex?.dispose();un.birdMask.value=fallback}}
+}
+
 const ground=`
+${birdReceiver}
 ${studyHabitatGLSL}
 uniform sampler2D fieldOptics,landmarks,siteRoad;uniform float opticalReady;uniform vec4 roadRect;uniform float landmarkReady;
 varying vec3 v;
@@ -402,6 +469,14 @@ void main(){
  c=mix(c,vec3(.033,.066,.069),stream*(1.-water));
  }else c=mix(c,vec3(.22,.184,.154)*(.6+fine),town);
 
+ // Herbaceous wetland is a diffuse surface, not emitted light. Select the
+ // illustrative albedo before the common sky, cloud, relief and soil response.
+ // Open water and the near-bank reflection are still composed afterwards.
+ if(observedBog>.0){
+  vec3 mire=mix(vec3(.073,.072,.030),vec3(.170,.132,.060),.55*grove+.45*textureFine);
+  mire*=.80+.25*coarse+.13*textureFine;
+  c=mix(c,mire,observedBog*(1.-water));
+ }
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
  base=texture2D(relief,uv0).r;
@@ -546,19 +621,16 @@ void main(){
   // 积水与草甸交错，避免把一整格湿地画成水塘。
   float pools=smoothstep(.35,.75,.48*textureFine+.36*grove+.16*coarse);
   c=mix(c,mix(reeds,lake,.12+.7*pools),wet*.83*(1.-observedBog));
-  // Sphagnum / graminoid colour is illustrative; only the habitat polygon is data.
-  // It is not a 2014 observation, a species inventory or a record of a pool.
-  vec3 bog=mix(vec3(.073,.072,.030),vec3(.170,.132,.060),.55*grove+.45*textureFine);
-  bog*=.80+.25*coarse+.13*textureFine;
-  c=mix(c,bog,observedBog*(1.-water));
+
 
  }
  c=mix(vec3(.027,.045,.064)*(.45+daylight),c,smoothstep(.01,.19,mask));
+ float groundSun=shade;
  // Shared, periodically rebuilt footprint from the actual local roof and wall triangles.
  if(siteCastPower>.002&&localMap>.0&&dist<1.20){
   vec2 shadowUV=(uv0-siteCastRect.xy)*siteCastRect.zw+.5;
   float edge=min(min(shadowUV.x,shadowUV.y),min(1.-shadowUV.x,1.-shadowUV.y));
-  if(edge>.0)c*=1.-siteCastPower*texture2D(siteCast,shadowUV).r*smoothstep(0.,.10,edge);
+  if(edge>.0){float loss=siteCastPower*texture2D(siteCast,shadowUV).r*smoothstep(0.,.10,edge);c*=1.-loss;groundSun*=1.-smoothstep(.04,.42,loss);}
  }
  // 局部遮蔽贴合树根、墙脚。固定地面网格避免随镜头滑动。
  if(lowPass>0.&&dist<1.2){
@@ -566,6 +638,7 @@ void main(){
   float occlusion=textureLod(contact,contactUV,0.).r;
   c*=1.-.54*lowPass*occlusion*(1.-water)*(1.-smoothstep(.8,1.2,dist));
  }
+ c*=directBirdTransmission(v,dist,water,groundSun);
  // Apply one transmission along the path, not five independent full-screen
  // washes. The loose weather field is illustrative: no claim of 2014 weather.
  float moisture=clamp(.15+.7*hollow+.45*water+.35*wet,0.,1.);
@@ -851,6 +924,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // bounds. No device position or private tracking point leaves this site.
  // The chart already ships this *fixed*, public orthophoto. Fetch it only after the survey exists;
  // reuse the HTTP cache and one filtered, low-resolution visual texture. No coordinates in its URL.
+ const gooseShadow=poseShadow(T,un,layer,mask,canvas);
  un.fieldOptics={value:mask};un.opticalReady={value:0};
  let fieldT=null,fieldAbort=null,retryField=0,loadedField=0;
  function clearField(){
@@ -1256,6 +1330,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }else if(marshFlock)marshFlock.draw(null)
   if(visitors){if(+canvas.dataset.wetlandBirds!==visitors)canvas.dataset.wetlandBirds=String(visitors)}
   else if(canvas.dataset.wetlandBirds)delete canvas.dataset.wetlandBirds
+  gooseShadow.stage(publicTeaching&&p.manual,p.clearance,cloudDirectRatio(weather,un.eye.value));
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range,chase})
   return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
@@ -1264,7 +1339,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;gooseShadow.dispose();clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

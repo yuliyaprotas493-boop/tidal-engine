@@ -12,7 +12,8 @@ async function source(signal){
  let bytes=await r.arrayBuffer();
  const signature=new Uint8Array(bytes,0,Math.min(bytes.byteLength,2));
  if(signature[0]===31&&signature[1]===139)bytes=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
- if(bytes.byteLength!==370392)throw Error('Unexpected wetland model size');
+ if(bytes.byteLength<12||bytes.byteLength>512*1024)throw Error('Unexpected wetland model size');
+ const glb=new DataView(bytes);if(glb.getUint32(0,true)!==0x46546c67||glb.getUint32(4,true)!==2||glb.getUint32(8,true)!==bytes.byteLength)throw Error('Invalid wetland GLB');
  return new GLTFLoader().parseAsync(bytes,'');
 }
 function free(root){
