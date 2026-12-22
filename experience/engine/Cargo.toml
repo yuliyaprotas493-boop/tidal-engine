@@ -36,3 +36,12 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+# Explicit opt-in migration example: never part of the default visitor's downloads.
+[features]
+geo-passage-pilot = []
+
+[[example]]
+name = "passage_geo_pilot"
+path = "examples/passage/main.rs"
+crate-type = ["cdylib"]
+required-features = ["geo-passage-pilot"]
