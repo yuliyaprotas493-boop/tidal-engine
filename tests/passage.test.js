@@ -319,3 +319,32 @@ test('住宅沿巷道错落布置，转向后同一街区不重排',async()=>{
  for(const [x,y] of points)assert.ok(x>0&&y>0&&x<1&&y<1)
  assert.ok(new Set(points.map(([,y])=>y)).size>6)
 })
+
+test('手飞按时间积分，松键保留航向，暂停不移动',async()=>{
+ const {steerFlight}=await api
+ const init={lat:49,lon:20,yaw:0,speed:60,bank:0,altitude:1200}
+ const a={...init},b={...init},keys=new Set(['KeyD','KeyE','KeyW'])
+ steerFlight(a,keys,0,true)
+ assert.deepEqual(a,{...init,edge:false,effort:.8})
+ steerFlight(a,keys,1,true)
+ for(let i=0;i<60;i++)steerFlight(b,keys,1/60,true)
+ assert.ok(a.lon>20&&a.lat>49&&a.yaw>.5)
+ assert.ok(Math.abs(a.yaw-b.yaw)<.012&&Math.abs(a.lon-b.lon)<.00004)
+ assert.ok(Math.abs(a.altitude-1345)<.01&&Math.abs(a.speed-142)<.01)
+ const heading=a.yaw
+ steerFlight(a,new Set(),1,true)
+ assert.ok(a.yaw>=heading&&a.bank<.01)
+})
+
+test('手飞限制在已加载地形内，低速与高空有界',async()=>{
+ const {steerFlight}=await api
+ const p={lat:59.97999,lon:26,yaw:0,speed:418,bank:0,altitude:4780}
+ steerFlight(p,new Set(['KeyW','KeyE']),1,false)
+ assert.equal(p.lat,59.98)
+ assert.equal(p.edge,true)
+ assert.equal(p.altitude,4800)
+ assert.equal(p.speed,420)
+ for(let i=0;i<40;i++)steerFlight(p,new Set(['KeyS','KeyQ']),1,false)
+ assert.equal(p.speed,8)
+ assert.equal(p.altitude,70)
+})

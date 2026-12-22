@@ -135,9 +135,9 @@ export function escortCamera(){
  return {
   camera,
   aim(side,pitch,range){Object.assign(goal,{side,pitch,range})},
-  drag(dx,dy){
-   goal.side=limit(goal.side+dx,-1.55,1.55)
-   goal.pitch=limit(goal.pitch+dy,-.38,.015)
+  drag(dx,dy,orbit=false){
+   goal.side=orbit?goal.side+dx:limit(goal.side+dx,-1.55,1.55)
+   goal.pitch=limit(goal.pitch+dy,orbit?-.82:-.38,orbit ? .24:.015)
   },
   zoom(factor){goal.range=limit(goal.range*factor,.66,1.65)},
   step(dt,snap){
@@ -161,20 +161,21 @@ function jitter(x,y){
  // 给单精度坐标留出边界，避免在显卡上取整到相邻格。
  return .005+.99*((n^(n>>>16))>>>0)/4294967296
 }
-export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,aspect,eye,radius=2.57,sample){
+export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,aspect,eye,radius=2.57,sample,alpine=false){
+ const cols=alpine?4800:31000,rows=alpine?5600:28000
  const east=Math.sin(yaw),north=Math.cos(yaw)
  const cp=Math.cos(pitch),sp=Math.sin(pitch)
  const cr=Math.cos(roll),sr=Math.sin(roll)
  const f=Math.tan(.33),fx=f*aspect
- const cx=Math.floor(u*31000),cy=Math.floor(v*28000)
+ const cx=Math.floor(u*cols),cy=Math.floor(v*rows)
  let n=0
  // 高程在 0–510 米之间。预留树冠宽度、曲率和滚转引起的投影偏差。
- const below=eye*.001-.55
+ const below=eye*.001-(alpine?1.52:.55)
  const zMax=radius*cp+Math.max(0,-sp)*(eye*.001+.02)
  if(below*cp+sp*radius>zMax*f+.04+radius*Math.abs(sr))return 0
- const extentX=Math.min(80,Math.ceil(radius*sx*31000)+1)
- const extentY=Math.min(80,Math.ceil(radius*sy*28000)+1)
- const limit=(radius+.08)**2,cellX=1/(31000*sx),cellY=1/(28000*sy)
+ const extentX=Math.min(80,Math.ceil(radius*sx*cols)+1)
+ const extentY=Math.min(80,Math.ceil(radius*sy*rows)+1)
+ const limit=(radius+.08)**2,cellX=1/(cols*sx),cellY=1/(rows*sy)
  // Clip whole column ranges to the same horizontal frustum used below. Expand
  // each plane by a jitter cell; the original per-tree checks remain authoritative.
  const flank=cp*fx+Math.abs(sr)*Math.abs(sp)
@@ -184,22 +185,22 @@ export function visibleGroves(out,codes,width,height,u,v,sx,sy,yaw,pitch,roll,as
  const ca=fringe+Math.max(0,-ax)*cellX+Math.max(0,-ay)*cellY
  const cb=fringe+Math.max(0,-bx)*cellX+Math.max(0,-by)*cellY
  for(let i=cx-extentX;i<=cx+extentX;i++){
-  const dx0=(i/31000-u)/sx
+  const dx0=(i/cols-u)/sx
   if(Math.abs(dx0)>radius+.05)continue
   let lo=cy-extentY,hi=cy+extentY
   // A guard row protects rounding at tangent and nearly parallel boundaries.
   if(Math.abs(ay)>1e-8){
-   const j=(v+sy*(ca-ax*dx0)/ay)*28000
+   const j=(v+sy*(ca-ax*dx0)/ay)*rows
    if(ay>0)hi=Math.min(hi,Math.ceil(j)+1);else lo=Math.max(lo,Math.floor(j)-1)
   }
   if(Math.abs(by)>1e-8){
-   const j=(v+sy*(cb-bx*dx0)/by)*28000
+   const j=(v+sy*(cb-bx*dx0)/by)*rows
    if(by>0)hi=Math.min(hi,Math.ceil(j)+1);else lo=Math.max(lo,Math.floor(j)-1)
   }
   for(let j=lo;j<=hi;j++){
-   const dy0=(j/28000-v)/sy
+   const dy0=(j/rows-v)/sy
    if(dx0*dx0+dy0*dy0>limit||dx0*east+dy0*north<-.07)continue
-   const a=(i+jitter(i,j))/31000,b=(j+jitter(i+8,j+8))/28000
+   const a=(i+jitter(i,j))/cols,b=(j+jitter(i+8,j+8))/rows
    const dx=(a-u)/sx,dy=(b-v)/sy
    const front=dx*east+dy*north
    if(front<0||dx*dx+dy*dy>radius*radius+.0051)continue
@@ -335,4 +336,28 @@ export function townLots(out,codes,w,h,u,v,sx,sy,heading,aspect,radius,sample){
   }
  }
  return count
+}
+
+// 手飞独立积分，历史航点与挑战进度都留在接管前。
+export function steerFlight(state,keys,seconds,alpine){
+ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
+ const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
+ const turn=axis('KeyD','KeyA'),lift=axis('KeyE','KeyQ')
+ const [west,east,south,north]=alpine?[18.82,21.18,48.42,50.18]:[15.02,32.98,51.02,59.98]
+ state.edge=false
+ for(let remaining=Math.min(1,seconds);remaining>0;remaining-=.033){
+  const dt=Math.min(.033,remaining)
+  state.bank+=(turn-state.bank)*(1-Math.exp(-5*dt))
+  state.yaw+=state.bank*dt*.85
+  state.speed=clamp(state.speed+dt*axis('KeyW','KeyS')*82,8,420)
+  state.altitude=clamp(state.altitude+lift*dt*145,70,4800)
+  const arc=state.speed*dt/111195
+  const lat=state.lat+Math.cos(state.yaw)*arc
+  const lon=state.lon+Math.sin(state.yaw)*arc/Math.cos(state.lat*Math.PI/180)
+  state.lat=clamp(lat,south,north)
+  state.lon=clamp(lon,west,east)
+  state.edge ||= state.lat!==lat||state.lon!==lon
+ }
+ state.effort=lift*.8
+ return state
 }

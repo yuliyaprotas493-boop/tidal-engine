@@ -95,13 +95,13 @@ export async function mapView(canvas,points){
 }
 
 // 北向朝上。底图复用已经解码的地表数据，首次打开时才生成。
-export function makeInset(canvas,points,route,world,alpine){
+export function makeInset(canvas,points,route,world,alpine,center){
  const {codes,width,height}=world
  const lon=points.map(p=>p.lon),lat=points.map(p=>p.lat)
- const midX=(Math.min(...lon)+Math.max(...lon))/2
- const midY=(Math.min(...lat)+Math.max(...lat))/2
+ const midX=center?.lon??(Math.min(...lon)+Math.max(...lon))/2
+ const midY=center?.lat??(Math.min(...lat)+Math.max(...lat))/2
  const factor=Math.cos(midY*Math.PI/180)
- const span=Math.max(.01,(Math.max(...lon)-Math.min(...lon))*factor,Math.max(...lat)-Math.min(...lat))*1.22
+ const span=center?(alpine ? .22:.48):Math.max(.01,(Math.max(...lon)-Math.min(...lon))*factor,Math.max(...lat)-Math.min(...lat))*1.22
  const size=canvas.width,scale=size/span
  const x=p=>size/2+(p.lon-midX)*factor*scale,y=p=>size/2-(p.lat-midY)*scale
  const bg=document.createElement('canvas')
@@ -158,7 +158,7 @@ export function makeInset(canvas,points,route,world,alpine){
   g.translate(-left,-top)
   g.scale(scaleUp,scaleUp)
   g.drawImage(bg,0,0)
-  g.strokeStyle='#ffcb71';g.lineWidth=6;trace(g,ms,p)
+  g.strokeStyle='#ffcb71';g.lineWidth=6;trace(g,ms,p?.manual?null:p)
   g.restore()
   g.font='bold 26px system-ui';g.fillStyle='white';g.fillText('北 ↑',12,30)
   if(!p)return

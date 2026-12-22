@@ -127,6 +127,12 @@ void main(){
   float crest=textureLod(relief,uv+light*r,float(i)*.31).r*2.805;
   shade=min(shade,smoothstep(-.07,.08,height+r*sun.y-crest+.025));
  }
+ // 山坡背光裂隙与迎光岩层，远景逐步合并。
+ float strata=texture2D(materials,vec2(dot(p,vec2(.42,.26)),height*3.7+rock*.076)).g;
+ float face=cliffs*(1.-smoothstep(1.8,8.,dist));
+ base*=1.+face*(strata-.5)*.75;
+ float hollow=smoothstep(.006,.092,textureLod(relief,uv,2.).r*2.805-height);
+ base*=1.-.31*hollow;
  float diffuse=max(0.,dot(n,sun))*shade;
  float rim=smoothstep(.02,.19,height-textureLod(relief,uv,3.).r*2.805);
  vec3 col=base*(.73+.51*rock)*(vec3(.23,.34,.49)*(.65+.35*n.y)+vec3(1.8,1.22,.69)*diffuse);
@@ -247,9 +253,17 @@ void main(){
   // 湖面像素跨越细云边，倒影只读预滤波主云层，不再跑一次天空着色器。
   vec3 cloud=mix(vec3(.029,.042,.064),vec3(.242,.347,.487),daylight);
   reflection=mix(reflection,cloud,band*.88*smoothstep(.008,.075,refl.y))+airglow(refl);
+  // 沿反射方向查近岸林带，脚下浅水保留岸边的暗色。
   float shallows=1.-smoothstep(.44,.94,layers.g);
+  if(blend>.01&&dist<3.){
+   vec2 bankUV=localUV+world(vec2(refl.x,-refl.z))*scaleUV*detailBounds.zw*(.019/max(.055,refl.y));
+   vec2 bankCover=textureLod(detailMap,bankUV,1.).rg;
+   float trees=bankCover.r*(1.-bankCover.g)*blend*(1.-smoothstep(1.8,3.,dist));
+   reflection=mix(reflection,vec3(.026,.067,.052)*light,.78*trees);
+   shallows=max(shallows,1.-textureLod(detailMap,localUV,1.6).g);
+  }
   vec3 lake=mix(vec3(.006,.021,.034),vec3(.024,.084,.072),shallows);
-  lake=mix(lake*light,reflection,fresnel);
+  lake=mix(lake*light*shade,reflection,fresnel);
   lake+=vec3(1.,.67,.35)*pow(max(0.,dot(refl,sun)),220.)*.75*fresnel*cloudSun.z*(1.-band*.88);
   float bank=1.-smoothstep(.018,.19,abs(coast-.39));
   vec3 reeds=mix(vec3(.06,.054,.029),vec3(.24,.196,.09),textureFine)*light;
@@ -374,7 +388,7 @@ export async function makeWorld(canvas,alpine=false){
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
- const surfaces=[alpine?'tatra':'relief','surface',...(alpine?[]:['woodland','land'])]
+ const surfaces=[alpine?'tatra':'relief','surface','woodland',...(alpine?[]:['land'])]
  const [,maps]=await Promise.all([
   layer.load('white-fronted-goose',true,1),
   Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+'.png',import.meta.url).href))),
@@ -512,15 +526,24 @@ export async function makeWorld(canvas,alpine=false){
   vec4 patchData=textureLod(detailMap,(st-detailBounds.xy)*detailBounds.zw,0.);
   if(patchData.a>.1)edge=mix(edge,patchData,tileBlend(st));
   extent*=smoothstep(.24,.87,edge.r)*(1.-smoothstep(.08,.38,edge.g));
+  if(vertical>600.)extent*=1.-smoothstep(1270.,1480.,y+eye+stand*72.);
   float width=extent*(10.+stand*7.+shade*11.);
   float crownH=position.y*extent*(12.+stand*12.+rnd(key+4.)*18.);
   vec2 index=floor(4.*vec2(shade,rnd(key+5.)));
   atlasUV=(index+vec2(.5+.493*position.x,.012+.976*position.y))*.25;
-  float relief=width*(1.-smoothstep(.45,1.45,length(offset)));
-  float depth=relief*(position.z+.35*position.y);
+  float fold=width*(1.-smoothstep(.45,1.45,length(offset)));
+  float depth=fold*(position.z+.35*position.y);
   shade=.65+.24*stand+.32*rnd(key+7.)+.21*position.x*sun.x;
   shade*=.59+.47*position.y+.12*(.24-position.z);
   shade*=1.+.08*daylight*sun.x*position.x;
+  if(vertical>600.){
+   vec2 ray=world(vec2(sun.x,-sun.z))*scaleUV;
+   float ridge=textureLod(relief,st+ray*.72,1.).r*vertical;
+   shade*=.55+.45*smoothstep(-45.,40.,y+eye+720.*sun.y-ridge);
+  }else if(cloudSun.z>0.){
+   vec2 blocker=groundKm(st)+wind+cloudSun.xy*(3.4-(y+eye)*.001);
+   shade*=1.-.36*cloudSun.z*smoothstep(.42,.75,textureLod(materials,mat2(.013,-.002,.003,.011)*blocker,1.).b);
+  }
   haze=smoothstep(.55,2.58,length(offset));
   gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*width,y-2.+crownH,-p.y*1000.-depth,1.);
  }`,`varying float shade;
@@ -656,14 +679,22 @@ export async function makeWorld(canvas,alpine=false){
   un.cloudSun.value.set(Math.sin(p.sun.az)*slope,Math.cos(p.sun.az)*slope,T.MathUtils.smoothstep(up,-.00465,.00465))
   un.dawn.value=Math.max(0,Math.cos(p.sun.az-Math.PI/2))*Math.exp(-((up+.06)**2)/.014)
   const altitude=Math.max(560,p.cameraHeight??1140)
-  if(!alpine&&p.descent>0){
-   const floor=terrainEnvelope(terrain,1536,1280,u,v)
-   const ahead=terrainEnvelope(terrain,1536,1280,u+.38*Math.sin(p.yaw)*un.scaleUV.value.x,
-    v+.38*Math.cos(p.yaw)*un.scaleUV.value.y)
-   const target=Math.max(floor,ahead-6)
-   localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,2,dt)):target
-  }else localFloor=0
-  un.eye.value=T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
+  if(p.manual||alpine||p.descent>0){
+   const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
+   const groundAt=r=>terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1)
+   const floor=groundAt(0)
+   const reach=p.manual ? .18+p.speed*.002:.38
+   const target=Math.max(floor,groundAt(reach*.5)-8,groundAt(reach)-18)
+   localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,3,dt)):target
+   if(p.manual){
+    const safe=Math.max(floor+78,localFloor+72)
+    p.avoid=p.altitude<safe
+    p.altitude=Math.max(p.altitude,safe)
+    p.clearance=p.altitude-floor
+    un.eye.value=p.altitude
+    p.descent=1-T.MathUtils.smoothstep(p.clearance,150,590)
+   }else un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
+  }else{localFloor=0;un.eye.value=altitude}
   canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
   const wind=passageWind(hours,p.yaw)
@@ -677,8 +708,8 @@ export async function makeWorld(canvas,alpine=false){
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
   if(!alpine)nearby.update(u,v,dt)
-  trees.instanceCount=alpine?0:visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,nearby.objectAt)
+  trees.instanceCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:nearby.objectAt,alpine)
   if(trees.instanceCount){
    cells.clearUpdateRanges()
    cells.addUpdateRange(0,trees.instanceCount*2)

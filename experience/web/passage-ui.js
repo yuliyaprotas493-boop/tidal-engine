@@ -1,6 +1,6 @@
 import {flockGame} from './formation.mjs'
 import {makeInset,voyageLog,mapView,fieldAlbum} from './passage-log.js'
-import {passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
+import {solar,steerFlight,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  const $=id=>document.getElementById(id),box=$('journey'),screen=$('passageCanvas')
  const game=flockGame(box),credits=$('passageCredits').textContent
@@ -11,6 +11,37 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  const status=$('passageStatus'),slider=$('passageRange'),toggle=$('passageToggle')
  const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
+ const manual=$('manualFlight'),readout=$('manualStats'),held=new Set()
+ let pilot=null,mapCenter=null
+ for(const key of $('manualPad').querySelectorAll('button')){
+  key.onpointerdown=e=>{
+   e.preventDefault()
+   key.setPointerCapture(e.pointerId)
+   held.add(key.dataset.steer)
+  }
+  key.onpointerup=key.onpointercancel=key.onlostpointercapture=()=>held.delete(key.dataset.steer)
+ }
+ function takeControl(on){
+  held.clear()
+  if(on){
+   const p=route.at(ms)
+   if(!p||ms===end||view!==screen||!demo)return
+   pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:alpine?140:65,altitude:Number(screen.dataset.eye)||1000}
+   touring=false
+   scaleMap(true)
+  }else pilot=null
+  paintMap=mapCenter=null
+  box.classList.toggle('manual',!!pilot)
+  manual.textContent=pilot?'归航 G':'自由飞 G'
+  manual.setAttribute('aria-pressed',String(!!pilot))
+  readout.hidden=!pilot
+  lowKey.hidden=!!pilot||!demo||alpine||view!==screen
+  if(render&&intro.hidden){view.focus();redraw()}
+ }
+ manual.onclick=()=>takeControl(!pilot)
+ box.addEventListener('keyup',e=>held.delete(e.code))
+ window.addEventListener('blur',()=>held.clear())
+ document.addEventListener('visibilitychange',()=>held.clear())
  let low=false,descent=0
  const lowKey=$('lowFlight')
  function lowFlight(on){
@@ -53,21 +84,26 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   $('mapScale').setAttribute('aria-label',on?'查看全程':'放大附近航线')
  }
  $('mapScale').onclick=()=>{
-  scaleMap(!zoom);updateMap(route.at(ms),ms,Infinity);view.focus()
+  scaleMap(!zoom);updateMap(pilot||route.at(ms),ms,Infinity);view.focus()
  }
  function setMap(on){
   map.hidden=!on
   $('mapKey').setAttribute('aria-expanded',String(on))
   if(on){
-   paintMap??=makeInset($('insetPlot'),points,route,world,alpine)
-   updateMap(route.at(ms),ms,Infinity)
+
+   updateMap(pilot||route.at(ms),ms,Infinity)
   }
  }
  function updateMap(p,stamp,now){
   if(map.hidden||running&&now-lastMap<100)return
   lastMap=Number.isFinite(now)?now:-Infinity
+  if(pilot&&(!mapCenter||Math.max(Math.abs(p.lat-mapCenter.lat),Math.abs(p.lon-mapCenter.lon))>(alpine ? .04:.09))){
+   mapCenter={lat:p.lat,lon:p.lon}
+   paintMap=null
+  }
+  paintMap??=makeInset($('insetPlot'),points,route,world,alpine,mapCenter)
   paintMap(p,stamp,zoom)
-  $('insetText').textContent=p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失'
+  $('insetText').textContent=pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失'
  }
  function setHelp(on){
   if(on===!help.hidden)return
@@ -77,7 +113,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    setMap(false)
    resume=running
    if(running)play(false)
-   $('cameraKeys').hidden=playingGame||view!==screen
+   $('cameraKeys').hidden=view!==screen
    $('gameKeys').hidden=!playingGame
    $('hideKeys').hidden=playingGame
    $('helpClose').focus()
@@ -97,7 +133,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  $('quickPause').onclick=()=>{toggle.click();view.focus()}
  const intro=$('passageIntro')
  const album=fieldAlbum(intro,tools,redraw,entry=>{
-  const v=entry.viewpoint
+  const v=entry.viewpoint;takeControl(false)
   wasRunning=false;leave();play(false)
   ms=entry.ms;touring=false
   if(view===screen){
@@ -128,12 +164,16 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   else if(!map.hidden)setMap(false)
   else leave()
  }
- function play(on){clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){held.clear();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';sound?.update(on&&audible&&!document.hidden);toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   if(!intro.hidden)return
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
   descent+=((low?1:0)-descent)*(1-Math.exp(-step.seconds*1.5))
-  ms=Math.min(end,ms+step.travel)
+  if(pilot){
+   pilot.elapsed+=step.seconds*1000
+   steerFlight(pilot,held,step.seconds,alpine)
+  }
+  else ms=Math.min(end,ms+step.travel)
   if(touring&&!steady.matches){
    const camera=tourShot((ms-start)/(end-start))
    if(alpine){camera[0]*=.35;camera[1]=Math.max(-.19,camera[1]-.048)}
@@ -146,23 +186,30 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   tools.hidden=ms===end
   if(ms===end)dismissTools()
   const stamp=Math.round(ms),p=route.at(stamp)
+  if(pilot&&p)Object.assign(p,pilot,{manual:true,sun:solar(stamp+pilot.elapsed,pilot.lat,pilot.lon)})
   updateMap(p,stamp,now)
   // 全屏观景不重绘隐藏的高程图，恢复仪表或抵达终点时立即同步。
-  const panel=!playingGame&&!box.classList.contains('view-only')
+  const panel=!pilot&&!playingGame&&!box.classList.contains('view-only')
   if(panel)log(stamp)
   if(p){p.ms=stamp;p.effort=flightEffort(points,stamp);p.cameraHeight=flightProfile(points,stamp)}
   view.style.visibility=p?'visible':'hidden'
   if(p){
-   if(playingGame)game.paint(p,step.seconds,(ms-start)/(end-start),running)
+   if(pilot){p.ms+=pilot.elapsed;p.effort=pilot.effort}
+   else if(playingGame)game.paint(p,step.seconds,(ms-start)/(end-start),running)
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=companions;p.side=side;p.range=range
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
    const cover=render(p,step.seconds,0,pitch,step.seconds)
    if(album.requested){
-    const kind=(demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
+    const kind=(pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
     // 只恢复观察模式；游戏进度与体力不可被照片倒带。
-    album.record(view,stamp,kind,playingGame?null:{side,pitch,range,low,descent,escort:companions})
+    album.record(view,stamp,kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions})
    }
+   if(pilot){
+    pilot.altitude=p.altitude
+    readout.textContent=(pilot.edge?'地图边缘 · 请转向':p.avoid?'前方地势升高 · 自动拉升':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(p.speed)+' 米/秒'
+    screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,p.speed,p.clearance].join(',')
+   }else delete screen.dataset.flight
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    if(panel){
     const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
@@ -206,18 +253,18 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(!running)redraw()
  }
  screen.onpointerdown=e=>{
-  if(playingGame||!e.isPrimary)return
+  if(!e.isPrimary)return
+  screen.focus()
   drag={x:e.clientX,y:e.clientY};screen.setPointerCapture(e.pointerId)
  }
  screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{if(e.isPrimary)drag=null}
  screen.onpointermove=e=>{
-  if(playingGame||!drag||!e.isPrimary)return
-  rig.drag((e.clientX-drag.x)*3/innerWidth,(e.clientY-drag.y)*.65/innerHeight)
+  if(!drag||!e.isPrimary)return
+  rig.drag((e.clientX-drag.x)*5/innerWidth,(e.clientY-drag.y)/innerHeight,true)
   drag={x:e.clientX,y:e.clientY};custom()
  }
  screen.onwheel=e=>{
   e.preventDefault()
-  if(playingGame)return
   rig.zoom(Math.exp(Math.sign(e.deltaY)*.1));custom()
  }
  box.onkeydown=e=>{
@@ -234,8 +281,18 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(ms!==end&&(e.key==='?'||e.code==='Slash')){$('helpKey').click();return}
   if(!help.hidden)return
   if(e.code==='KeyP'&&!tools.hidden){e.preventDefault();album.take.click();return}
+  if(!manual.hidden&&ms!==end){
+   if(e.code==='KeyG'){manual.click();return}
+   if(['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE'].includes(e.code)){
+    e.preventDefault()
+    if(!pilot)takeControl(true)
+    if(pilot)held.add(e.code)
+    return
+   }
+  }
   if(e.code==='KeyL'&&!lowKey.hidden&&ms!==end){lowKey.click();return}
-  if(e.code==='KeyR'&&!playingGame&&view===screen){$('resetView').click();return}
+  if(e.code==='KeyR'&&view===screen){$('resetView').click();return}
+  if(pilot&&e.code==='Space'){e.preventDefault();toggle.click();return}
   if(playingGame){
    if(e.code==='Space'&&e.target===view){e.preventDefault();$('flockPause').click()}
    return
@@ -254,7 +311,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   if(nextAlpine!==alpine||mapOnly!==(view!==screen)){
    world?.dispose?.();world=null;view=screen
   }
-  album.newTrip();render=null;record=null
+  album.newTrip();render=null;takeControl(false);record=null
   game.hide();box.classList.remove('piloting','menu-open','view-only')
   intro.hidden=true;screen.hidden=$('mapCanvas').hidden=true
   $('journeyReport').hidden=true;$('passageControls').hidden=true
@@ -274,7 +331,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   play(!running);view.focus();redraw()
  }
  $('flockAgain').onclick=()=>{
-  lowFlight(false);descent=0;game.reset();ms=start;play(true);view.focus();redraw()
+  takeControl(false);lowFlight(false);descent=0;game.reset();ms=start;play(true);view.focus();redraw()
  }
  const input=$('passageFile')
  input.onchange=()=>{if(input.files[0])choose('track',input.files[0])}
@@ -329,6 +386,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
     game.reset();box.classList.add('piloting')
 
    }
+   manual.hidden=!demo||view!==screen
    lowKey.hidden=!demo||alpine||view!==screen
    air.hidden=false
    escort.hidden=shot.hidden=view!==screen
