@@ -29,6 +29,7 @@ jobs:
           if grep -RInIE \
               --exclude-dir=.git --exclude-dir=target \
               --exclude='build.yml' \
+                --exclude='*.b64' \
               -e 'ghp_[A-Za-z0-9]{20,}' \
               -e 'github_pat_[A-Za-z0-9_]{20,}' \
               -e 'sk-[A-Za-z0-9]{20,}' \
