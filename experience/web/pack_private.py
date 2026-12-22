@@ -1,7 +1,7 @@
 """--demo 生成无定位档案的教学版。传入私人档案时禁止分享输出。"""
 from pathlib import Path
 from base64 import b64encode
-import json, sys, hashlib, re
+import gzip, json, sys, hashlib, re
 
 web=Path(__file__).resolve().parent
 studio=web.parent/'flight-studio'
@@ -31,7 +31,12 @@ for path in files:
             code=code.replace(prefix+other.name,name(other))
     code=code.replace("new URL('land.png',import.meta.url).href","globalThis.maps.land")
     code=code.replace("new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href","globalThis.maps[s]")
-    code=code.replace("new URL('./models/'+id+'.glb',import.meta.url).href","globalThis.maps.bird")
+    if path==studio/'flock.js':
+        model_url="new URL('./models/'+id+'.glb',import.meta.url).href"
+        load_call='new GLTFLoader().loadAsync('+model_url+')'
+        if code.count(load_call)!=1:raise ValueError('recheck packaged GLTFLoader entry point')
+        if public:code=code.replace(load_call,'new GLTFLoader().parseAsync(await globalThis.tidalBirdBytes(),"")')
+        else:code=code.replace(model_url,'globalThis.maps.bird')
     imports[name(path)]=uri(code.encode(),'text/javascript')
 # Public area extras must not enlarge private trace packs. The browser
 # already uses lossless WebP for forest. Only the container changes here.
@@ -81,11 +86,14 @@ if public:
     maps['village']=uri((web/'tutorial-villages.glb.gz').read_bytes(),'application/gzip')
 maps['woodland']=uri((web/'woodland.webp').read_bytes(),'image/webp')
 maps['wingmate']=uri((web/'wingmate.idx').read_bytes(),'application/octet-stream')
-# A teaching package may request a detailed region without duplicating the uncompressed
-# 4 MB bird and exceeding a decimal 20 MB file. The original GLB bytes are untouched.
+# All public packs store the original GLB only once, with lossless transport encoding.
 bird=(studio/'models/white-fronted-goose.glb').read_bytes()
-if terrain_args:
-    import gzip
+if public:
+    # parseAsync receives a self-contained GLB, never an implicit external dependency.
+    gltf=json.loads(bird[20:20+int.from_bytes(bird[12:16],'little')])
+    if any('uri' in a for kind in ('buffers','images') for a in gltf.get(kind,[])):raise ValueError('external URI in offline bird')
+    imports['tidal-offline-bird']=uri((web/'offline-bird.mjs').read_bytes(),'text/javascript')
+    imports['tidal-fflate-gunzip']=uri((web/'vendor/fflate-gunzip-0.8.4.mjs').read_bytes(),'text/javascript')
     maps['packedBird']=uri(gzip.compress(bird,compresslevel=9,mtime=0),'application/gzip')
 else:maps['bird']=uri(bird,'model/gltf-binary')
 src=(web/'index.html').read_text()
@@ -96,10 +104,11 @@ js=excerpt('const FIRST=','// 仅保留旧版研究工具源码')
 doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>潮汐重影 · 3104 私人离线版</title>
 <style>body{margin:0;background:#081323}button,select{font:inherit}*{box-sizing:border-box}</style>'''
 doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
+if public:doc+='<!-- '+(web/'vendor/fflate-LICENSE.txt').read_text()+' -->'
 doc+='<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>'+ui
 doc+='<script type="module">import {startPassage} from "tidal-passage-ui.js";globalThis.maps='+json.dumps(maps)+';'
-if terrain_args:
-    doc+="const src=await fetch(globalThis.maps.packedBird);const rawBird=await new Response(src.body.pipeThrough(new DecompressionStream('gzip'))).blob();globalThis.maps.bird=URL.createObjectURL(rawBird);delete globalThis.maps.packedBird;"
+if public:
+    doc+='import {packedBirdBytes} from "tidal-offline-bird";globalThis.tidalBirdBytes=packedBirdBytes(globalThis.maps,'+str(len(bird))+');'
 doc+=js
 if public:
     doc=doc.replace('3104 私人离线版','秋迁伴飞 · 教学版')
