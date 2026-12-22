@@ -266,10 +266,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             - value_noise((world.xz - vec2<f32>(mtap, 0.0)) * 1.45);
     let mnz = value_noise((world.xz + vec2<f32>(0.0, mtap)) * 1.45)
             - value_noise((world.xz - vec2<f32>(0.0, mtap)) * 1.45);
+    // V23: Biome geomorphology micro-relief (wind-rippled dunes, permafrost polygons, karst strata)
+    let arid_w = clamp(biome.bounce_and_tint.w * 3.2, 0.0, 1.0);
+    let dune_phase = world.x * 0.28 + world.z * 0.16 + value_noise(world.xz * 0.025) * 3.8;
+    let dune_grad = cos(dune_phase) * 0.12 * arid_w;
+    let strata_n = sin(world.y * 2.6 + value_noise(world.xz * 0.08) * 2.2) * 0.10 * smoothstep(SLOPE_GENTLE, SLOPE_ROCK, slope);
     let normal = normalize(normal0
-        + vec3<f32>(nx * (NORMAL_JITTER * 1.65) + mnx * 0.085 * micro_aa,
+        + vec3<f32>(nx * (NORMAL_JITTER * 1.65) + mnx * 0.085 * micro_aa + dune_grad + strata_n,
                     0.0,
-                    nz * (NORMAL_JITTER * 1.65) + mnz * 0.085 * micro_aa));
+                    nz * (NORMAL_JITTER * 1.65) + mnz * 0.085 * micro_aa + dune_grad * 0.55));
 
     // ---- 材质调色（近似线性 albedo；视觉参数，非实测土地覆盖） ---------------
     // V18: Multi-biome data-driven 4-band ground palette
@@ -313,6 +318,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     albedo = mix(albedo, wetland, clamp(visual_wetness * 0.76 + (1.0 - smoothstep(0.22, 0.48, macro_b)) * visual_wetness * 0.24, 0.0, 1.0));
     albedo = mix(albedo, shallow, pale_band * 0.78);
     albedo = mix(albedo, rock, rock_factor);
+    // V23: Geological strata banding on exposed cliffs (Alpine/Adriatic/Egypt)
+    let strata_band = 0.5 + 0.5 * sin(world.y * 2.4 + macro_a * 3.0);
+    albedo = mix(albedo, albedo * mix(0.84, 1.14, strata_band), rock_factor * 0.45);
+    // V23: Arctic ice-wedge polygon ridges (~14 m) & Wadden sinuous tidal rivulets
+    let poly_a = abs(value_noise(world.xz * 0.075) * 2.0 - 1.0);
+    let poly_b = abs(value_noise(world.xz * 0.075 + vec2<f32>(19.4, -13.7)) * 2.0 - 1.0);
+    let poly_crack = (1.0 - smoothstep(0.0, 0.16, min(poly_a, poly_b))) * (1.0 - arid_strength) * (1.0 - rock_factor);
+    let rivulet = (1.0 - smoothstep(0.0, 0.14, abs(value_noise(world.xz * 0.055 + vec2<f32>(macro_a * 1.8, -macro_b * 1.4)) * 2.0 - 1.0))) * visual_wetness;
+    albedo = mix(albedo, wetland * 0.72, clamp(poly_crack * 0.22 + rivulet * 0.45, 0.0, 0.65));
     // High-altitude snow dusting when biome.ground_high is snow-bright (Alpine Pass)
     let snow_cap_enable = smoothstep(0.66, 0.78, biome.ground_high.b);
     let snow_mask = snow_cap_enable * smoothstep(band_high - 4.0, band_rock + 6.0, height) * (1.0 - smoothstep(SLOPE_STEEP, SLOPE_ROCK * 1.4, slope));
