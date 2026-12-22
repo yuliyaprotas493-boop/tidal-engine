@@ -16,10 +16,47 @@
 .aside{margin:0 auto;width:min(100%,1080px)}
 #v1bar{position:static!important;margin:0 auto!important;width:min(100%,1080px);border:0!important;border-radius:0!important}
 @media(max-width:640px){.workspace .visual{width:100%}.intro-actions{margin:0}}
-</style></head><body>
+body.game-mode{overflow:hidden;background:#081014}
+body.game-mode .top,body.game-mode .intro,body.game-mode .aside,body.game-mode .replay,body.game-mode .foot,body.game-mode #v1bar{display:none!important}
+body.game-mode .wrap{max-width:none;padding:0;margin:0}
+body.game-mode .workspace{display:block;margin:0}
+body.game-mode .visual{position:fixed;inset:0;width:100vw;height:100vh;aspect-ratio:auto;border:none;border-radius:0}
+.game-hud-tl{position:absolute;top:14px;left:14px;z-index:12;display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+.role-bar{display:flex;gap:6px;padding:5px;border-radius:999px;background:rgba(10,18,24,.64);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14)}
+.role-btn{border:none;background:transparent;color:#d6e4ec;font-size:12px;padding:5px 11px;border-radius:999px;cursor:pointer;transition:.15s}
+.role-btn.active{background:#38bdf8;color:#06121a;font-weight:700}
+.stamina-wrap{display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:10px;background:rgba(10,18,24,.58);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);font-size:11px;color:#cfe2ec}
+.stamina-bar{width:110px;height:6px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+.stamina-fill{height:100%;width:100%;background:linear-gradient(90deg,#38bdf8,#34d399);transition:width .12s}
+.minimap-box{position:absolute;top:14px;right:14px;z-index:12;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:auto}
+#ecoMinimap{width:164px;height:164px;border-radius:50%;background:rgba(7,15,20,.72);backdrop-filter:blur(10px);border:1.5px solid rgba(125,211,252,.35);box-shadow:0 8px 28px rgba(0,0,0,.45)}
+.minimap-meta{font-size:11px;color:#d8eef8;background:rgba(7,15,20,.68);padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(8px);white-space:nowrap}
+.game-hud-bl{position:absolute;bottom:14px;left:14px;z-index:12;display:flex;gap:6px;align-items:center;pointer-events:auto}
+.hud-pill{border:1px solid rgba(255,255,255,.18);background:rgba(10,18,24,.66);color:#e2f1f8;font-size:12px;padding:6px 12px;border-radius:999px;cursor:pointer;backdrop-filter:blur(8px)}
+.hud-pill:hover{background:rgba(56,189,248,.24)}
+</style></head><body class="game-mode">
 <header class="top"><div class="brand"><span class="mark"></span><div><strong>TIDAL GHOSTS</strong><br><small>FIELD ENGINE · M1.5</small></div></div><div class="top-meta"><span><i class="led" id="engineLed"></i><span id="engineState">INITIALIZING</span></span><span>WASM / WGPU</span><span>BUILD 0.1</span></div></header>
 <main class="wrap"><div class="intro"><div><div class="eyebrow">TIDAL ENGINE / RESEARCH FIELD LAB</div><h1 id="pageTitle">北卡累利阿 · 草甸</h1></div><div class="intro-actions"><div class="mode-tabs" role="group" aria-label="场景模式"><button id="fieldMode" class="mode-btn active" aria-pressed="true">芬兰观测点</button><button id="scope" class="mode-btn" disabled aria-pressed="false">望远镜 3×</button><a class="mode-btn" href="../atlas/web/" style="text-decoration:none">区域航览</a><button id="soarMode" class="mode-btn" disabled aria-pressed="false">自由飞翔 (F)</button><button id="cruiseMode" class="mode-btn" disabled aria-pressed="false">自动迁徙巡航</button><button id="flockPhase" class="mode-btn" disabled title="点击切到下一生态阶段">雁群：巡航结队</button><button id="flockDisturb" class="mode-btn" disabled title="触发群体警戒与集体起飞">惊扰起飞</button><button id="flightMode" class="mode-btn" disabled aria-pressed="false">伴飞 3104</button></div><p id="renderInfo">Loading Rust WebGPU renderer…</p></div></div>
-<div class="workspace"><section class="visual"><canvas id="scene" aria-label="实时 WebGPU 芬兰环境场景"></canvas><div class="hud-top"><span class="chip" id="sceneBadge">LIVE FIELD · REAL DEM 129 × 129</span><span class="chip" id="qualityChip">LOW · 1280 × 720</span></div><div class="cross"></div><div class="hud-bottom"><span class="viewname" id="viewName">Observation point / 01</span><span class="telemetry" id="telemetry">CAM 00.00 · 01.62 · 03.00<br>FRAME -- ms</span></div></section>
+<div class="workspace"><section class="visual"><canvas id="scene" aria-label="实时 WebGPU 芬兰环境场景"></canvas>
+<div class="game-hud-tl">
+ <div class="role-bar" id="roleBar" role="group" aria-label="角色选择">
+  <button class="role-btn active" data-role="0">🔭 观测者</button>
+  <button class="role-btn" data-role="1">🪿 白额雁</button>
+  <button class="role-btn" data-role="2">🦅 毛脚鵟</button>
+ </div>
+ <div class="stamina-wrap"><span id="roleTip">地面潜行</span><div class="stamina-bar"><div class="stamina-fill" id="staminaFill"></div></div><span id="energyTxt">雁群 72%</span></div>
+</div>
+<div class="minimap-box">
+ <canvas id="ecoMinimap" width="164" height="164" aria-label="实时生态雷达小地图"></canvas>
+ <div class="minimap-meta" id="minimapMeta">生态初始化…</div>
+</div>
+<div class="game-hud-bl">
+ <button id="hudTogglePanel" class="hud-pill" title="快捷键 Tab 切换科研与3104面板">⚙ 面板 (Tab)</button>
+ <button id="hudNextPhase" class="hud-pill">⏩ 下一生态阶段</button>
+ <button id="hudDisturb" class="hud-pill">⚡ 惊扰起飞</button>
+ <button id="hudNextBiome" class="hud-pill">🌍 切换群系</button>
+</div>
+<div class="hud-top" style="top:auto;bottom:52px;left:14px"><span class="chip" id="sceneBadge">LIVE FIELD · REAL DEM 129 × 129</span><span class="chip" id="qualityChip">LOW · 1280 × 720</span></div><div class="cross"></div><div class="hud-bottom"><span class="viewname" id="viewName">Observation point / 01</span><span class="telemetry" id="telemetry">CAM 00.00 · 01.62 · 03.00<br>FRAME -- ms</span></div></section>
 <aside class="aside"><div class="aside-head"><div><div class="eyebrow">FIELD NOTE 01 / ILLUSTRATIVE</div><h2 id="locationTitle">North Karelia</h2></div><div class="coord" id="fieldCoord">62°19′ N<br>30°14′ E</div></div><p class="description" id="sceneDescription">A 9.13 km real-DEM crop (129 × 129 terrarium samples, raw metres 78.78–161.20 m) shown at native elevation: a meadow slope above a lake whose horizontal water surface sits at world y = 79.30 m (visual level, not surveyed). Birches, a timber barn, an observation post and the goose flock are illustrative props; not a surveyed wildlife site.</p><div class="mode-note" id="modeNote">Real DEM 129 × 129 raw metres · props, water level &amp; flow are visual parameters.</div><div class="fact-grid"><div class="fact"><label>Ground tile</label><strong>9.13 × 9.13 km</strong></div><div class="fact"><label id="cameraLabel">Eye height</label><strong id="cameraMeasure">1.62 m</strong></div><div class="fact"><label>DEM grid</label><strong>129 × 129</strong></div><div class="fact"><label>Renderer</label><strong id="backend">WebGPU / pending</strong></div></div><section class="dem-panel"><div class="section-title"><span>Real DEM / Martini RTIN</span><button id="demRun" class="btn">RUN WASM CHECK</button><span id="demState">READY</span></div><div class="dem-meta" id="demMeta">Terrarium · 129 × 129 · ~71.3 m samples · regional 9.13 km crop</div><div id="demRows" class="dem-rows">Click RUN to compute all six RTIN thresholds.</div><div class="dem-foot">Input-grid interpolation error only; XY + index bytes exclude height/material. 3104 remains a separate geographic mode.</div></section><div class="section-title"><span>Flyway Biomes (8 Regions)</span><span>KEYS 1–8</span></div><div id="biomeBar" class="actions" style="margin-bottom:10px"><button class="btn active" data-biome="0">01 芬兰湿地</button><button class="btn" data-biome="1">02 北极苔原</button><button class="btn" data-biome="2">03 亚得里亚海</button><button class="btn" data-biome="3">04 黎凡特裂谷</button><button class="btn" data-biome="4">05 埃及绿洲</button><button class="btn" data-biome="5">06 瓦登海滩涂</button><button class="btn" data-biome="6">07 阿尔卑斯山口</button><button class="btn" data-biome="7">08 萨赫勒湿地</button></div><div class="section-title"><span>Flyway Latitude Blend</span><strong id="latLabel">62.3°N · 01 芬兰湿地</strong></div><input id="flywayLat" class="slider" type="range" min="150" max="700" value="623"><div class="range-labels"><span>15°N 萨赫勒</span><span>46°N 阿尔卑斯</span><span>70°N 北极</span></div><div class="section-title"><span id="sunModeLabel">Sun phase / A-B</span><strong id="sunLabel">GOLDEN · 16:00</strong></div><input id="sun" class="slider" type="range" min="0" max="100" value="76"><div class="range-labels"><span>05:00</span><span>12:00</span><span>19:00</span></div><div class="section-title"><span>View position</span><span>W A S D · ARROWS</span></div><div class="keyline"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span><span>drag look · WASD move · Q/E altitude · F soar</span></div><div class="controls"><div class="actions"><button id="reset" class="btn primary">RESET VIEW</button><button id="low720" class="btn">720P LOW</button><button id="full1080" class="btn">1080P</button><button id="togglePerf" class="btn">MEASURE FPS</button></div></div></aside></div>
 <section class="replay"><div><div class="eyebrow">INDEPENDENT HISTORY · S04 / 3104</div><div class="replay-title">One night, a goose.</div><div class="replay-sub">2014-09-30 → 2014-10-01 UTC · 3104</div>
 <label for="trackFile" class="note">加载本地 3104 文件（23 点；文件不会上传）</label>
@@ -235,10 +272,66 @@ function toggleScope(on) {
 $('scope').onclick=()=>toggleScope($('scope').getAttribute('aria-pressed')!=='true');
 $('fieldMode').onclick=()=>{toggleScope(false);setSceneMode(false)};$('flightMode').onclick=()=>setSceneMode(true);$('reset').onclick=()=>{toggleScope(false);setSoar(false);setSceneMode(false);engine?.reset_view()};$('low720').onclick=()=>{engine?.set_resolution(1280,720);$('qualityChip').textContent='LOW · 1280 × 720'};$('full1080').onclick=()=>{engine?.set_resolution(1920,1080);$('qualityChip').textContent='HIGH · 1920 × 1080'};$('sun').oninput=e=>{let v=+e.target.value/100;$('sunLabel').textContent=(flightMode?'示意光照 · ':'DAYLIGHT · ')+String(Math.round(5+v*14)).padStart(2,'0')+':00';engine?.set_sun_phase(v)};$('togglePerf').onclick=()=>{measure=true;perfStart=performance.now();frameTimes=[];lastFrame=0;$('togglePerf').textContent='MEASURING 60 S'};
 let lookYaw=0,lookPitch=0,dragId=null,dragX=0,dragY=0;const sceneCanvas=$('scene');sceneCanvas.addEventListener('pointerdown',e=>{if(!engine||flightMode||dragId!==null||(e.pointerType==='mouse'&&e.button!==0))return;try{let m=JSON.parse(engine.metrics_json());lookYaw=m.yaw;lookPitch=m.pitch}catch(_){}dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;sceneCanvas.setPointerCapture(e.pointerId);sceneCanvas.classList.add('dragging');e.preventDefault()});sceneCanvas.addEventListener('pointermove',e=>{if(e.pointerId!==dragId||!engine)return;let dx=e.clientX-dragX,dy=e.clientY-dragY;dragX=e.clientX;dragY=e.clientY;const sensitivity=0.005/(document.getElementById('scope').classList.contains('active')?3:1);lookYaw-=dx*sensitivity;lookPitch=Math.max(-1.4,Math.min(1.4,lookPitch-dy*sensitivity));engine.set_look?.(lookYaw,lookPitch)});function endDrag(e){if(e.pointerId!==dragId)return;dragId=null;sceneCanvas.classList.remove('dragging')}sceneCanvas.addEventListener('pointerup',endDrag);sceneCanvas.addEventListener('pointercancel',endDrag);sceneCanvas.addEventListener('lostpointercapture',endDrag);window.addEventListener('blur',()=>{dragId=null;sceneCanvas.classList.remove('dragging')});
-let pressed=new Set(),soaring=false,cruising=false;function setSoar(on){soaring=!!on;if(!soaring)cruising=false;engine?.set_soaring_mode?.(soaring);$('soarMode')?.classList.toggle('active',soaring);$('soarMode')?.setAttribute('aria-pressed',String(soaring));$('cruiseMode')?.classList.toggle('active',cruising);$('cruiseMode')?.setAttribute('aria-pressed',String(cruising));if(!flightMode){$('cameraLabel').textContent=soaring?'Soaring AGL':'Eye height';$('cameraMeasure').textContent=soaring?'22 m · 鸟瞰':'1.62 m'}}function setCruise(on){cruising=!!on;if(cruising){soaring=true;if(flightMode)setSceneMode(false)}engine?.set_flyway_cruise?.(cruising);$('soarMode')?.classList.toggle('active',soaring);$('soarMode')?.setAttribute('aria-pressed',String(soaring));$('cruiseMode')?.classList.toggle('active',cruising);$('cruiseMode')?.setAttribute('aria-pressed',String(cruising))}function setControls(){if(engine){if(flightMode){engine.set_input(0,0,0);engine.set_fly_vertical?.(0);return}engine.set_input((pressed.has('w')||pressed.has('arrowup')?1:0)-(pressed.has('s')||pressed.has('arrowdown')?1:0),(pressed.has('d')?1:0)-(pressed.has('a')?1:0),(pressed.has('arrowright')?1:0)-(pressed.has('arrowleft')?1:0));engine.set_fly_vertical?.((pressed.has('e')||pressed.has(' ')?1:0)-(pressed.has('q')||pressed.has('shift')?1:0))}}window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;let k=e.key.toLowerCase();if(k==='f'){e.preventDefault();setSoar(!soaring);return}if(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k);setControls()}});window.addEventListener('keyup',e=>{pressed.delete(e.key.toLowerCase());setControls()});window.addEventListener('blur',()=>{pressed.clear();setControls()});window.addEventListener('resize',()=>renderRoute());
+let pressed=new Set(),soaring=false,cruising=false,currentBiomeIdx=0;
+function drawEcoMinimap(r){
+ const c=$('ecoMinimap');if(!c||!r||!r.player)return;
+ const ctx=c.getContext('2d'),w=c.width,h=c.height,cx=w/2,cy=h/2,scale=1.18;
+ ctx.clearRect(0,0,w,h);
+ ctx.strokeStyle='rgba(125,211,252,0.18)';ctx.lineWidth=1;
+ for(const rad of [30,60]){ctx.beginPath();ctx.arc(cx,cy,rad*scale,0,Math.PI*2);ctx.stroke();}
+ ctx.beginPath();ctx.moveTo(cx,6);ctx.lineTo(cx,h-6);ctx.moveTo(6,cy);ctx.lineTo(w-6,cy);ctx.stroke();
+ ctx.fillStyle='rgba(186,230,253,0.75)';ctx.font='bold 10px sans-serif';ctx.textAlign='center';
+ ctx.fillText('N',cx,14);ctx.fillText('S',cx,h-6);
+ const [px,pz,pyaw]=r.player;
+ const toMap=(x,z)=>[cx+(x-px)*scale,cy+(z-pz)*scale];
+ // Wetland landing zone ring
+ if(r.wetland){
+  const [wx,wy]=toMap(r.wetland[0],r.wetland[1]);
+  ctx.save();ctx.setLineDash([3,3]);ctx.strokeStyle='rgba(52,211,153,0.75)';ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.arc(wx,wy,11,0,Math.PI*2);ctx.stroke();ctx.restore();
+ }
+ // 8 live flock birds
+ const birdCol=r.phase==='alert'?'#fbbf24':r.phase==='foraging'?'#34d399':r.phase==='collective_takeoff'?'#f8fafc':'#38bdf8';
+ if(Array.isArray(r.birds)){
+  for(const b of r.birds){
+   const [bx,by]=toMap(b[0],b[1]);
+   ctx.fillStyle=b[2]?'#34d399':birdCol;
+   ctx.beginPath();ctx.arc(bx,by,3.1,0,Math.PI*2);ctx.fill();
+  }
+ }
+ // Patrolling raptor predator
+ if(r.raptor){
+  const [rx,ry]=toMap(r.raptor[0],r.raptor[1]);
+  ctx.fillStyle='#ef4444';ctx.beginPath();ctx.arc(rx,ry,r.raptor[2]?4.6:3.5,0,Math.PI*2);ctx.fill();
+  if(r.raptor[2]){ctx.strokeStyle='rgba(239,68,68,0.65)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(rx,ry,9,0,Math.PI*2);ctx.stroke();}
+ }
+ // Player FOV cone + dot
+ const fwdX=-Math.sin(pyaw),fwdY=-Math.cos(pyaw);
+ const ang=Math.atan2(fwdY,fwdX);
+ ctx.fillStyle='rgba(255,255,255,0.18)';ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,26,ang-0.45,ang+0.45);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(cx,cy,4,0,Math.PI*2);ctx.fill();
+ // Update meta + stamina
+ if($('staminaFill'))$('staminaFill').style.width=Math.round((r.stamina??1)*100)+'%';
+ if($('energyTxt'))$('energyTxt').textContent='雁群 '+Math.round((r.energy??0.7)*100)+'%';
+ if($('minimapMeta'))$('minimapMeta').textContent=r.label_zh+(r.raptor?.[2]?' · 🦅猛禽俯冲!':'');
+}
+function setRole(roleIdx){
+ engine?.set_player_role?.(roleIdx);
+ soaring=roleIdx>0;
+ document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.classList.toggle('active',+b.dataset.role===roleIdx));
+ const tips=['地面潜行 · 靠近惊飞','白额雁 · E爬升/滑翔回体','毛脚鵟 · 低空掠过惊飞雁群'];
+ if($('roleTip'))$('roleTip').textContent=tips[roleIdx]||tips[0];
+}
+function setSoar(on){soaring=!!on;if(!soaring)cruising=false;engine?.set_soaring_mode?.(soaring);$('soarMode')?.classList.toggle('active',soaring);$('soarMode')?.setAttribute('aria-pressed',String(soaring));$('cruiseMode')?.classList.toggle('active',cruising);$('cruiseMode')?.setAttribute('aria-pressed',String(cruising));if(!flightMode){$('cameraLabel').textContent=soaring?'Soaring AGL':'Eye height';$('cameraMeasure').textContent=soaring?'22 m · 鸟瞰':'1.62 m'}}function setCruise(on){cruising=!!on;if(cruising){soaring=true;if(flightMode)setSceneMode(false)}engine?.set_flyway_cruise?.(cruising);$('soarMode')?.classList.toggle('active',soaring);$('soarMode')?.setAttribute('aria-pressed',String(soaring));$('cruiseMode')?.classList.toggle('active',cruising);$('cruiseMode')?.setAttribute('aria-pressed',String(cruising))}function setControls(){if(engine){if(flightMode){engine.set_input(0,0,0);engine.set_fly_vertical?.(0);return}engine.set_input((pressed.has('w')||pressed.has('arrowup')?1:0)-(pressed.has('s')||pressed.has('arrowdown')?1:0),(pressed.has('d')?1:0)-(pressed.has('a')?1:0),(pressed.has('arrowright')?1:0)-(pressed.has('arrowleft')?1:0));engine.set_fly_vertical?.((pressed.has('e')||pressed.has(' ')?1:0)-(pressed.has('q')||pressed.has('shift')?1:0))}}window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;let k=e.key.toLowerCase();if(k==='tab'){e.preventDefault();document.body.classList.toggle('game-mode');return}if(k==='f'){e.preventDefault();setSoar(!soaring);return}if(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k);setControls()}});window.addEventListener('keyup',e=>{pressed.delete(e.key.toLowerCase());setControls()});window.addEventListener('blur',()=>{pressed.clear();setControls()});window.addEventListener('resize',()=>renderRoute());
 async function boot(){
  try{
   const __b64=async u=>{const t=await (await fetch(u)).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};const m=await import('./pkg/tidal_engine.js');await m.default(await __b64('./pkg/tidal_engine_bg.wasm.b64'));await m.start($('scene'));engine=m;window.__tidal=m;$('scope').disabled=false;$('soarMode').disabled=false;$('cruiseMode').disabled=false;$('flockPhase').disabled=false;$('flockDisturb').disabled=false;$('soarMode').onclick=()=>setSoar(!soaring);$('cruiseMode').onclick=()=>setCruise(!cruising);$('flockPhase').onclick=()=>engine?.flock_next_phase?.();$('flockDisturb').onclick=()=>engine?.flock_disturb?.();
+  document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.onclick=()=>setRole(+b.dataset.role));
+  $('hudTogglePanel').onclick=()=>document.body.classList.toggle('game-mode');
+  $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
+  $('hudDisturb').onclick=()=>engine?.flock_disturb?.();
+  $('hudNextBiome').onclick=()=>{currentBiomeIdx=(currentBiomeIdx+1)%8;engine?.set_biome?.(currentBiomeIdx)};
+  setInterval(()=>{if(engine&&!flightMode&&engine.ecology_radar_json){try{drawEcoMinimap(JSON.parse(engine.ecology_radar_json()))}catch(_){}}},120);
   const BIOME_META=[
   {slug:'finland',lat:62.32,zh:'01 芬兰湿地',title:'北卡累利阿 · 草甸',loc:'North Karelia',coord:'62°19′ N<br>30°14′ E',desc:'A 9.13 km real-DEM crop shown at native elevation: Nordic boreal wetland, meadow slope, red barn, birches, and marsh pools.'},
   {slug:'tundra',lat:69.08,zh:'02 北极苔原',title:'科尔古耶夫 · 北极苔原',loc:'Kolguev Tundra',coord:'69°05′ N<br>49°15′ E',desc:'Arctic Barents Sea goose breeding tundra: polygonal permafrost meltwater pools, dwarf birch & lichen cushions, driftwood sea-ice, and frost boulders.'},

@@ -135,6 +135,8 @@ struct Engine {
     use_real_sky_utc: bool,
     sky_utc_ms: i64,
     world_origin: crate::world_state::FloatingOrigin,
+    player_role: u8, // 0=observer, 1=goose, 2=hawk
+    player_stamina: f32,
 }
 
 /// Existing M02 LOD1 and six-joint glTF clips, independent of GPS sampling.
@@ -536,6 +538,8 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
             crate::world_state::GeoCoord { lat_deg: 62.199788, lon_deg: 30.322952 },
             Some(ground as f64),
         ),
+        player_role: 0,
+        player_stamina: 1.0,
     };
     ENGINE.with(|slot| *slot.borrow_mut() = Some(engine));
     wasm_bindgen_futures::spawn_local(async {
@@ -549,6 +553,58 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
     });
     install_frame_loop();
     Ok(())
+}
+
+/// Switch playable role: 0 = Observer (ground), 1 = White-Fronted Goose, 2 = Rough-Legged Hawk.
+#[wasm_bindgen]
+pub fn set_player_role(role: u8) {
+    ENGINE.with(|slot| {
+        if let Some(e) = slot.borrow_mut().as_mut() {
+            e.player_role = role.min(2);
+            e.player_stamina = 1.0;
+            let ground = e.terrain.sample_height(e.position.x, e.position.z).max(WATER_LEVEL_M);
+            match e.player_role {
+                0 => {
+                    e.soaring_mode = false;
+                    e.flyway_cruise = false;
+                    e.position.y = ground + EYE_HEIGHT_M;
+                }
+                1 => {
+                    e.soaring_mode = true;
+                    e.scope = false;
+                    e.soaring_alt_m = 18.0;
+                    e.position.y = ground + 18.0;
+                    if e.pitch > -0.05 { e.pitch = -0.18; }
+                }
+                _ => {
+                    e.soaring_mode = true;
+                    e.scope = false;
+                    e.soaring_alt_m = 36.0;
+                    e.position.y = ground + 36.0;
+                    if e.pitch > -0.10 { e.pitch = -0.28; }
+                }
+            }
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn ecology_radar_json() -> String {
+    ENGINE.with(|slot| {
+        let binding = slot.borrow();
+        let Some(e) = binding.as_ref() else { return "{}".into(); };
+        let role_slug = match e.player_role {
+            1 => "goose",
+            2 => "hawk",
+            _ => "observer",
+        };
+        e.flock_lifecycle.radar_json(
+            [e.position.x, e.position.z],
+            e.yaw,
+            role_slug,
+            e.player_stamina,
+        )
+    })
 }
 
 #[wasm_bindgen]
@@ -1429,6 +1485,23 @@ impl Engine {
             let obs_xz = [self.position.x, self.position.z];
             let dt_flock = (self.last_time - self.last_render_time).clamp(0.0, 0.05) as f32;
             let step_dt = if dt_flock > 0.0001 { dt_flock } else { 1.0 / 60.0 };
+            // Role stamina dynamics: climbing/sprinting drains stamina, gliding/ground restores it.
+            if self.player_role == 0 {
+                self.player_stamina = 1.0;
+            } else if self.fly_vertical > 0.1 || self.forward.abs() > 0.85 {
+                let drain = if self.player_role == 2 { 0.05 } else { 0.08 };
+                self.player_stamina = (self.player_stamina - step_dt * drain).max(0.05);
+            } else {
+                let regen = if self.soaring_alt_m < 10.0 { 0.16 } else { 0.07 };
+                self.player_stamina = (self.player_stamina + step_dt * regen).min(1.0);
+            }
+            // Playing as Hawk swooping low near the wetland directly flushes the flock.
+            if self.player_role == 2 && self.soaring_alt_m < 26.0 {
+                let w = self.flock_lifecycle.wetland_target();
+                if (self.position.x - w[0]).hypot(self.position.z - w[2]) < 26.0 {
+                    self.flock_lifecycle.trigger_disturbance(obs_xz);
+                }
+            }
             let terrain = &self.terrain;
             self.flock_lifecycle.step(step_dt, obs_xz, |x, z| terrain.sample_height(x, z));
             if let Some(flock_mesh) = &mut self.live_flock_mesh {

@@ -82,6 +82,15 @@ struct BirdAgent {
     launched: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct RaptorAgent {
+    pub position: Vec3,
+    pub yaw: f32,
+    pub angle: f32,
+    pub swooping: bool,
+    pub swoop_timer: f32,
+}
+
 pub struct FlockLifecycle {
     phase: LifecyclePhase,
     phase_time: f32,
@@ -90,6 +99,9 @@ pub struct FlockLifecycle {
     wetland_target: [f32; 3],
     threat_pos: Option<[f32; 2]>,
     alert_reason_external: bool,
+    alert_cause: &'static str,
+    flock_energy: f32,
+    raptor: RaptorAgent,
     agents: Vec<BirdAgent>,
     water_level_m: f32,
 }
@@ -131,9 +143,26 @@ impl FlockLifecycle {
             wetland_target: [8.0, initial_ground_y.max(water_level_m) + 0.4, -28.0],
             threat_pos: None,
             alert_reason_external: false,
+            alert_cause: "none",
+            flock_energy: 0.72,
+            raptor: RaptorAgent {
+                position: Vec3::new(34.0, base_y + 14.0, -48.0),
+                yaw: 0.0,
+                angle: 0.6,
+                swooping: false,
+                swoop_timer: 0.0,
+            },
             agents,
             water_level_m,
         }
+    }
+
+    pub fn raptor(&self) -> &RaptorAgent {
+        &self.raptor
+    }
+
+    pub fn flock_energy(&self) -> f32 {
+        self.flock_energy
     }
 
     pub fn phase(&self) -> LifecyclePhase {
@@ -261,8 +290,8 @@ impl FlockLifecycle {
         best
     }
 
-    /// Advances the entire flock by `dt` seconds.
-    /// `observer_xz`: current camera/observer XZ position (triggers Alert if too close during Foraging).
+    /// Advances the entire flock + patrolling raptor predator by `dt` seconds.
+    /// `observer_xz`: current camera/player XZ position.
     pub fn step<F: Fn(f32, f32) -> f32>(&mut self, dt_raw: f32, observer_xz: [f32; 2], ground_y: F) {
         let dt = dt_raw.clamp(0.0, 0.05);
         if dt <= 0.0 {
@@ -271,12 +300,56 @@ impl FlockLifecycle {
         self.total_time += dt;
         self.phase_time += dt;
 
-        // Proximity disturbance during Foraging.
+        // Update patrolling rough-legged hawk predator (thermal soaring + periodic wetland swoop).
+        self.raptor.angle = (self.raptor.angle + dt * 0.22).rem_euclid(TAU);
+        self.raptor.swoop_timer += dt;
+        let swoop_cycle = self.raptor.swoop_timer.rem_euclid(26.0);
+        self.raptor.swooping = swoop_cycle > 18.0 && swoop_cycle < 23.0;
+        let r_target_x = if self.raptor.swooping {
+            self.wetland_target[0] + self.raptor.angle.cos() * 14.0
+        } else {
+            16.0 + self.raptor.angle.cos() * 48.0
+        };
+        let r_target_z = if self.raptor.swooping {
+            self.wetland_target[2] + self.raptor.angle.sin() * 14.0
+        } else {
+            -42.0 + self.raptor.angle.sin() * 36.0
+        };
+        let r_ground = ground_y(r_target_x, r_target_z).max(self.water_level_m);
+        let r_target_y = r_ground + if self.raptor.swooping { 11.0 } else { 32.0 + (self.raptor.angle * 2.0).sin() * 4.0 };
+        let r_target = Vec3::new(r_target_x, r_target_y, r_target_z);
+        let r_diff = r_target - self.raptor.position;
+        if r_diff.length_squared() > 0.01 {
+            let step_v = r_diff.normalize() * if self.raptor.swooping { 16.5 } else { 11.0 };
+            self.raptor.position += step_v * dt;
+            self.raptor.yaw = lerp_angle(self.raptor.yaw, step_v.x.atan2(step_v.z), 1.0 - (-dt * 4.0).exp());
+        }
+
+        // Flock energy cycle: flight drains energy, foraging restores it.
+        match self.phase {
+            LifecyclePhase::Foraging => self.flock_energy = (self.flock_energy + dt * 0.045).min(1.0),
+            LifecyclePhase::CruiseFlight | LifecyclePhase::SeekWetland => {
+                self.flock_energy = (self.flock_energy - dt * 0.014).max(0.15);
+            }
+            LifecyclePhase::CollectiveTakeoff => {
+                self.flock_energy = (self.flock_energy - dt * 0.032).max(0.15);
+            }
+            _ => {}
+        }
+
+        // Proximity disturbance during Foraging: observer OR swooping raptor predator.
         if self.phase == LifecyclePhase::Foraging {
             let d_obs = (observer_xz[0] - self.wetland_target[0])
                 .hypot(observer_xz[1] - self.wetland_target[2]);
+            let d_raptor = (self.raptor.position.x - self.wetland_target[0])
+                .hypot(self.raptor.position.z - self.wetland_target[2]);
+            let raptor_alt = self.raptor.position.y - self.wetland_target[1];
             if d_obs < 13.5 {
+                self.alert_cause = "observer";
                 self.trigger_disturbance(observer_xz);
+            } else if self.raptor.swooping && d_raptor < 22.0 && raptor_alt < 16.0 {
+                self.alert_cause = "raptor";
+                self.trigger_disturbance([self.raptor.position.x, self.raptor.position.z]);
             }
         }
 
@@ -608,15 +681,51 @@ impl FlockLifecycle {
         let grounded = self.grounded_count();
         let airborne = self.agents.len() - grounded;
         format!(
-            "{{\"phase\":\"{}\",\"label_zh\":\"{}\",\"phase_time_s\":{:.2},\"flock_size\":{},\"airborne\":{},\"grounded\":{},\"wetland_xz\":[{:.1},{:.1}]}}",
+            "{{\"phase\":\"{}\",\"label_zh\":\"{}\",\"phase_time_s\":{:.2},\"flock_size\":{},\"airborne\":{},\"grounded\":{},\"energy\":{:.2},\"alert_cause\":\"{}\",\"raptor_swooping\":{},\"wetland_xz\":[{:.1},{:.1}]}}",
             self.phase.slug(),
             self.phase.label_zh(),
             self.phase_time,
             self.agents.len(),
             airborne,
             grounded,
+            self.flock_energy,
+            self.alert_cause,
+            self.raptor.swooping,
             self.wetland_target[0],
             self.wetland_target[2],
+        )
+    }
+
+    pub fn radar_json(&self, player_xz: [f32; 2], player_yaw: f32, role_slug: &str, player_stamina: f32) -> String {
+        let mut birds_buf = String::with_capacity(256);
+        birds_buf.push('[');
+        for (i, a) in self.agents.iter().enumerate() {
+            if i > 0 { birds_buf.push(','); }
+            birds_buf.push_str(&format!(
+                "[{:.1},{:.1},{}]",
+                a.position.x,
+                a.position.z,
+                if a.grounded { 1 } else { 0 }
+            ));
+        }
+        birds_buf.push(']');
+        format!(
+            "{{\"phase\":\"{}\",\"label_zh\":\"{}\",\"energy\":{:.2},\"alert_cause\":\"{}\",\"player\":[{:.1},{:.1},{:.3}],\"role\":\"{}\",\"stamina\":{:.2},\"wetland\":[{:.1},{:.1}],\"raptor\":[{:.1},{:.1},{}],\"birds\":{}}}",
+            self.phase.slug(),
+            self.phase.label_zh(),
+            self.flock_energy,
+            self.alert_cause,
+            player_xz[0],
+            player_xz[1],
+            player_yaw,
+            role_slug,
+            player_stamina,
+            self.wetland_target[0],
+            self.wetland_target[2],
+            self.raptor.position.x,
+            self.raptor.position.z,
+            if self.raptor.swooping { 1 } else { 0 },
+            birds_buf,
         )
     }
 }
