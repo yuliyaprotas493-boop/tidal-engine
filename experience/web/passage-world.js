@@ -5,6 +5,8 @@ import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {readStemRows} from './tree-sites.mjs'
+import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
@@ -769,7 +771,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',Boolean(un.weatherAir)),cells=trees.positions
+ const stemMetadata=readStemRows(woodland.image)
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,footprints:()=>village.woodFootprints(stemMetadata),floor:sampleFloor,eye:()=>un.eye.value,
+    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&nearby.objectAt(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
+ }),cells=trees.positions
+ const forest=forestSafety(trees.field,sampleFloor,alpine)
+ trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
  let lastNear=-1
  // 屋脊收短形成四坡顶。烟囱和高楼设备间共用顶部网格。
  const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
@@ -966,7 +973,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:nearby.objectAt,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
-  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density)
+  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h)
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
@@ -992,7 +999,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range})
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
  }
- return {render,coverAt,codes,width,height,dispose(){
+ return {render,coverAt,codes,width,height,
+  // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
+  moveForest:forest.move,
+  treeSweep:trees.sweep,
+  dispose(){
   disposed=true;village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose()
   detail.dispose();layer.clear()
