@@ -4,7 +4,7 @@ import {roadDetail} from './passage-streets.js'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
-import {townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
@@ -691,20 +691,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  contact.minFilter=contact.magFilter=T.LinearFilter
  contact.needsUpdate=true
  const contactOrigin=new T.Vector2()
- function imprint(points,n,stride){
-  const sx=1/1120,sy=1/1000
-  for(let k=0;k<n*stride;k+=stride){
-   const x=256+Math.round((points[k]-contactOrigin.x)/sx*200)
-   const y=256+Math.round((points[k+1]-contactOrigin.y)/sy*200)
-   if(x<5||y<5||x>=507||y>=507)continue
-   const width=stride===2?1:.54+.23*points[k+2]
-   for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
-    const index=(y+j)*512+x+i
-    const z=Math.max(0,1-(i*i/width+j*j)/18)
-    marks[index]=Math.max(marks[index],235*z*z)
-   }
-  }
- }
+ const updateContact=contactShadows(marks)
  const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
@@ -996,10 +983,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(un.lowPass.value>.01){
    const sx=1/1120,sy=1/1000
    contactOrigin.set(Math.round(u/sx*200)*sx/200,Math.round(v/sy*200)*sy/200)
-   marks.fill(0)
-   imprint(cells.array,groveCount,2)
-   imprint(lots.array,houses.instanceCount,4)
-   contact.needsUpdate=true
+   if(updateContact(contactOrigin.x,contactOrigin.y,cells.array,groveCount,lots.array,houses.instanceCount)){
+    contact.needsUpdate=true
+   }
   }else un.lowPass.value=0
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,sunTransmission:cloudDirectRatio(weather,un.eye.value),follow,roll,side:p.side,rangeScale:p.range})
   return (!alpine&&names[nearby.sample(u,v)])||coverAt(p)
