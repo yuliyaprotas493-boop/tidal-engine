@@ -598,6 +598,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   layer.clear();layer.r.dispose();throw error
  })
  const [dem,materials,woodland,baseMap]=maps
+ // Both elevation PNGs encode height in red. Alpine slopes are on biomes.ba,
+ // not on this texture. Keep native resolution and every elevation mip.
+ dem.format=T.RedFormat
  const land=baseMap??dem
  const {width,height}=land.image
  materials.wrapS=materials.wrapT=T.RepeatWrapping
