@@ -723,8 +723,20 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     var lit_fog = apply_fog(base, world);
 
-    // V32: Cool alpine/Nordic valley-floor depth mist separating 3D mountain ridges
+    // V36: Orographic mountain-waist cloud collar & drifting ridge mist ribbons (420..880 m)
     let r_world = length(world.xz);
+    if (r_world > 1100.0 && height > 380.0 && height < 980.0) {
+        let band_h = smoothstep(380.0, 540.0, height) * (1.0 - smoothstep(740.0, 980.0, height));
+        let wind_drift = vec2<f32>(scene.time_params.x * 11.0, -scene.time_params.x * 14.0);
+        let oro_n = fbm3_aa((world.xz + wind_drift) * 0.0022, 1.0, fp);
+        let oro_ribbon = smoothstep(0.46, 0.78, oro_n) * band_h * (1.0 - biome.biome_fx.x * 0.78);
+        let oro_lit = clamp(0.55 + 0.45 * max(dot(n, sun_dir), 0.0), 0.35, 1.0);
+        let oro_col = mix(srgb_to_linear(vec3<f32>(0.58, 0.64, 0.74)), srgb_to_linear(vec3<f32>(0.97, 0.97, 0.96)), oro_lit)
+            * (0.48 + 0.52 * clamp(scene.sun_color_intensity.w, 0.15, 1.25));
+        lit_fog = mix(lit_fog, oro_col, clamp(oro_ribbon * 0.56, 0.0, 0.62));
+    }
+
+    // V32: Cool alpine/Nordic valley-floor depth mist separating 3D mountain ridges
     if (r_world > 860.0 && height < 175.0) {
         let valley_w = smoothstep(860.0, 1650.0, r_world) * (1.0 - smoothstep(88.0, 175.0, height));
         let dist_w = smoothstep(450.0, 2200.0, dist_cam);

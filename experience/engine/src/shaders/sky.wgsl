@@ -471,6 +471,30 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
+    // V36: World-anchored orographic banner clouds streaming downwind off the 3 northern hero peaks
+    if (view_dir.y > -0.02 && view_dir.y < 0.42 && biome.biome_fx.x < 0.78) {
+        let hero_amp_s = 620.0 + biome.biome_fx.z * 760.0 + (biome.biome_fx.z * biome.biome_fx.y) * 580.0;
+        let peak_y1 = 95.0 + hero_amp_s * 0.92;
+        let peak_y2 = 95.0 + hero_amp_s * 0.76;
+        let p1_vec = vec3<f32>(760.0 + 340.0, peak_y1, -2520.0 - 220.0) - cam_pos;
+        let p2_vec = vec3<f32>(-1380.0 + 280.0, peak_y2, -2280.0 - 180.0) - cam_pos;
+        let d1 = normalize(p1_vec);
+        let d2 = normalize(p2_vec);
+        let a1 = max(dot(view_dir, d1), 0.0);
+        let a2 = max(dot(view_dir, d2), 0.0);
+        let plume1 = pow(a1, 48.0) * smoothstep(0.0, 0.04, abs(view_dir.y - d1.y) * 0.0 + 0.05);
+        let plume2 = pow(a2, 56.0);
+        let plume_raw = max(plume1, plume2 * 0.85);
+        if (plume_raw > 0.02) {
+            let b_uv = vec2<f32>(atan2(view_dir.x, -view_dir.z) * 5.2 - scene.time_params.x * 0.032, view_dir.y * 16.0);
+            let b_wisps = smoothstep(0.34, 0.76, fbm5(b_uv));
+            let b_mask = clamp(plume_raw * b_wisps * (1.0 - biome.biome_fx.x * 0.85) * 0.72, 0.0, 0.68);
+            let b_col = mix(srgb_to_linear(vec3<f32>(0.68, 0.74, 0.82)), srgb_to_linear(vec3<f32>(0.99, 0.98, 0.96)), 0.45 + 0.55 * pow(sun_cos, 2.0))
+                * (0.48 + 0.52 * clamp(scene.sun_color_intensity.w, 0.15, 1.25));
+            col = mix(col, b_col, b_mask);
+        }
+    }
+
     // V33: Biome-specific high-altitude atmospheric optics
     // (22-degree ice-crystal solar halo in cold/alpine/tundra skies + warm mineral dust corona in arid skies)
     let sun_vis = smoothstep(0.02, 0.14, sun_dir.y) * precip_suppress * (1.0 - dens * 0.70);
