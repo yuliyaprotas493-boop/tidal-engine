@@ -10,6 +10,22 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
+ // Quality lives in the active flight menu, not the archived Rust station. No per-frame DOM writes.
+ const sharpLabel=document.createElement('label'),quality=document.createElement('select'),sizeNote=document.createElement('small')
+ let shownRelief=false
+ const options={auto:'自动 · 平衡',detail:'清晰优先',speed:'流畅优先'}
+ sharpLabel.textContent='三维画质　';quality.setAttribute('aria-label','三维画质')
+ for(const [k,v] of Object.entries(options))quality.add(new Option(v,k))
+ try{const m=localStorage.getItem('tidal-flight-quality');if(Object.hasOwn(options,m))quality.value=m}catch{}
+ sharpLabel.append(quality);sharpLabel.style.display='inline-block';sharpLabel.style.marginTop='10px'
+ const flightMenu=$('passageIntro')
+ flightMenu.querySelector('small').after(sharpLabel,sizeNote)
+ function qualityNote(){
+  sizeNote.textContent=(view===screen&&render?'上帧 '+screen.width+' × '+screen.height+' 像素。':'')+
+   (quality.value==='detail'?'清晰优先保留实际细节；弱显卡可能变慢。':quality.value==='speed'?'流畅优先可降低飞行中的分辨率。':'自动兼顾轮廓和流畅度；觉得模糊可选清晰优先。')+' 暂停和留影会重新精绘。'
+ }
+ quality.onchange=()=>{try{localStorage.setItem('tidal-flight-quality',quality.value)}catch{}qualityNote();if(render&&flightMenu.hidden)redraw()}
+ qualityNote()
  const status=$('passageStatus'),slider=$('passageRange'),toggle=$('passageToggle')
  const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
@@ -159,7 +175,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
   }
   unlock();wasRunning=running||resume
   dismissTools();cancelAnimationFrame(frame);play(false)
-  intro.hidden=false;box.classList.add('menu-open')
+  intro.hidden=false;box.classList.add('menu-open');qualityNote()
   $('continueFlight').hidden=false;$('continueFlight').focus()
  }
  $('continueFlight').onclick=leave
@@ -213,7 +229,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile}){
    const {pitch,side,range}=rig.camera
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
    sound?.update(audible&&running&&!document.hidden,p.effort,Math.abs(p.bank))
+   p.displayMode=quality.value;p.inspectFrame=album.requested||(!running&&!moving&&!drag)
    const cover=render(p,step.seconds,0,pitch,step.seconds)
+   const relief=view===screen&&quality.value==='auto'&&screen.dataset.pixelRelief==='1'
+   if(relief!==shownRelief){shownRelief=relief;$('passageExit').textContent=relief?'飞行菜单 · 低帧保护':'飞行菜单'}
    if(pilot&&flockView){
     const cw=screen.clientWidth,ch=screen.clientHeight
     look.see(flockView.slots,step.seconds,cw,ch)
