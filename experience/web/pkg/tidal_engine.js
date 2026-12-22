@@ -1,3 +1,5 @@
+/* @ts-self-types="./tidal_engine.d.ts" */
+
 /**
  * @returns {string}
  */
