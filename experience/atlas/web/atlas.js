@@ -57,6 +57,9 @@ async function showBirds(id){
 }
 function startWild(chap=0){
  chapHold=true;exitEscort();stopFlock();chapHold=false;chapWild=(chap===1||chap===4)?chap:0;el('chap1Tag').hidden=chapWild!==1;el('chap4Tag').hidden=chapWild!==4;el('ecoBird').setAttribute('aria-label',chapWild===1?'S1 芬兰草甸样板物种（模拟）':'卡累利阿迁徙季物种');document.body.classList.add("freeFlight")
+ // S1 is its own daytime aerial sample, not the previous escort camera. WorldCover
+ // tile 4-3, grassland (30); the viewpoint is editorial, not a tracked fix.
+ if(chapWild===1){x=6060;z=-2495;h=300;yaw=0;setHour(12)}
  wild={id:el('ecoBird').value,x,z,h:clamp(h,300,1500),yaw,clock:0,steer:0}
  h=targetHeight=wild.h;pitch=-.21
  el('wildlife').hidden=false;el('wild').ariaPressed='true';el('wild').textContent='退出群飞'

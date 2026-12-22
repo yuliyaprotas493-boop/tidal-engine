@@ -444,32 +444,36 @@ pub fn build_treeline(terrain: &Terrain) -> Vec<Vertex> {
 /// the cool far colours carry the atmospheric perspective.
 fn canopy_mesh(out: &mut Vec<Vertex>, terrain: &Terrain) {
     let (x0, x1, z0, z1) = (-600.0f32, 900.0f32, -1500.0f32, -150.0f32);
-    let (nx, nz) = (110u32, 46u32);
-    let mut pts: Vec<(Vec3, [f32; 3])> = Vec::with_capacity(((nx + 1) * (nz + 1)) as usize);
-    for j in 0..=nz {
-        for i in 0..=nx {
-            let x = x0 + (x1 - x0) * i as f32 / nx as f32;
-            let z = z0 + (z1 - z0) * j as f32 / nz as f32;
-            // Crown lumps: two deterministic sine octaves, 6-14 m of relief.
-            let lump = 9.0 + 5.0 * (x * 0.11 + z * 0.07).sin() + 3.0 * (x * 0.031 - z * 0.043).sin();
-            let y = terrain.sample_height(x, z) + lump;
-            let vary = 0.5 + 0.5 * (x * 0.23 + z * 0.19).sin() * (x * 0.017 - z * 0.029).cos();
-            let col = lerp3([0.10, 0.16, 0.15], [0.20, 0.27, 0.24], vary);
-            pts.push((Vec3::new(x, y, z), col));
-        }
-    }
-    let idx = |i: u32, j: u32| (j * (nx + 1) + i) as usize;
-    for j in 0..nz {
-        for i in 0..nx {
-            let (a, ca) = pts[idx(i, j)];
-            let (b, cb) = pts[idx(i + 1, j)];
-            let (c, cc) = pts[idx(i, j + 1)];
-            let (d, cd) = pts[idx(i + 1, j + 1)];
-            let n = (b - a).cross(c - a).normalize_or_zero();
+    const NX: usize = 110;
+    const NZ: usize = 46;
+    let point = |i: usize, j: usize| {
+        let x = x0 + (x1 - x0) * i as f32 / NX as f32;
+        let z = z0 + (z1 - z0) * j as f32 / NZ as f32;
+        // Crown lumps: two deterministic sine octaves, 6-14 m of relief.
+        let lump = 9.0 + 5.0 * (x * 0.11 + z * 0.07).sin() + 3.0 * (x * 0.031 - z * 0.043).sin();
+        let y = terrain.sample_height(x, z) + lump;
+        let vary = 0.5 + 0.5 * (x * 0.23 + z * 0.19).sin() * (x * 0.017 - z * 0.029).cos();
+        let col = lerp3([0.10, 0.16, 0.15], [0.20, 0.27, 0.24], vary);
+        (Vec3::new(x, y, z), crate::render::srgb_to_linear(col))
+    };
+    // The next cell needs the previous row, not the entire grid. Keep its
+    // eastern edge until it has been consumed, then overwrite it in place.
+    let mut row: [(Vec3, [f32; 3]); NX + 1] = core::array::from_fn(|i| point(i, 0));
+    out.reserve_exact(NX * NZ * 6);
+    for j in 1..=NZ {
+        let mut a = row[0];
+        let mut c = point(0, j);
+        row[0] = c;
+        for (i, slot) in row[1..].iter_mut().enumerate() {
+            let b = *slot;
+            let d = point(i + 1, j);
+            *slot = d;
+            let n = (b.0 - a.0).cross(c.0 - a.0).normalize_or_zero();
             let n = if n.y < 0.0 { -n } else { n };
-            for (p, col) in [(a, ca), (c, cc), (b, cb), (b, cb), (c, cc), (d, cd)] {
-                out.push(Vertex::new(p.to_array(), n.to_array(), col).with_aux(-1.0));
+            for (p, linear) in [a, c, b, b, c, d] {
+                out.push(Vertex::new_linear(p.to_array(), n.to_array(), linear).with_aux(-1.0));
             }
+            (a, c) = (b, d);
         }
     }
 }

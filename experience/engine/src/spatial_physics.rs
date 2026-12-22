@@ -167,7 +167,7 @@ impl SpatialBody {
     }
 
     /// Steps either ground locomotion or aerodynamic flight, enforcing 3D structure
-    /// collision and terrain bounds.
+    /// collision and terrain bounds. The terrain sampler must be stable during this step.
     pub fn step<F: Fn(f32, f32) -> f32>(
         &mut self,
         dt_raw: f32,
@@ -200,6 +200,19 @@ impl SpatialBody {
         if wish.length_squared() > 1.0 {
             wish = wish.normalize();
         }
+
+        // Reuse only the last sample within this step. Most collision resolutions
+        // leave X/Z unchanged; while stationary all four reads may coincide.
+        let mut last = None;
+        let mut ground_y = |x: f32, z: f32| {
+            let key = [x.to_bits(), z.to_bits()];
+            if let Some((prev, y)) = last {
+                if prev == key { return y; }
+            }
+            let y = ground_y(x, z);
+            last = Some((key, y));
+            y
+        };
 
         // Slope and wading resistance
         let g_here = ground_y(self.position.x, self.position.z);
@@ -300,7 +313,6 @@ impl SpatialBody {
 
         // Vertical motion follows 3D aim ray + Space/Shift rapid climb/dive + thermal lift (ceiling 1450 m)
         let vertical_vel = self.velocity.y + inp.vertical * 26.0 + thermal_lift;
-        let _ground = ground_y(nx, nz).max(inp.water_level_m);
         let (rx, rz) = push_out_obstacles(nx, nz, self.position.y + vertical_vel * dt, 1.4, obstacles);
         let final_g = ground_y(rx, rz).max(inp.water_level_m);
         let next_y = (self.position.y + vertical_vel * dt).clamp(final_g + 1.8, final_g + 1450.0);
@@ -351,6 +363,31 @@ mod tests {
 
     fn flat_ground(_x: f32, _z: f32) -> f32 {
         80.5
+    }
+
+
+    #[test]
+    fn repeated_ground_queries_are_local_to_one_tick_and_collision_position() {
+        use std::cell::Cell;
+        let reads = Cell::new(0);
+        let level = Cell::new(5.0);
+        let sample = |x: f32, z: f32| {
+            reads.set(reads.get() + 1);
+            level.get() + x + z
+        };
+        let mut body = SpatialBody::new(Vec3::new(2.0, 7.0, 2.0), 0.0, 0.0);
+        let inp = SpatialInput { water_level_m: -20.0, world_half_m: 128.0, ..Default::default() };
+        body.step(0.02, inp, &[], sample);
+        assert_eq!(reads.get(), 1);
+        level.set(8.0); // A new tick may use a different terrain surface.
+        body.step(0.02, inp, &[], sample);
+        assert_eq!(reads.get(), 2);
+        let obstacle = [StructureBox { cx: 2.0, cz: 2.0, half_x: 3.0, half_z: 1.0, top_y: 50.0 }];
+        body.step(0.02, inp, &obstacle, sample);
+        assert_eq!(reads.get(), 4); // The pushed-out position must be looked up again.
+        assert!(body.position.z > 3.0);
+        body.step(0.02, SpatialInput { soaring: true, ..inp }, &obstacle, sample);
+        assert_eq!(reads.get(), 5);
     }
 
     #[test]

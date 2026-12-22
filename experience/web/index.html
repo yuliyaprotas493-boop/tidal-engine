@@ -77,7 +77,7 @@ body.game-mode .visual{position:fixed;inset:0;width:100vw;height:100vh;aspect-ra
 <label class="motion-choice" for="motionEnabled"><input id="motionEnabled" type="checkbox" checked disabled> <span id="motionBadge">拍翼动作 · 示意</span></label><div class="note" id="fixReadout" role="status">等待本地 23 点轨迹</div></div></div><input id="timeline" type="range" min="0" max="39600000" value="0" disabled class="slider" style="grid-column:1/-1" aria-label="3104 UTC 时间轴"><div class="foot" style="grid-column:1/-1"><span id="pointInfo">真实 GPS 点 · 高度为椭球高 · 中间点仅做球面估算。3D 为示意压缩投影（真实 860.14 km 跨度→场景 220 m；轨迹 y = 固定显示偏移 +18 m，非高度；真实椭球高 422.8–1603.0 m 仅作读数）</span><span>23 fixes · ~30 min sample = 860.14 km　/　12 hourly fixes = 858.24 km (separate downsample)</span></div></section>
 <div class="foot"><span>Procedure sample is not survey-grade ground truth · movement prototype only</span><span id="startupError"></span></div></main>
 <script type="module">
-const $=id=>document.getElementById(id);let engine=null,points=[],playing=false,reverse=false,flightMode=false,utc=0,last=0,raf=0,measure=false,perfStart=0,frameTimes=[],lastFrame=0,lastUi=0;
+const $=id=>document.getElementById(id);let engine=null,points=[],playing=false,reverse=false,flightMode=false,utc=0,last=0,raf=0,collector=null,perfStart=0,lastUi=0;
 const FIRST=Date.UTC(2014,8,30,17), LAST=Date.UTC(2014,9,1,4), GAP=90*60*1000;
 let rate=360, pending=null, loadGeneration=0, validated=false;
 function syncBirdMotion(){
@@ -255,8 +255,13 @@ const FIELD_DESC='A 9.13 km real-DEM crop (129 × 129 terrarium samples, raw met
  if($('sunModeLabel'))$('sunModeLabel').textContent=follow?'示意光照 · 与历史 UTC 无关':'SUN PHASE / A-B';
  if(follow)$('sunLabel').textContent='示意光照';
  else $('sun').oninput({target:$('sun')});
- $('fieldMode').classList.toggle('active',!follow);$('flightMode').classList.toggle('active',follow);$('fieldMode').setAttribute('aria-pressed',String(!follow));$('flightMode').setAttribute('aria-pressed',String(follow));$('pageTitle').textContent=follow?'A night across the north.':'北卡累利阿 · 草甸';$('sceneBadge').textContent=follow?'HISTORIC TRACK · S04 / 3104':'LIVE FIELD · REAL DEM 129 × 129';$('locationTitle').textContent=follow?'S04 · 3104':'North Karelia';$('sceneDescription').textContent=follow?FOLLOW_DESC:FIELD_DESC;$('modeNote').textContent=follow?'实际定位与示意底景分开：仅航迹与 UTC 真实；投影距离、场景高度和光照不是历史实测。':'Real DEM 129 × 129 raw metres · props, water level & flow are visual parameters.';if(engine){engine.set_input(0,0,0);engine.set_replay_follow?.(follow);if(follow&&points.length){engine.set_replay_time?.(Math.round(utc||points[0].time.getTime()));engine.set_replay_auto?.(false)}else if(!follow)engine.reset_view()}}
-function tick(now){let replaySnap;if(playing&&points.length){if(!last)last=now;utc+=(now-last)*(reverse?-rate:rate);last=now;let end=points.at(-1).time.getTime(),start=points[0].time.getTime();if((!reverse&&utc>=end)||(reverse&&utc<=start)){utc=Math.max(start,Math.min(end,utc));pauseReplay()}replaySnap=drawTime()}if(engine&&now-lastUi>180){lastUi=now;if(!flightMode&&engine.flock_lifecycle_json){try{const fl=JSON.parse(engine.flock_lifecycle_json());if($('flockPhase'))$('flockPhase').textContent='雁群：'+fl.label_zh+' ('+fl.airborne+'飞/'+fl.grounded+'落)'}catch(_){}}if(cruising&&engine.active_biome_json){try{const ab=JSON.parse(engine.active_biome_json());if($('flywayLat'))$('flywayLat').value=String(Math.round((ab.lat_deg||62.3)*10));if($('latLabel'))$('latLabel').textContent=(ab.lat_deg||62.3).toFixed(1)+'°N · '+ab.label_zh;document.querySelectorAll('#biomeBar button').forEach(btn=>btn.classList.toggle('active',+btn.dataset.biome===ab.id))}catch(_){}}try{renderMotionStatus(replaySnap);let m=JSON.parse(engine.metrics_json());$('telemetry').innerHTML='CAM '+m.x.toFixed(1)+' · '+m.y.toFixed(2)+' · '+m.z.toFixed(1)+' · YAW '+Math.round(m.yaw*57.2958)+'° PITCH '+Math.round(m.pitch*57.2958)+'°<br>DRAW '+m.frames+' · '+m.status+(m.replay_follow?' · 3104 '+String(m.replay_state).toUpperCase()+(m.replay_altitude_m==null?'':' · H '+Number(m.replay_altitude_m).toFixed(1)+' m（椭球高）'):' · '+m.terrain_triangles+' △ DEM');$('qualityChip').textContent=(m.width>=1920?'HIGH':'LOW')+' · '+m.width+' × '+m.height}catch(e){}}if(engine&&measure){if(lastFrame)frameTimes.push(now-lastFrame);lastFrame=now;if(now-perfStart>=60000){let a=frameTimes.slice().sort((x,y)=>x-y),p95=a[Math.floor(a.length*.95)]||0;$('renderInfo').textContent='60 s capture · '+a.length+' frames · p95 '+p95.toFixed(1)+' ms · '+(p95? (1000/p95).toFixed(1):0)+' FPS';measure=false;$('togglePerf').textContent='MEASURE FPS'}}raf=requestAnimationFrame(tick)}
+ $('fieldMode').classList.toggle('active',!follow);$('flightMode').classList.toggle('active',follow);$('fieldMode').setAttribute('aria-pressed',String(!follow));$('flightMode').setAttribute('aria-pressed',String(follow));$('pageTitle').textContent=follow?'A night across the north.':'北卡累利阿 · 草甸';$('sceneBadge').textContent=follow?'HISTORIC TRACK · S04 / 3104':'LIVE FIELD · REAL DEM 129 × 129';$('locationTitle').textContent=follow?'S04 · 3104':'North Karelia';$('sceneDescription').textContent=follow?FOLLOW_DESC:FIELD_DESC;$('modeNote').textContent=follow?'实际定位与示意底景分开：仅航迹与 UTC 真实；投影距离、场景高度和光照不是历史实测。':'Real DEM 129 × 129 raw metres · props, water level & flow are visual parameters.';if(engine){engine.set_input(0,0,0);engine.set_replay_follow?.(follow);if(follow&&points.length){engine.set_replay_time?.(Math.round(utc||points[0].time.getTime()));engine.set_replay_auto?.(false)}else if(!follow){engine.reset_view();syncBiomeFromEngine?.(true)}}}
+function tick(now){let replaySnap;if(playing&&points.length){if(!last)last=now;utc+=(now-last)*(reverse?-rate:rate);last=now;let end=points.at(-1).time.getTime(),start=points[0].time.getTime();if((!reverse&&utc>=end)||(reverse&&utc<=start)){utc=Math.max(start,Math.min(end,utc));pauseReplay()}replaySnap=drawTime()}if(engine&&now-lastUi>180){lastUi=now;if(!flightMode&&engine.flock_lifecycle_json){try{const fl=JSON.parse(engine.flock_lifecycle_json());if($('flockPhase'))$('flockPhase').textContent='雁群：'+fl.label_zh+' ('+fl.airborne+'飞/'+fl.grounded+'落)'}catch(_){}}if(cruising)syncBiomeFromEngine?.();try{renderMotionStatus(replaySnap);let m=JSON.parse(engine.metrics_json());$('telemetry').innerHTML='CAM '+m.x.toFixed(1)+' · '+m.y.toFixed(2)+' · '+m.z.toFixed(1)+' · YAW '+Math.round(m.yaw*57.2958)+'° PITCH '+Math.round(m.pitch*57.2958)+'°<br>DRAW '+m.frames+' · '+m.status+(m.replay_follow?' · 3104 '+String(m.replay_state).toUpperCase()+(m.replay_altitude_m==null?'':' · H '+Number(m.replay_altitude_m).toFixed(1)+' m（椭球高）'):' · '+m.terrain_triangles+' △ DEM');$('qualityChip').textContent=(m.width>=1920?'HIGH':'LOW')+' · '+m.width+' × '+m.height}catch(e){}}if(collector&&now-perfStart>=60000){
+ const sample=collector.stop(); collector=null;
+ $('renderInfo').textContent=sample.gates.counterOk!==true?'无法测量：呈现计数缺失、窗口不可见或采样中断。':
+  '60 s · 引擎提交 '+sample.presented+' 帧 · '+(sample.presented/sample.durationS).toFixed(1)+' 帧/秒 · '+(sample.stats.p95===null?'帧间隔未知':'观测间隔 p95 '+sample.stats.p95.toFixed(1)+' ms');
+ $('togglePerf').disabled=false;$('togglePerf').textContent='MEASURE FPS';
+}drawWeatherFx();raf=requestAnimationFrame(tick)}
 $('demRun').onclick=()=>{if(!engine)return;$('demRun').disabled=true;$('demState').textContent='COMPUTING';requestAnimationFrame(()=>setTimeout(()=>{try{let bench=JSON.parse(engine.martini_benchmark_json());$('demState').textContent='WASM · '+bench.sample_count+' SAMPLES';$('demRows').innerHTML=bench.entries.map(v=>'<div class=\"dem-row\"><b>'+v.threshold_m.toFixed(1)+' m</b><span>'+v.triangles.toLocaleString()+' △</span><span>p95 '+v.p95_abs_m.toFixed(3)+' · max '+v.max_abs_m.toFixed(3)+' · '+v.xy_index_bytes.toLocaleString()+' B</span></div>').join('')}catch(e){$('demState').textContent='FAILED';$('demRows').textContent=String(e)}finally{$('demRun').disabled=false}},0))};$('timeline').addEventListener('input',e=>{if(!validated)return;pauseReplay();utc=+points[0].time+Number(e.target.value);engine.seek_replay_time?.(utc);drawTime()});
 $('playbackRate').onchange=e=>{const value=Number(e.target.value);if([180,360,720,1440].includes(value)){rate=value;last=0;}};
 function togglePlayback(goBackward){
@@ -280,9 +285,13 @@ function toggleScope(on) {
  button.textContent=on?'退出望远镜':'望远镜 3×';
 }
 $('scope').onclick=()=>toggleScope($('scope').getAttribute('aria-pressed')!=='true');
-$('fieldMode').onclick=()=>{toggleScope(false);setSceneMode(false)};$('flightMode').onclick=()=>setSceneMode(true);$('reset').onclick=()=>{toggleScope(false);setSoar(false);setSceneMode(false);engine?.reset_view()};$('low720').onclick=()=>{engine?.set_resolution(1280,720);$('qualityChip').textContent='LOW · 1280 × 720'};$('full1080').onclick=()=>{engine?.set_resolution(1920,1080);$('qualityChip').textContent='HIGH · 1920 × 1080'};$('sun').oninput=e=>{let v=+e.target.value/100;$('sunLabel').textContent=(flightMode?'示意光照 · ':'DAYLIGHT · ')+String(Math.round(5+v*14)).padStart(2,'0')+':00';engine?.set_sun_phase(v)};$('togglePerf').onclick=()=>{measure=true;perfStart=performance.now();frameTimes=[];lastFrame=0;$('togglePerf').textContent='MEASURING 60 S'};
+$('fieldMode').onclick=()=>{toggleScope(false);setSceneMode(false)};$('flightMode').onclick=()=>setSceneMode(true);$('reset').onclick=()=>{toggleScope(false);setSoar(false);setSceneMode(false);engine?.reset_view()};$('low720').onclick=()=>{engine?.set_resolution(1280,720);$('qualityChip').textContent='LOW · 1280 × 720'};$('full1080').onclick=()=>{engine?.set_resolution(1920,1080);$('qualityChip').textContent='HIGH · 1920 × 1080'};$('sun').oninput=e=>{let v=+e.target.value/100;$('sunLabel').textContent=(flightMode?'示意光照 · ':'DAYLIGHT · ')+String(Math.round(5+v*14)).padStart(2,'0')+':00';engine?.set_sun_phase(v)};$('togglePerf').onclick=()=>{
+ if(collector)return;
+ if(typeof engine?.get_presented_frames!=='function'||!window.TidalAcceptanceProbe){$('renderInfo').textContent='引擎没有提供呈现计数，不能测量帧率';return}
+ const c=window.TidalAcceptanceProbe.createCollector(window);if(!c.start())return;
+ collector=c;perfStart=performance.now();$('togglePerf').disabled=true;$('togglePerf').textContent='MEASURING 60 S';};
 let lookYaw=0,lookPitch=0,dragId=null,dragX=0,dragY=0;const sceneCanvas=$('scene');sceneCanvas.addEventListener('pointerdown',e=>{if(!engine||flightMode||dragId!==null||(e.pointerType==='mouse'&&e.button!==0))return;try{let m=JSON.parse(engine.metrics_json());lookYaw=m.yaw;lookPitch=m.pitch}catch(_){}dragId=e.pointerId;dragX=e.clientX;dragY=e.clientY;sceneCanvas.setPointerCapture(e.pointerId);sceneCanvas.classList.add('dragging');e.preventDefault()});sceneCanvas.addEventListener('pointermove',e=>{if(e.pointerId!==dragId||!engine)return;let dx=e.clientX-dragX,dy=e.clientY-dragY;dragX=e.clientX;dragY=e.clientY;const sensitivity=0.005/(document.getElementById('scope').classList.contains('active')?3:1);lookYaw-=dx*sensitivity;lookPitch=Math.max(-1.4,Math.min(1.4,lookPitch-dy*sensitivity));engine.set_look?.(lookYaw,lookPitch)});function endDrag(e){if(e.pointerId!==dragId)return;dragId=null;sceneCanvas.classList.remove('dragging')}sceneCanvas.addEventListener('pointerup',endDrag);sceneCanvas.addEventListener('pointercancel',endDrag);sceneCanvas.addEventListener('lostpointercapture',endDrag);window.addEventListener('blur',()=>{dragId=null;sceneCanvas.classList.remove('dragging')});
-let pressed=new Set(),soaring=false,cruising=false,currentBiomeIdx=0;
+let pressed=new Set(),soaring=false,cruising=false,currentBiomeIdx=0,syncBiomeFromEngine=null;
 function drawEcoMinimap(r){
  const c=$('ecoMinimap');if(!c||!r||!r.player)return;
  const ctx=c.getContext('2d'),w=c.width,h=c.height,cx=w/2,cy=h/2,scale=1.18;
@@ -339,18 +348,23 @@ function drawEcoMinimap(r){
  if(engine?.flight_telemetry_json&&$('flightTel')){try{const ft=JSON.parse(engine.flight_telemetry_json());$('flightTel').textContent='AGL '+ft.agl_m.toFixed(1)+' m · '+ft.airspeed_mps.toFixed(1)+' m/s'+(ft.in_thermal?' · 🔥热气流':ft.wading?' · 💧涉水':'');}catch(_){}}
 }
 // Altitude-continuous atmospheric precipitation overlay (wind-slanted rain, 3D snow, floating dust).
-(function initWeatherFx(){
- const c=$('weatherFx');if(!c)return;
- const ctx=c.getContext('2d');
+const drawWeatherFx=(()=>{
+ const c=$('weatherFx'),ctx=c?.getContext('2d');if(!ctx)return ()=>{};
+ let painted=false;
  const drops=Array.from({length:160},()=>({x:Math.random(),y:Math.random(),z:0.35+Math.random()*0.65,p:Math.random()*6.28}));
- function loop(){
-  requestAnimationFrame(loop);
+ return function draw(){
   const w=window.__weatherState;
+  // A transparent canvas needs clearing once on weather/mode transition,
+  // not once per frame. Keep weather on the existing page frame loop.
+  if(!w||flightMode||!(Math.abs(w.precip)>0.06||w.dust>0.12)){
+   if(painted){ctx.clearRect(0,0,c.width,c.height);painted=false;}
+   return;
+  }
   const cw=c.clientWidth|0,ch=c.clientHeight|0;
   if(cw<10||ch<10)return;
   if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch;}
   ctx.clearRect(0,0,cw,ch);
-  if(!w||flightMode)return;
+  painted=true;
   const precip=w.precip||0,dust=w.dust||0,wind=w.wind||0.5;
   if(precip>0.06){
    const count=Math.min(drops.length,Math.round(45+precip*115));
@@ -383,8 +397,7 @@ function drawEcoMinimap(r){
     ctx.beginPath();ctx.arc(d.x*cw,d.y*ch,1.0+1.8*d.z,0,Math.PI*2);ctx.fill();
    }
   }
- }
- requestAnimationFrame(loop);
+ };
 })();
 function setRole(roleIdx){
  engine?.set_player_role?.(roleIdx);
@@ -396,7 +409,9 @@ function setRole(roleIdx){
 function setSoar(on){soaring=!!on;if(!soaring)cruising=false;engine?.set_soaring_mode?.(soaring);$('soarMode')?.classList.toggle('active',soaring);$('soarMode')?.setAttribute('aria-pressed',String(soaring));$('cruiseMode')?.classList.toggle('active',cruising);$('cruiseMode')?.setAttribute('aria-pressed',String(cruising));if(!flightMode){$('cameraLabel').textContent=soaring?'Soaring AGL':'Eye height';$('cameraMeasure').textContent=soaring?'22 m · 鸟瞰':'1.62 m'}}function setCruise(on){cruising=!!on;if(cruising){soaring=true;if(flightMode)setSceneMode(false)}engine?.set_flyway_cruise?.(cruising);$('soarMode')?.classList.toggle('active',soaring);$('soarMode')?.setAttribute('aria-pressed',String(soaring));$('cruiseMode')?.classList.toggle('active',cruising);$('cruiseMode')?.setAttribute('aria-pressed',String(cruising))}function setControls(){if(engine){if(flightMode){engine.set_input(0,0,0);engine.set_fly_vertical?.(0);return}engine.set_input((pressed.has('w')||pressed.has('arrowup')?1:0)-(pressed.has('s')||pressed.has('arrowdown')?1:0),(pressed.has('d')?1:0)-(pressed.has('a')?1:0),(pressed.has('arrowright')?1:0)-(pressed.has('arrowleft')?1:0));engine.set_fly_vertical?.((pressed.has('e')||pressed.has(' ')?1:0)-(pressed.has('q')||pressed.has('shift')?1:0))}}window.addEventListener('keydown',e=>{if(document.activeElement?.tagName==='INPUT')return;let k=e.key.toLowerCase();if(k==='tab'){e.preventDefault();document.body.classList.toggle('game-mode');return}if(k==='f'){e.preventDefault();setSoar(!soaring);return}if(['w','a','s','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k);setControls()}});window.addEventListener('keyup',e=>{pressed.delete(e.key.toLowerCase());setControls()});window.addEventListener('blur',()=>{pressed.clear();setControls()});window.addEventListener('resize',()=>renderRoute());
 async function boot(){
  try{
-  const __b64=async u=>{const t=await (await fetch(u)).text();const b=atob(t.replace(/\s/g,''));const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};const m=await import('./pkg/tidal_engine.js');await m.default(await __b64('./pkg/tidal_engine_bg.wasm.b64'));await m.start($('scene'));engine=m;window.__tidal=m;$('scope').disabled=false;$('soarMode').disabled=false;$('cruiseMode').disabled=false;$('flockPhase').disabled=false;$('flockDisturb').disabled=false;$('soarMode').onclick=()=>setSoar(!soaring);$('cruiseMode').onclick=()=>setCruise(!cruising);$('flockPhase').onclick=()=>engine?.flock_next_phase?.();$('flockDisturb').onclick=()=>engine?.flock_disturb?.();
+  const m=await import('./pkg/tidal_engine.js');
+  await m.default(); // Generated glue streams its sibling .wasm. Ship/test the pair together.
+  await m.start($('scene'));engine=m;window.__tidal=m;$('scope').disabled=false;$('soarMode').disabled=false;$('cruiseMode').disabled=false;$('flockPhase').disabled=false;$('flockDisturb').disabled=false;$('soarMode').onclick=()=>setSoar(!soaring);$('cruiseMode').onclick=()=>setCruise(!cruising);$('flockPhase').onclick=()=>engine?.flock_next_phase?.();$('flockDisturb').onclick=()=>engine?.flock_disturb?.();
   document.querySelectorAll('#roleBar .role-btn').forEach(b=>b.onclick=()=>setRole(+b.dataset.role));
   $('hudTogglePanel').onclick=()=>document.body.classList.toggle('game-mode');
   if($('hudPointerLock'))$('hudPointerLock').onclick=()=>{if(document.pointerLockElement===sceneCanvas)document.exitPointerLock?.();else sceneCanvas.requestPointerLock?.();};
@@ -408,7 +423,7 @@ async function boot(){
   if($('hudWeather'))$('hudWeather').onclick=()=>engine?.cycle_weather?.();
   $('hudNextPhase').onclick=()=>engine?.flock_next_phase?.();
   $('hudDisturb').onclick=()=>engine?.flock_disturb?.();
-  $('hudNextBiome').onclick=()=>{currentBiomeIdx=(currentBiomeIdx+1)%8;engine?.set_biome?.(currentBiomeIdx)};
+  $('hudNextBiome').onclick=()=>{syncBiomeFromEngine?.();selectBiome((currentBiomeIdx+1)%BIOME_META.length)};
   setInterval(()=>{if(engine&&!flightMode&&engine.ecology_radar_json){try{drawEcoMinimap(JSON.parse(engine.ecology_radar_json()))}catch(_){}}},120);
   const BIOME_META=[
   {slug:'finland',lat:62.32,zh:'01 芬兰湿地',title:'北卡累利阿 · 草甸',loc:'North Karelia',coord:'62°19′ N<br>30°14′ E',desc:'A 9.13 km real-DEM crop shown at native elevation: Nordic boreal wetland, meadow slope, red barn, birches, and marsh pools.'},
@@ -421,7 +436,8 @@ async function boot(){
   {slug:'sahel',lat:15.20,zh:'08 萨赫勒湿地',title:'内尼日尔三角洲 · 萨赫勒',loc:'Inner Niger Delta',coord:'15°12′ N<br>4°06′ W',desc:'41,195 km² Ramsar Sahel floodplain in Mali: seasonal floodwaters weaving through ochre savanna, ancient baobabs, flooded acacias, and Harmattan haze.'}
 ];
 function updateBiomeUi(i,customLatLabel){
-  const b=BIOME_META[i];
+  const b=BIOME_META[i];if(!b)return;
+  currentBiomeIdx=i;
   document.querySelectorAll('#biomeBar button').forEach(btn=>btn.classList.toggle('active',+btn.dataset.biome===i));
   if($('latLabel'))$('latLabel').textContent=customLatLabel||(b.lat.toFixed(1)+'°N · '+b.zh);
   if(!flightMode){
@@ -432,6 +448,17 @@ function updateBiomeUi(i,customLatLabel){
     $('viewName').textContent='Biome 0'+(i+1)+' / '+b.loc;
   }
 }
+// Rust owns the live region. Cruise and field re-entry reconcile the controls without changing the engine.
+syncBiomeFromEngine=(force=false)=>{
+  if(!engine?.active_biome_json)return;
+  let state;try{state=JSON.parse(engine.active_biome_json())}catch{return}
+  const b=BIOME_META[state?.id];if(!b)return;
+  const lat=Number.isFinite(state.lat_deg)?state.lat_deg:b.lat, label=lat.toFixed(1)+'°N · '+b.zh;
+  if(force||state.id!==currentBiomeIdx)updateBiomeUi(state.id,label);
+  else if($('latLabel')&&$('latLabel').textContent!==label)$('latLabel').textContent=label;
+  const slider=$('flywayLat'), value=String(Math.round(lat*10));
+  if(slider&&slider.value!==value)slider.value=value;
+};
 function selectBiome(idx){
   const i=Math.max(0,Math.min(7,idx|0));
   engine?.set_biome?.(i);

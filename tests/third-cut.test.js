@@ -37,9 +37,10 @@ let now = 0, cb = null;
 const env = { performance: { now: () => now },
   requestAnimationFrame: f => { cb = f; return 1; },
   cancelAnimationFrame: () => { cb = null; } };
+let frames = 0; env.__tidal = { get_presented_frames: () => frames };
 const col = probe.createCollector(env);
 assert.strictEqual(col.start(), true);
-for (let i = 0; i < 10; i++) { now += 16; const f = cb; cb = null; f(now); }
+for (let i = 0; i < 10; i++) { now += 16; frames++; const f = cb; cb = null; f(now); }
 const ev = col.stop({ width: 1280, height: 720, renderer: 'ANGLE (Test GPU)' });
 assert.strictEqual(ev.stats.n, 9);
 assert.strictEqual(ev.pass720p30, false); // duration <60s
@@ -47,8 +48,9 @@ assert.strictEqual(ev.pass720p30, false); // duration <60s
 let now2 = 0, cb2 = null;
 const env2 = { performance: { now: () => now2 },
   requestAnimationFrame: f => { cb2 = f; return 1; }, cancelAnimationFrame: () => {} };
+env2.__tidal = { get_presented_frames: () => frames };
 const col2 = probe.createCollector(env2); col2.start(); // t0=0 must still count
-for (let i = 0; i < 10; i++) { now2 += 6000; const f = cb2; cb2 = null; f(now2); }
+for (let i = 0; i < 10; i++) { now2 += 6000; frames++; const f = cb2; cb2 = null; f(now2); }
 const ev2 = col2.stop({ width: 1280, height: 720, renderer: 'ANGLE (Test GPU)' });
 assert.strictEqual(ev2.durationS, 60);
 assert.strictEqual(ev2.pass720p30, false); // sparse frames
@@ -59,12 +61,26 @@ assert.strictEqual(probe.createCollector(env2).stop().pass720p30, null); // neve
 let now3 = 0, cb3 = null;
 const env3 = { performance: { now: () => now3 },
   requestAnimationFrame: f => { cb3 = f; return 1; }, cancelAnimationFrame: () => {} };
+env3.__tidal = { get_presented_frames: () => frames };
 const col4 = probe.createCollector(env3); col4.start();
-for (let i = 0; i < 2000; i++) { now3 += 30; const f = cb3; cb3 = null; f(now3); }
+for (let i = 0; i < 2000; i++) { now3 += 30; frames++; const f = cb3; cb3 = null; f(now3); }
 assert.strictEqual(col4.stop({}).pass720p30, null);
 const col5 = probe.createCollector(env3); now3 = 0; col5.start();
-for (let i = 0; i < 2000; i++) { now3 += 30; const f = cb3; cb3 = null; f(now3); }
+for (let i = 0; i < 2000; i++) { now3 += 30; frames++; const f = cb3; cb3 = null; f(now3); }
 assert.strictEqual(col5.stop({ width: 1280, height: NaN, renderer: '  ' }).pass720p30, null);
+function capture(getCount) {
+  let clock = 0, tick, i = 0;
+  const c = probe.createCollector({ performance: { now: () => clock },
+    __tidal: { get_presented_frames: () => getCount(i) },
+    requestAnimationFrame: f => (tick = f, 1) });
+  c.start(); for (i = 1; i <= 3750; i++) { clock += 16; tick(clock); }
+  i--; return c.stop({ width: 1280, height: 720, renderer: 'Test GPU' });
+}
+assert.strictEqual(capture(i => i).pass720p30, true);
+assert.strictEqual(capture(() => 0).pass720p30, false); // 60s of rAF but zero submits
+assert.strictEqual(capture(() => undefined).pass720p30, null);
+assert.strictEqual(capture(i => i*2).pass720p30, null); // missing individual timings
+assert.strictEqual(capture(i => i % 200).pass720p30, null); // engine reset
 assert.strictEqual(col.screenshot(null), null); // unsupported = unknown
 assert.strictEqual(col.record(null, 1), null);
 

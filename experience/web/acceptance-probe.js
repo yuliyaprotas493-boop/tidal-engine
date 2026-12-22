@@ -13,7 +13,7 @@
     var i = Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1));
     return sorted[i];
   }
-  // frameTimesMs: measured rAF deltas. Returns nulls when no data.
+  // frameTimesMs: observed intervals between engine surface presentations (not GPU completion). Returns nulls when no data.
   function frameStats(frameTimesMs) {
     var t = (frameTimesMs || []).filter(function (v) {
       return typeof v === 'number' && isFinite(v) && v > 0;
@@ -68,39 +68,66 @@
   // Screenshot/recording helpers return null when unsupported (unknown).
   function createCollector(env) {
     env = env || global;
-    var times = [], last = 0, hasLast = false, raf = 0, t0 = 0, running = false, started = false;
+    var times, lastTime, lastCount, firstCount, raf, t0, running = false, invalid;
+    function count() {
+      try {
+        var n = env.__tidal && env.__tidal.get_presented_frames();
+        return Number.isSafeInteger(n) && n >= 0 ? n : null;
+      } catch (_) { return null; }
+    }
+    function visibility() { if (env.document && env.document.hidden) invalid = true; }
+    function observe(now) {
+      var n = count();
+      visibility();
+      // Multiple presents between observations have no recoverable individual
+      // timestamps. Never invent their timings or pass that observation window.
+      if (n === null || lastCount === null || n < lastCount || n - lastCount > 1) invalid = true;
+      else if (n !== lastCount) {
+        if (lastTime !== null) times.push(now - lastTime);
+        lastTime = now;
+      }
+      lastCount = n;
+    }
     function loop(now) {
       if (!running) return;
-      if (hasLast) times.push(now - last);
-      last = now; hasLast = true;
+      observe(now);
       raf = env.requestAnimationFrame(loop);
     }
     return {
       start: function () {
         if (running || !env.requestAnimationFrame) return false;
-        running = true; started = true; times = []; last = 0; hasLast = false; t0 = env.performance.now();
+        times = []; lastTime = null; firstCount = lastCount = count();
+        invalid = firstCount === null; visibility();
+        if (env.document) env.document.addEventListener('visibilitychange', visibility);
+        running = true; t0 = env.performance.now();
         raf = env.requestAnimationFrame(loop); return true;
       },
       // opts: {width,height,renderer} from the real page; missing = unknown.
       stop: function (opts) {
+        var end = env.performance.now();
+        // stop() can run earlier than our rAF observer within the same frame.
+        if (running) observe(end);
+        var durS = running ? (end - t0) / 1000 : null;
+        var counterOk = running && !invalid ? true : null;
+        var presented = counterOk ? lastCount - firstCount : null;
         running = false;
         if (env.cancelAnimationFrame) env.cancelAnimationFrame(raf);
-        var durS = started ? (env.performance.now() - t0) / 1000 : null;
-        started = false;
-        var stats = frameStats(times);
+        if (env.document) env.document.removeEventListener('visibilitychange', visibility);
+        var stats = frameStats(counterOk ? times : []);
         opts = opts || {};
         var resKnown = [opts.width, opts.height].every(function (v) {
           return typeof v === 'number' && isFinite(v); });
         var resOk = resKnown ? (opts.width === 1280 && opts.height === 720) : null;
         var rend = typeof opts.renderer === 'string' ? opts.renderer.trim() : '';
-        var rendererOk = rend ? !/swiftshader|llvmpipe|software/i.test(rend) : null;
-        // Sparse frames cannot fake a pass: >=20 measured frames/sec avg.
-        var denseOk = (durS !== null && durS > 0) ? stats.n >= durS * 20 : null;
+        var rendererOk = !rend || /unknown|unavailable|unidentified/i.test(rend) ? null
+          : !/swiftshader|llvmpipe|softpipe|software|lavapipe/i.test(rend);
+        // Count actual submissions over the full interval, allowing one boundary frame.
+        var denseOk = (counterOk && durS > 0) ? presented + 1 >= durS * 30 : null;
         var gates = { durationOk: durS === null ? null : durS >= 60,
-                      denseOk: denseOk, resOk: resOk, rendererOk: rendererOk,
+                      counterOk: counterOk, denseOk: denseOk, resOk: resOk, rendererOk: rendererOk,
                       p95Ok: stats.p95Ok };
         var vals = Object.keys(gates).map(function (k) { return gates[k]; });
-        return { durationS: durS, stats: stats, gates: gates,
+        return { durationS: durS, presented: counterOk ? presented : null, source: 'surface-present-observed', stats: stats, gates: gates,
                  pass720p30: vals.every(function (v) { return v === true; }) ? true
                    : (vals.some(function (v) { return v === false; }) ? false : null) };
       },

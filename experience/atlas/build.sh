@@ -11,7 +11,7 @@ if [[ "$ACTUAL_BINDGEN" != "$EXPECTED_BINDGEN" ]]; then
   exit 1
 fi
 
-cargo build --release --target wasm32-unknown-unknown \
+cargo build --locked --release --target wasm32-unknown-unknown \
   --manifest-path "$ATLAS_DIR/Cargo.toml"
 
 WASM="$ATLAS_DIR/target/wasm32-unknown-unknown/release/tidal_atlas.wasm"
@@ -20,19 +20,21 @@ WASM="$ATLAS_DIR/target/wasm32-unknown-unknown/release/tidal_atlas.wasm"
 wasm-bindgen "$WASM" --target web --out-dir "$WEB_DIR" --no-typescript
 
 PKG_WASM="$WEB_DIR/tidal_atlas_bg.wasm"
+PAIR_CHECK="$ATLAS_DIR/../../tools/release/check-pair.mjs"
 if command -v wasm-opt >/dev/null; then
   BEFORE=$(stat -c%s "$PKG_WASM" 2>/dev/null || stat -f%z "$PKG_WASM")
   TMP_OPT="$WEB_DIR/tidal_atlas_bg.opt.wasm"
   if wasm-opt \
       --enable-sign-ext --enable-bulk-memory --enable-mutable-globals \
       --enable-nontrapping-float-to-int --enable-reference-types \
-      --enable-multivalue --enable-externref --enable-reference-types \
+      --enable-multivalue \
       -Oz "$PKG_WASM" -o "$TMP_OPT"; then
     AFTER=$(stat -c%s "$TMP_OPT" 2>/dev/null || stat -f%z "$TMP_OPT")
-    if [[ "$AFTER" -lt "$BEFORE" ]]; then
+    if [[ "$AFTER" -lt "$BEFORE" ]] && node "$PAIR_CHECK" "$WEB_DIR/tidal_atlas.js" "$TMP_OPT" open_atlas; then
       mv "$TMP_OPT" "$PKG_WASM"
       echo "wasm-opt -Oz applied: $BEFORE -> $AFTER bytes"
     else
+      echo "candidate did not shrink or failed initialization; kept bindgen output"
       rm -f "$TMP_OPT"
     fi
   else
@@ -40,10 +42,10 @@ if command -v wasm-opt >/dev/null; then
   fi
 fi
 
-base64 -w 76 "$PKG_WASM" > "$WEB_DIR/tidal_atlas_bg.wasm.b64"
-rm -f "$PKG_WASM"
+node "$PAIR_CHECK" "$WEB_DIR/tidal_atlas.js" "$PKG_WASM" open_atlas
+python3 -m base64 "$PKG_WASM" > "$PKG_WASM.b64"
 
-SIZE=$(base64 -d "$WEB_DIR/tidal_atlas_bg.wasm.b64" | wc -c)
+SIZE=$(wc -c < "$PKG_WASM")
 B64_SIZE=$(stat -c%s "$WEB_DIR/tidal_atlas_bg.wasm.b64")
 echo "tidal_atlas_bg.wasm (decoded): $SIZE bytes"
 echo "tidal_atlas_bg.wasm.b64:       $B64_SIZE bytes"
