@@ -368,7 +368,8 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
 
     // ---- Real DEM terrain (raw f32 heights, never modified) ------------------
     let mut terrain = load_real_terrain();
-    let (terrain_vertices, terrain_triangles) = build_terrain_mesh(&terrain);
+    let regular_grid = terrain.mesh(tile_bounds(), 192);
+    let (terrain_vertices, terrain_triangles) = build_terrain_mesh(&regular_grid);
     let terrain_mesh = SceneMesh::new(&device, &terrain_vertices)
         .map_err(|e| JsValue::from_str(&format!("terrain ({} verts): {e}", terrain_vertices.len())))?;
 
@@ -383,8 +384,7 @@ async fn start_inner(canvas: HtmlCanvasElement, present_enabled: bool) -> Result
         Some(SceneMesh::new(&device, &water_vertices).map_err(|e| JsValue::from_str(&format!("water ({} verts): {e}", water_vertices.len())))?)
     };
 
-    terrain.bind_surface(terrain_vertices.chunks_exact(3)
-        .map(|t| [t[0].position,t[1].position,t[2].position]));
+    terrain.bind_regular_grid(regular_grid);
     let (grass_vertices, grass_triangles) = crate::scene::ground::build_grass(&terrain);
     let grass_mesh = if grass_vertices.is_empty() {
         None
@@ -1767,11 +1767,7 @@ fn load_real_terrain() -> Terrain {
 /// Martini RTIN mesh (2.0 m error threshold) using real DEM vertex positions and
 /// raw elevations, expanded to a flat triangle list with area-weighted smooth
 /// normals. Vertex color is neutral [1,1,1]: shading is fully procedural.
-fn build_terrain_mesh(terrain: &Terrain) -> (Vec<Vertex>, usize) {
-    // V34: Full 128x128 regular grid (32,768 tris, exact 129x129 real DEM alignment)
-    // Ensures dense 71 m vertex resolution across the full 9.1 km tile so outer 3D mountain
-    // massifs, arêtes, cliffs, and migratory passes have crisp physical geometry (no RTIN starvation).
-    let grid = terrain.mesh(tile_bounds(), 192);
+fn build_terrain_mesh(grid: &crate::terrain::TerrainMesh) -> (Vec<Vertex>, usize) {
     let vertex_count = grid.vertices.len();
     let mut normals = vec![Vec3::ZERO; vertex_count];
     for tri in grid.indices.chunks_exact(3) {
