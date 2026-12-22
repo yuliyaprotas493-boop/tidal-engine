@@ -15,52 +15,77 @@ def grove(k, records=None):
     y,z,x=np.mgrid[0:N,0:N,0:N].astype('f')
     n=rng.normal(size=x.shape).astype('f')
     noise=.25*n+1.85*gaussian_filter(n,.83)+3.2*gaussian_filter(n,1.7)
-    dist=np.full_like(x,-2)
-    pigment=np.zeros_like(x)
-    def puff(cx,cy,cz,rx,ry,rz,hue,wood=False):
-        def band(c,r): return slice(max(0,int(c-r*1.6)-1),min(N,int(c+r*1.6)+2))
-        sub=np.s_[band(cy,ry),band(cz,rz),band(cx,rx)]
-        q=1-((x[sub]-cx)/rx)**2-((y[sub]-cy)/ry)**2-((z[sub]-cz)/rz)**2
-        q+=noise[sub]*(.04 if wood else .58)
-        ins=q>dist[sub]
-        dist[sub][ins]=q[ins];pigment[sub][ins]=hue
     frac=((.60,.21),(.29,.47),(.32,.23),(.59,.23))[k%4]
+    rec=[]
+    cohorts=np.random.default_rng(32197+934*k)
+    gap_a=cohorts.uniform(0,2*np.pi); gap_b=gap_a+cohorts.uniform(1.35,2.95)
+    ax,az0=32+12*np.cos(gap_a),32+12*np.sin(gap_a)
+    bx,bz0=32+18*np.cos(gap_b),32+18*np.sin(gap_b)
     for i in range(26):
+        # Illustrative cohort structure, not surveyed stand ages. Seed centres
+        # stay fixed. Three neighbouring regeneration pockets create openings,
+        # side-lit subcanopy and varied crowns instead of identical pillows.
         az=i*2.39996+rng.uniform(-.27,.27)
         r=24*np.sqrt(i/26)
         cx,cz=N*.5+np.cos(az)*r,N*.5+np.sin(az)*r
-        h=rng.uniform(30,55)*(1-.15*r/24)
-        width=h*rng.uniform(.12,.19)
+        h0=rng.uniform(30,55); width_ratio=rng.uniform(.12,.19)
         sp=rng.choice(3,p=(*frac,1-sum(frac)))
         hue=rng.uniform(.04,.19) if sp!=2 else rng.uniform(.60,.87)
+        # Dominants are not constrained to the centre. Short regeneration
+        # follows irregular clearings; gaps interpolate, not abrupt tree rings.
+        da=((cx-ax)/13.5)**2+((cz-az0)/9.7)**2
+        db=((cx-bx)/8.4)**2+((cz-bz0)/10.9)**2
+        opening=max(np.exp(-da),np.exp(-db))
+        q=np.random.default_rng(8371+1103*k+317*i)
+        age=q.uniform();frail=age<.18+.46*opening
+        h=(h0*(.54+.57*q.uniform()) if not frail else h0*(.24+.29*q.uniform()))*(1-.35*opening)
+        if not frail and (i+2*k)%8==0:h=min(57,h*1.25)
+        h=max(5.2,min(57,h));width=h*width_ratio*([.92,1.14,1.06][sp])*(.85+.24*q.uniform())
+        rec.append((cx,cz,h,width,sp,hue))
         if records is not None: records[k].append((cx,cz,h,width,sp))
-        puff(cx,h*.49,cz,.66,h*.50,.66,.03,True)
-        if sp==0:
-            for j in range(64):
-                t=(j+.4)/65; theta=j*2.40+i
-                rad=width*(1-t)**.72
-                # Conifer whorls progressively droop and widen down the crown.
-                bx=cx+np.cos(theta)*rad*.54;bz=cz+np.sin(theta)*rad*.54
-                puff(bx,h*(.11+.87*t),bz,rad*.54+.36,h*(.06+.065*(1-t)),rad*.55+.35,hue)
-        else:
-            base=.41 if sp==1 else .26
-            for j in range(38):
-                t=(j+.5)/38;theta=j*2.4+i
-                rad=width*np.sin(np.pi*(.10+.85*t))**.64*(1.13 if sp==1 else .96)
-                bx=cx+np.cos(theta)*rad*rng.uniform(.40,.81);bz=cz+np.sin(theta)*rad*rng.uniform(.4,.81)
-                puff(bx,h*(base+(.97-base)*t),bz,width*rng.uniform(.37,.77),
-                     h*rng.uniform(.043,.105),width*rng.uniform(.34,.78),hue)
-    solid=np.clip((dist+.08)*2.7,0,1)
-    # No clipping wall at the atlas footprint.
-    edge=np.minimum.reduce([x,z,63-x,63-z])
-    solid*=np.clip((edge-1)/2,0,1)
+        if sp!=0:
+            # 5 scalar random draws for each of 38 primary foliage pads in the
+            # previous style. Keep scientific map/seeded game sites unchanged.
+            rng.random(38*5)
+
+    # GROVE AND INDIVIDUAL SHARE ONE PLANT DEFINITION. The atlas for the
+    # entire stand is a projection of the actual 26 georeferenced young trees,
+    # never a merged ball assigned to the same footprint. Subsample the twig
+    # volume before reprojecting branch directions into its cell.
+    from scipy.ndimage import map_coordinates
+    solid=np.zeros_like(x); known=np.zeros_like(x); pigment=np.zeros_like(x)
+    for i,(cx,cz,h,w,sp,hue) in enumerate(rec):
+        key=2*sp+int(((i*13+k*37)%93)/92>=.5)
+        form,exposure,_,_,_=cached_single(key)
+        tall=h/52;side=w/10
+        phase=k*.814+i*.79+(.65*((i*13+k*37)%93)/92)
+        cs,sn=np.cos(phase),np.sin(phase)
+        # Largest visible offset is <2.2 crown radii; costly probes are local.
+        sw=w*2.25+3
+        ys=slice(0,min(64,int(h*1.23)+2));zs=slice(max(0,int(cz-sw)),min(64,int(cz+sw)+2));xs=slice(max(0,int(cx-sw)),min(64,int(cx+sw)+2))
+        crop=np.s_[ys,zs,xs]; Z=z[crop]-cz;X=x[crop]-cx;Y=y[crop]
+        local=np.array([Y/tall,32+(cs*Z-sn*X)/side,32+(cs*X+sn*Z)/side])
+        rgba=map_coordinates(form,local,order=1,mode='constant',prefilter=False)
+        # Two half-texel-offset probes of the same occupied volume keep slender
+        # primary branchlets at subvoxel footprints from quantizing to nothing.
+        sample2=map_coordinates(form,local+np.array([.24,.45,-.34])[:,None,None,None],order=1,mode='constant',prefilter=False)
+        rgba=.54*rgba+.46*sample2
+        lit=map_coordinates(exposure,local,order=1,mode='constant',prefilter=False)
+        v2=((i*13+k*37)%93)/92
+        t=np.clip((v2-.13)/.71,0,1)
+        # Species and autumn leaf variation are the same per-stem data as
+        # in the individual renderer. Exposed spruce needles do not turn gold.
+        warm=(0 if sp==0 else .16 if sp==1 else .45+.55*t*t*(3-2*t))
+        weight=rgba*(1-solid[crop]);known[crop]+=lit*weight; pigment[crop]+=warm*weight;solid[crop]+=weight
+    den=np.maximum(.001,solid);known/=den;pigment/=den
+    edge=np.minimum.reduce([x,z,63-x,63-z]);solid*=np.clip((edge-.5)/1.25,0,1)
     # Hemispherical occlusion proxy: vertically and obliquely shaded crown
     # interiors. No baked azimuth or geographical measurements are encoded.
     occ=np.zeros_like(solid)
     for step,weight in [(2,.36),(5,.31),(10,.21),(16,.12)]:
         layer=np.zeros_like(solid);layer[:-step]=solid[step:]
         occ+=weight*gaussian_filter(layer,(.3,step*.40,step*.40),mode='constant')
-    sky=np.clip(.31+.46*(1-occ)+.14*y/64+.07*noise,0,1)
+    sky=np.clip(.22+.33*(1-occ)+.18*y/64+.34*known+.035*noise,0,1)
     # In the horizontal plane, estimate the open hemispheres around each
     # occupied voxel. The shader can relight either side as the sun rotates.
     cloud=gaussian_filter(solid,1.25,mode='constant')
@@ -92,10 +117,10 @@ def groves(records):
                 lum=np.clip((mean(b)-.22)*1.36,0,1)
                 # Store true coverage separately. The three colour channels
                 # are premultiplied so texture filtering cannot black-line
-                # the crown edges: R combines ambient exposure/autumn tint,
-                # G/B are the two horizontal directional visibility moments.
-                tone=.50*lum+.50*mean(c)
-                tile=np.stack([tone*cov,(.5+.5*mean(dx))*cov,(.5+.5*mean(dz))*cov,cov],axis=-1)
+                # the crown edges: R stores optical exposure; G the horizontal visibility
+                # moment along the projected face; B the leaf-type mixture.
+                moment=mean(dz) if axis==0 else mean(dx) if axis==2 else .7071*(mean(dx)+mean(dz))
+                tile=np.stack([lum*cov,(.5+.5*np.clip(moment,-1,1))*cov,mean(c)*cov,cov],axis=-1)
                 tile=np.round(np.clip(tile,0,1)*[14,8,8,8])*(255/np.array([14,8,8,8]))
                 i=(k*3+axis)*(SLICES+1)+sl;row,col=divmod(i,12)
                 # Header row: conservative UV hull for this volume slice.
@@ -201,6 +226,8 @@ def single(k):
     return solid,sky,pigment,obscured(2),obscured(1)
 
 
+from functools import lru_cache
+cached_single=lru_cache(maxsize=6)(single)
 from PIL import ImageDraw
 from scipy.ndimage import affine_transform
 
@@ -213,7 +240,7 @@ def build():
       idx=2*(26*k+i);out[1,idx]=np.round(np.r_[cx/64,cz/64,h/64,1]*255)
       out[1,idx+1]=np.round(np.r_[w/64,sp/2,((i*13+k*37)%93)/92,1]*255)
     for k in range(6):
-     a,b,c,dx,dz=single(k)
+     a,b,c,dx,dz=cached_single(k)
      for vi,angle in enumerate([0,30,60,90]):
       th=np.deg2rad(angle);cs=np.cos(th);sn=np.sin(th)
       mat=np.array([[cs,sn,0],[-sn,cs,0],[0,0,1.]])
