@@ -55,6 +55,12 @@ export function nearWingmates(layer,bytes,dither){
  const asset=layer.companionSource
  if(!asset)throw Error('shared source bird not loaded')
  const resources=build(asset.scene,bytes),actors=new Map()
+ // Opt-in while hardware profiling continues. A packed file or unsupported browser stays entirely on Three.
+ let core=null,closed=false;
+ if((location.protocol==='https:'||location.protocol==='http:')&&new URLSearchParams(location.search).get('boneCore')==='rust'){
+  const clips=['FlightBeat','FlightGlide'].map(n=>T.AnimationClip.findByName(asset.animations,n));
+  import('./wingmate-pose.mjs').then(m=>m.openPoseGroup(clips)).then(c=>{if(closed)c.dispose();else core=c}).catch(()=>{});
+ }
  function make(id){
   const {geo,part}=resources,root=copyRig(asset.scene),old=[]
   root.traverse(o=>{if(o.isSkinnedMesh)old.push(o)})
@@ -95,9 +101,10 @@ export function nearWingmates(layer,bytes,dither){
    a.beat.weight=1-glide;a.glide.weight=glide
    a.beat.time=T.MathUtils.euclideanModulo(phase/(2*Math.PI),1)*a.beatSec
    a.glide.time=T.MathUtils.euclideanModulo(t+.083*q.id,a.glideSec)
-   a.mixer.update(0);return k
+   if(!core?.pose(a.mesh.skeleton,a.beat.time,a.glide.time,glide))a.mixer.update(0);
+   return k
   },
   hide(){for(const a of actors.values()){a.spatial.visible=false;a.mix=0}},
-  dispose(){for(const a of actors.values()){a.mixer.stopAllAction();a.mixer.uncacheRoot(a.spatial.children[0]);a.spatial.removeFromParent();a.mat.dispose();a.mesh.skeleton.dispose()}actors.clear();resources.middle.dispose();resources.geo.dispose()}
+  dispose(){closed=true;core?.dispose();for(const a of actors.values()){a.mixer.stopAllAction();a.mixer.uncacheRoot(a.spatial.children[0]);a.spatial.removeFromParent();a.mat.dispose();a.mesh.skeleton.dispose()}actors.clear();resources.middle.dispose();resources.geo.dispose()}
  }
 }

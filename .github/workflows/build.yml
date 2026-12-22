@@ -111,6 +111,8 @@ jobs:
             experience/web/passage.mjs
             experience/web/formation.mjs
             experience/web/wild-flock.mjs
+            experience/web/wingmate-pose.mjs
+            experience/web/wingmate-pose.wasm
             experience/web/wingmates.js
             experience/web/wingmate.idx
             experience/web/flight-dynamics.mjs
@@ -150,3 +152,4 @@ jobs:
             experience/atlas/web/tidal_atlas_bg.wasm.b64
           if-no-files-found: error
           retention-days: 14
+
