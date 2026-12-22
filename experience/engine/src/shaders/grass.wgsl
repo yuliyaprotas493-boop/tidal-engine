@@ -202,6 +202,18 @@ fn vs_main(input: VertexInput) -> VertexOutput {
         pos.z += disp.y;
     }
 
+    // Interactive grass bending: footsteps / low-altitude wing downwash push blades aside.
+    let to_blade = pos.xz - camera.camera_position.xz;
+    let dist_xz = length(to_blade);
+    let height_gap = abs(camera.camera_position.y - pos.y);
+    if (dist_xz < 3.4 && height_gap < 4.5 && tip > 0.01) {
+        let push = (1.0 - smoothstep(0.35, 3.4, dist_xz)) * (1.0 - smoothstep(1.2, 4.5, height_gap));
+        let dir_xz = to_blade / max(dist_xz, 0.05);
+        pos.x += dir_xz.x * push * 0.42 * tip;
+        pos.z += dir_xz.y * push * 0.42 * tip;
+        pos.y -= push * 0.24 * tip;
+    }
+
     output.clip_position = camera.view_proj * vec4<f32>(pos, 1.0);
     output.normal = input.normal;
     output.color = input.color;

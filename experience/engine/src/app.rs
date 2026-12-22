@@ -1330,18 +1330,29 @@ impl Engine {
             let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
             let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
             let fwd_input = if self.flyway_cruise && self.forward.abs() < 0.05 { 0.35 } else { self.forward };
-            let displacement = (forward * fwd_input + right * self.strafe) * (20.0 * dt);
+            // Glider aerodynamics: diving converts potential energy into airspeed; role sets cruise speed.
+            let dive_boost = (-self.pitch - 0.12).max(0.0) * 18.0;
+            let base_speed = if self.player_role == 2 { 25.0 } else { 20.0 };
+            let airspeed = (base_speed + dive_boost).clamp(14.0, 42.0);
+            let displacement = (forward * fwd_input + right * self.strafe) * (airspeed * dt);
             let mut nx = (self.position.x + displacement.x).clamp(-TILE_HALF_M * 0.42, TILE_HALF_M * 0.42);
             let mut nz = (self.position.z + displacement.z).clamp(-TILE_HALF_M * 0.42, TILE_HALF_M * 0.42);
             if self.flyway_cruise && (nx.abs() > 140.0 || nz < -150.0 || nz > 90.0) {
                 nx = 0.0;
                 nz = 24.0;
             }
-            self.soaring_alt_m = (self.soaring_alt_m + self.fly_vertical * 16.0 * dt).clamp(5.0, 120.0);
+            // Thermal updraft pockets over warm meadow ridges grant free climb + stamina regen.
+            let thermal_wave = ((nx * 0.035).sin() * (nz * 0.035).cos()).max(0.0);
+            let thermal_lift = if thermal_wave > 0.62 { (thermal_wave - 0.62) * 14.0 } else { 0.0 };
+            if thermal_lift > 0.1 {
+                self.player_stamina = (self.player_stamina + dt * 0.18).min(1.0);
+            }
+            let glide_sink = if self.fly_vertical.abs() < 0.05 && thermal_lift <= 0.1 { -0.85 } else { 0.0 };
+            self.soaring_alt_m = (self.soaring_alt_m + (self.fly_vertical * 16.0 + thermal_lift + glide_sink) * dt).clamp(4.0, 120.0);
             let ground = self.terrain.sample_height(nx, nz).max(WATER_LEVEL_M);
             let target_y = ground + self.soaring_alt_m;
             let smooth_y = self.position.y + (target_y - self.position.y) * (1.0 - (-dt * 5.0).exp());
-            self.position = Vec3::new(nx, smooth_y.max(ground + 4.0), nz);
+            self.position = Vec3::new(nx, smooth_y.max(ground + 3.0), nz);
         } else {
             self.yaw += self.turn * dt * 1.55;
             let forward = Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos());
