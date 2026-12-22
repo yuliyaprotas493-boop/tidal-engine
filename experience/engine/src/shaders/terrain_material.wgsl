@@ -220,8 +220,15 @@ fn outer_mountain_lift(xz: vec2<f32>, base_y: f32) -> f32 {
     let detail = mix(ridged, mesa, arid_w * 0.42);
     let dune_wave = pow(0.5 + 0.5 * sin(xz.x * 0.0038 + xz.y * 0.0024 + w1 * 4.2), 1.5);
 
+    // V35: Winding U-shaped glacial trough slicing through the migratory pass down to the plain
+    let valley_cx = -280.0 + sin(xz.y * 0.0014) * 230.0 + cos(xz.y * 0.0007) * 90.0;
+    let v_dx = abs(xz.x - valley_cx);
+    let valley_u = smoothstep(135.0, 520.0, v_dx);
+    let valley_env = smoothstep(0.0, -780.0, xz.y);
+    let valley_carve = mix(1.0, 0.16 + 0.84 * valley_u, valley_env);
+
     let hero_amp = 620.0 + ridge_s * 760.0 + (ridge_s * snow_w) * 580.0;
-    let base_form = max(max(peaks, spine_col), max(outer_ring, foothill_band));
+    let base_form = max(max(peaks, spine_col), max(outer_ring, foothill_band)) * valley_carve;
     let lift = base_form * (0.56 + 0.64 * detail) * hero_amp + dune_wave * 115.0 * arid_w;
     return lift * env;
 }
@@ -629,31 +636,89 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         base = mix(base, mix(clay, puddle, wet), mask);
     }
 
-    // V34: High-altitude geological zonation & analytical massif self-shadowing (height > 190 m)
-    if (height > 190.0) {
-        let m_env = smoothstep(190.0, 340.0, height);
-        let cliff_steep = smoothstep(0.45, 0.82, 1.0 - clamp(n.y, 0.0, 1.0));
-        let strata = 0.74 + 0.26 * sin(height * 0.14 + fbm3_aa(uv_org, 0.006, fp) * 11.0);
-        // Dark striated granite / karst cliff faces vs talus scree
-        let rock_dark = mix(srgb_to_linear(vec3<f32>(0.16, 0.18, 0.21)), srgb_to_linear(biome.ground_slope.rgb) * 0.72, 0.45) * strata;
-        let scree_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.85, rock_dark, 0.40);
-        // Summit snowfields & couloirs (higher snowline in arid biomes, dramatic snow caps in Finland/Alpine/Tundra)
-        let snow_line = mix(420.0, 920.0, biome.biome_fx.x) - biome.biome_fx.y * 170.0;
-        let snow_noise = (fbm3_aa(uv_org, 0.0045, fp) - 0.5) * 140.0;
-        let snow_mask = smoothstep(snow_line, snow_line + 210.0, height + snow_noise)
-            * smoothstep(0.32, 0.68, n.y) * (1.0 - biome.biome_fx.x * 0.82);
-        let snow_albedo = srgb_to_linear(vec3<f32>(0.90, 0.93, 0.97));
-        let m_albedo = mix(mix(scree_col, rock_dark, cliff_steep), snow_albedo, snow_mask);
-        // 2-tap analytical massif self-shadowing so leeward faces drop into dramatic deep slate shadow
-        let sun_h = max(sun_dir.y, 0.15);
-        let s1 = outer_mountain_lift(world.xz + sun_dir.xz * 260.0, 95.0) + 95.0;
-        let s2 = outer_mountain_lift(world.xz + sun_dir.xz * 640.0, 95.0) + 95.0;
-        let occ1 = smoothstep(0.0, 140.0, s1 - (height + 260.0 * sun_h));
-        let occ2 = smoothstep(0.0, 220.0, s2 - (height + 640.0 * sun_h));
-        let m_shad = shad * (1.0 - clamp(max(occ1, occ2) * 0.78, 0.0, 0.80));
-        let m_hemi = mix(hemi * vec3<f32>(0.62, 0.72, 0.92), hemi * 1.15, clamp(n.y, 0.0, 1.0));
-        let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n, sun_dir), 0.0)) * m_shad);
-        base = mix(base, m_lit, m_env);
+    // V35: Glacial valley alluvial gravel fan & braided meltwater river flowing out of the pass
+    let r_v35 = length(world.xz);
+    if (r_v35 > 720.0 && world.z < -680.0 && height < 230.0) {
+        let v_cx = -280.0 + sin(world.z * 0.0014) * 230.0 + cos(world.z * 0.0007) * 90.0;
+        let fan_flare = smoothstep(-1900.0, -760.0, world.z);
+        let fan_half_w = mix(150.0, 390.0, fan_flare);
+        let v_dist = abs(world.x - v_cx);
+        let fan_mask = (1.0 - smoothstep(fan_half_w * 0.45, fan_half_w, v_dist))
+            * smoothstep(720.0, 960.0, r_v35)
+            * (1.0 - smoothstep(145.0, 230.0, height))
+            * smoothstep(0.58, 0.85, n.y);
+        if (fan_mask > 0.01) {
+            let gravel_n = fbm3_aa(uv_org, 0.045, fp);
+            let cobble = mix(srgb_to_linear(vec3<f32>(0.42, 0.41, 0.38)), srgb_to_linear(vec3<f32>(0.58, 0.54, 0.48)), gravel_n);
+            let arid_wadi = mix(srgb_to_linear(biome.ground_main.rgb) * 1.08, srgb_to_linear(biome.ground_high.rgb) * 0.92, gravel_n);
+            let fan_albedo = mix(cobble, arid_wadi, biome.biome_fx.x);
+            var fan_lit = fan_albedo * (hemi + sun_direct(ndotl) * shad);
+            // Braided silver-turquoise glacial meltwater threads (dry wadi channels in desert biomes)
+            let braid_p = vec2<f32>(world.x * 0.014 + (fbm3_aa(uv_org, 0.005, fp) - 0.5) * 2.2, world.z * 0.0038);
+            let braid_v = abs(fbm3_aa(braid_p, 1.0, fp) - 0.5);
+            let river_mask = (1.0 - smoothstep(0.015, 0.085, braid_v)) * (1.0 - smoothstep(fan_half_w * 0.15, fan_half_w * 0.72, v_dist)) * (1.0 - biome.biome_fx.x * 0.90);
+            if (river_mask > 0.01) {
+                let sky_fres = pow(1.0 - clamp(abs(view_dir.y), 0.0, 1.0), 2.5);
+                let glacial_turq = srgb_to_linear(vec3<f32>(0.18, 0.44, 0.48)) * (hemi + sun_direct(ndotl) * shad);
+                let river_refl = mix(biome.sky_horizon.rgb, biome.sky_zenith.rgb, 0.35);
+                let half_rv = normalize(sun_dir + view_dir);
+                let rv_glint = pow(max(dot(vec3<f32>(0.0, 1.0, 0.0), half_rv), 0.0), 96.0) * 0.75 * shad;
+                let river_col = mix(glacial_turq, river_refl, 0.35 + 0.55 * sky_fres) + scene.sun_color_intensity.rgb * rv_glint;
+                fan_lit = mix(fan_lit, river_col, clamp(river_mask * 0.88, 0.0, 0.92));
+            }
+            base = mix(base, fan_lit, clamp(fan_mask * 0.84, 0.0, 0.88));
+        }
+    }
+
+    // V35: Organic 4-Tier Ecological Elevation Ladder (Treeline Waist -> Scree/Cliff -> Glacier & Snow)
+    if (r_v35 > 740.0 && height > 115.0) {
+        let cliff_steep = smoothstep(0.42, 0.82, 1.0 - clamp(n.y, 0.0, 1.0));
+        // Tier 2: Dense dark sub-alpine conifer/boreal treeline waist climbing unevenly up sheltered valleys
+        let treeline_noise = (fbm3_aa(uv_org, 0.0038, fp) - 0.5) * 120.0;
+        let treeline_top = mix(340.0, 225.0, biome.biome_fx.y) + treeline_noise - cliff_steep * 150.0;
+        let forest_env = smoothstep(115.0, 165.0, height)
+            * (1.0 - smoothstep(treeline_top - 45.0, treeline_top + 45.0, height))
+            * smoothstep(0.46, 0.76, n.y)
+            * (1.0 - biome.biome_fx.x * 0.88);
+        if (forest_env > 0.01) {
+            let crown_dapple = fbm3_aa(uv_org, 0.065, fp);
+            let conifer_dark = srgb_to_linear(vec3<f32>(0.055, 0.095, 0.055));
+            let conifer_tip  = srgb_to_linear(vec3<f32>(0.115, 0.175, 0.088));
+            let forest_alb = mix(conifer_dark, conifer_tip, smoothstep(0.28, 0.78, crown_dapple));
+            let forest_lit = forest_alb * (hemi * 0.85 + sun_direct(max(dot(n, sun_dir), 0.0)) * shad * (0.65 + 0.55 * crown_dapple));
+            base = mix(base, forest_lit, clamp(forest_env * 0.86, 0.0, 0.88));
+        }
+
+        // Tier 3 & 4: Alpine rock strata, Nyquist-antialiased cliff micro-relief, snowfields & glacial blue ice
+        if (height > 190.0) {
+            let m_env = smoothstep(190.0, 340.0, height);
+            let micro_r1 = fbm3_aa(uv_org, 0.024, fp);
+            let micro_r2 = fbm3_aa(uv_org + vec2<f32>(17.3, -9.1), 0.024, fp);
+            let n_m = normalize(n + vec3<f32>((micro_r1 - 0.5) * 0.34, 0.0, (micro_r2 - 0.5) * 0.34) * (0.4 + 0.6 * cliff_steep));
+            let strata = 0.70 + 0.30 * sin(height * 0.14 + fbm3_aa(uv_org, 0.006, fp) * 11.0);
+            let rill = 0.82 + 0.18 * fbm3_aa(vec2<f32>(world.x * 0.018, height * 0.006), 1.0, fp);
+            let rock_dark = mix(srgb_to_linear(vec3<f32>(0.14, 0.16, 0.19)), srgb_to_linear(biome.ground_slope.rgb) * 0.70, 0.42) * strata * rill;
+            let scree_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.84, rock_dark, 0.42);
+            let snow_line = mix(420.0, 920.0, biome.biome_fx.x) - biome.biome_fx.y * 170.0;
+            let snow_noise = (fbm3_aa(uv_org, 0.0045, fp) - 0.5) * 140.0;
+            let snow_mask = smoothstep(snow_line, snow_line + 210.0, height + snow_noise)
+                * smoothstep(0.32, 0.68, n_m.y) * (1.0 - biome.biome_fx.x * 0.82);
+            let snow_albedo = srgb_to_linear(vec3<f32>(0.91, 0.94, 0.98));
+            let glacier_ice = srgb_to_linear(vec3<f32>(0.54, 0.76, 0.88));
+            let cirque_ice = smoothstep(520.0, 780.0, height) * smoothstep(0.45, 0.85, snow_mask) * smoothstep(0.55, 0.80, micro_r1) * (1.0 - biome.biome_fx.x);
+            let snow_glac = mix(snow_albedo, glacier_ice, cirque_ice * 0.42);
+            let m_albedo = mix(mix(scree_col, rock_dark, cliff_steep), snow_glac, snow_mask);
+            // 2-tap analytical massif self-shadowing
+            let sun_h = max(sun_dir.y, 0.15);
+            let s1 = outer_mountain_lift(world.xz + sun_dir.xz * 260.0, 95.0) + 95.0;
+            let s2 = outer_mountain_lift(world.xz + sun_dir.xz * 640.0, 95.0) + 95.0;
+            let occ1 = smoothstep(0.0, 140.0, s1 - (height + 260.0 * sun_h));
+            let occ2 = smoothstep(0.0, 220.0, s2 - (height + 640.0 * sun_h));
+            let m_shad = shad * (1.0 - clamp(max(occ1, occ2) * 0.78, 0.0, 0.80));
+            let m_hemi = mix(hemi * vec3<f32>(0.58, 0.70, 0.94), hemi * 1.15, clamp(n_m.y, 0.0, 1.0));
+            let m_lit = m_albedo * (m_hemi + sun_direct(max(dot(n_m, sun_dir), 0.0)) * m_shad);
+            base = mix(base, m_lit, m_env * (1.0 - forest_env * 0.65));
+        }
     }
 
     var lit_fog = apply_fog(base, world);
