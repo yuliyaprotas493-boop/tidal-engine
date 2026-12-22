@@ -607,12 +607,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sand_sparkle = sparkle * biome.biome_fx.x * 0.42;
     let snow_sparkle = sparkle * (snow_mask + biome.biome_fx.y * 0.35) * 0.60;
 
+    // V42: Tactile wet river-pebble & shoreline cobble micro-relief when skimming low along lake shore
+    var shore_glint = 0.0;
+    if (dist_cam < 115.0 && height > 79.15 && height < 82.2) {
+        let sh_env = (1.0 - smoothstep(79.6, 82.0, height)) * (1.0 - smoothstep(45.0, 115.0, dist_cam)) * smoothstep(0.65, 0.92, normal.y);
+        if (sh_env > 0.01) {
+            let peb1 = gnoise(uv * 5.8 + vec2<f32>(2.4, -6.1));
+            let peb2 = gnoise(uv * 11.4 + vec2<f32>(-8.3, 4.7));
+            let peb_mix = peb1 * 0.58 + peb2 * 0.42;
+            let cob_dark = srgb_to_linear(vec3<f32>(0.18, 0.17, 0.15));
+            let cob_lit  = srgb_to_linear(vec3<f32>(0.42, 0.39, 0.34));
+            let wet_zone = 1.0 - smoothstep(79.35, 80.55, height);
+            let cob_alb = mix(cob_dark, cob_lit, smoothstep(0.28, 0.78, peb_mix)) * mix(1.0, 0.62, wet_zone);
+            albedo = mix(albedo, cob_alb, sh_env * 0.72);
+            shore_glint = pow(ndoth, 96.0) * smoothstep(0.42, 0.82, peb_mix) * wet_zone * sh_env * 0.48 * shad;
+        }
+    }
     let turf_ao = mix(0.82, 1.05, smoothstep(0.18, 0.82, mid_clump * 0.55 + turf_tuft * 0.45));
     let cool_hemi = mix(hemi, hemi * vec3<f32>(0.82, 0.92, 1.14), clamp(snow_mask * 0.65 + cloud_cover * 0.42, 0.0, 0.75));
 
     var base = albedo * turf_ao * (cool_hemi + sun_direct(ndotl) * shad)
         + sky_refl_col * fresnel_schlick * clamp(bog_pool_mask * 0.95 + wet_surface * 0.42, 0.0, 1.0)
-        + scene.sun_color_intensity.rgb * (rim + (wet_spec + sand_sparkle + snow_sparkle) * scene.sun_color_intensity.w);
+        + scene.sun_color_intensity.rgb * (rim + (wet_spec + sand_sparkle + snow_sparkle + shore_glint) * scene.sun_color_intensity.w);
 
     let is_finland = step(0.85, biome.ground_high.w);
     let barn = max(abs(uv - vec2<f32>(17.0, -62.0)) - vec2<f32>(7.4, 3.0), vec2<f32>(0.0));
@@ -756,6 +772,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     var lit_fog = apply_fog(base, world);
+
+    // V42: High-altitude summit windblown spindrift plumes (风吹雪烟) catching backlit sun on crests > 580 m
+    let r_v42 = length(world.xz);
+    if (r_v42 > 1100.0 && height > 580.0 && biome.biome_fx.x < 0.45) {
+        let crest_w = smoothstep(580.0, 920.0, height) * (1.0 - biome.biome_fx.x * 2.0);
+        let wind_s = vec2<f32>(scene.time_params.x * 26.0, scene.time_params.x * 7.5);
+        let sp_uv = (world.xz + wind_s) * vec2<f32>(0.0028, 0.0075);
+        let sp_n = fbm3_aa(sp_uv, 1.0, fp);
+        let sp_wisp = smoothstep(0.48, 0.82, sp_n) * crest_w * (0.45 + 0.55 * smoothstep(0.25, 0.72, 1.0 - normal.y));
+        let back_sun = 0.55 + 0.85 * pow(max(dot(view_dir, sun_dir), 0.0), 4.0);
+        let sp_col = srgb_to_linear(vec3<f32>(0.96, 0.98, 1.00)) * back_sun * (0.45 + 0.55 * clamp(scene.sun_color_intensity.w, 0.2, 1.3));
+        lit_fog = mix(lit_fog, sp_col, clamp(sp_wisp * 0.42, 0.0, 0.48));
+    }
 
     // V36: Orographic mountain-waist cloud collar & drifting ridge mist ribbons (420..880 m)
     let r_world = length(world.xz);

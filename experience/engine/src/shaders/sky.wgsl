@@ -425,7 +425,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             col = mix(far_col, dust_warm, 0.56);
         }
 
-        // Ring 2 (~26 km): Mid continental mountain chain (up to ~2,450 m Alpine / ~1,480 m Finland)
+        // Ring 2 (~26 km): Mid continental mountain chain with V42 inter-range valley depth mist
         let m_raw = 1.0 - abs(fbm5(vec2<f32>(az_h * 4.6 - 3.1, 1.85)) * 2.0 - 1.0);
         let m_sharp = mix(pow(m_raw, 1.35), smoothstep(0.28, 0.62, m_raw) * 0.85, mesa_w * 0.60);
         let peak_y_mid = 130.0 + (820.0 + 1080.0 * ridge_scale + 680.0 * ridge_scale * bio_snow) * m_sharp;
@@ -433,22 +433,25 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let base_mid = (90.0 - cam_h) / 26000.0;
         if (view_dir.y < ang_mid && view_dir.y > base_mid - 0.14) {
             let rel_m = clamp((view_dir.y - base_mid) / max(ang_mid - base_mid, 0.004), 0.0, 1.0);
-            let snow_m = smoothstep(0.60, 0.90, rel_m) * bio_snow;
+            let snow_m = smoothstep(0.56, 0.88, rel_m + sin(az_h * 34.0) * 0.06) * bio_snow;
             let ridge_rim = smoothstep(ang_mid - 0.008, ang_mid, view_dir.y);
-            var mid_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.36, srgb_to_linear(biome.ground_main.rgb) * 0.28, 1.0 - ridge_scale * 0.6);
-            mid_col = mid_col * (0.60 + 0.58 * sun_side);
-            mid_col = mix(mid_col, srgb_to_linear(vec3<f32>(0.92, 0.95, 0.98)) * (0.50 + 0.50 * sun_side), snow_m * 0.72) + alpenglow * ridge_rim * 0.34;
-            col = mix(mid_col, dust_warm, 0.38);
+            var mid_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.34, srgb_to_linear(biome.ground_main.rgb) * 0.26, 1.0 - ridge_scale * 0.6);
+            mid_col = mid_col * (0.56 + 0.60 * sun_side);
+            mid_col = mix(mid_col, srgb_to_linear(vec3<f32>(0.93, 0.96, 1.00)) * (0.50 + 0.50 * sun_side), snow_m * 0.78) + alpenglow * ridge_rim * 0.38;
+            let mid_base_mist = exp(-rel_m * 3.6) * 0.34;
+            col = mix(mid_col, dust_warm, clamp(0.34 + mid_base_mist, 0.0, 0.78));
         }
 
-        // Ring 1 (~12 km): Near outer foothill & forest-ridge chain bridging directly to our 9.1 km 3D tile
+        // Ring 1 (~12 km): Near outer foothill & forest-ridge chain with base mist separation
         let n_raw = 1.0 - abs(fbm5(vec2<f32>(az_h * 7.8 + 5.4, 3.20)) * 2.0 - 1.0);
         let peak_y_near = 110.0 + (460.0 + 640.0 * ridge_scale) * pow(n_raw, 1.25);
         let ang_near = (peak_y_near - cam_h) / 12000.0;
         let base_near = (85.0 - cam_h) / 12000.0;
         if (view_dir.y < ang_near && view_dir.y > base_near - 0.18) {
-            let near_col = srgb_to_linear(biome.ground_main.rgb) * (0.26 + 0.28 * sun_side);
-            col = mix(near_col, dust_warm, 0.26);
+            let rel_n = clamp((view_dir.y - base_near) / max(ang_near - base_near, 0.004), 0.0, 1.0);
+            let near_col = srgb_to_linear(biome.ground_main.rgb) * (0.24 + 0.30 * sun_side);
+            let near_mist = exp(-rel_n * 4.2) * 0.26;
+            col = mix(near_col, dust_warm, clamp(0.22 + near_mist, 0.0, 0.62));
         }
     }
 
@@ -478,20 +481,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         col = mix(col, srgb_to_linear(vec3<f32>(0.84, 0.89, 0.96)), veil * snow_amt * 0.55);
     }
 
-    // V30: Sunlit sea of clouds when flying above y = 560 m & looking below the horizon!
-    if (view_dir.y < 0.0) {
-        if (cam_pos.y > 540.0) {
-            let sea_y = clamp(cam_pos.y - 45.0, 500.0, 620.0);
-            let t_sea = min((sea_y - cam_pos.y) / min(view_dir.y, -0.025), 9000.0);
-            let sea_xz = cam_pos.xz + vec2<f32>(view_dir.x, view_dir.z) * t_sea;
-            let sea_d = world_cloud_density(sea_xz);
-            let sea_sun = world_cloud_density(sea_xz + sun_dir.xz * 75.0);
-            let sea_lit = clamp(0.60 + 0.40 * (1.0 - sea_sun) + 0.22 * max(sun_dir.y, 0.0), 0.35, 1.0);
-            let sea_col = mix(srgb_to_linear(vec3<f32>(0.54, 0.60, 0.70)), srgb_to_linear(vec3<f32>(0.98, 0.97, 0.95)), sea_lit)
-                * (0.45 + 0.55 * clamp(scene.sun_color_intensity.w, 0.15, 1.3));
-            let sea_env = smoothstep(540.0, 660.0, cam_pos.y) * (1.0 - smoothstep(3200.0, 8200.0, t_sea));
-            col = mix(col, sea_col, clamp(sea_d * sea_env * 0.90, 0.0, 0.92));
-        }
+    // V42: Sunlit sea of V38 cumulus islands when soaring above y = 820 m & looking down!
+    if (view_dir.y < 0.0 && cam_pos.y > 820.0) {
+        let sea_y = 760.0;
+        let t_sea = min((sea_y - cam_pos.y) / min(view_dir.y, -0.025), 11000.0);
+        let sea_pos = vec3<f32>(cam_pos.x + view_dir.x * t_sea, sea_y, cam_pos.z + view_dir.z * t_sea);
+        let sea_d = clamp(vol_cloud_density(sea_pos) * 1.4, 0.0, 1.0);
+        let sea_sun = vol_cloud_density(sea_pos + sun_dir * 180.0);
+        let sea_lit = clamp(0.58 + 0.42 * exp(-sea_sun * 2.8) + 0.20 * max(sun_dir.y, 0.0), 0.32, 1.0);
+        let sea_col = mix(srgb_to_linear(vec3<f32>(0.24, 0.31, 0.44)), srgb_to_linear(vec3<f32>(1.00, 0.99, 0.96)), sea_lit)
+            * (0.48 + 0.52 * clamp(scene.sun_color_intensity.w, 0.15, 1.3));
+        let sea_env = smoothstep(820.0, 1080.0, cam_pos.y) * (1.0 - smoothstep(4200.0, 10500.0, t_sea));
+        col = mix(col, sea_col, clamp(sea_d * sea_env * 0.92, 0.0, 0.94));
     }
 
     // V30: Volumetric cloud-pass immersion when physically flying INSIDE y = 460..720 m
