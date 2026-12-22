@@ -1,3 +1,4 @@
+import {localRain} from './passage-rain.js'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {localGround,terrainEnvelope} from './local-ground.mjs'
@@ -43,6 +44,19 @@ float tileBlend(vec2 st){
 uniform sampler2D detailMap,cover,relief,biomes,grainMap,materials,woodland;
 uniform float handNear;
 uniform vec2 wind;
+uniform vec4 weatherAir;   // coverage, wetness, rainfall mm/hour, public simulation gate
+uniform float eyeAGL,wxBaseM;
+uniform vec4 weatherSight; // visibility above/within low mist, depth m, wind m/s
+float cloudDeck(float sampleValue){
+ float shift=(.53-weatherAir.x)*.65*weatherAir.w;
+ return smoothstep(.39+shift,.65+shift,sampleValue);
+}
+float cloudLevel(){return mix(3.4,.001*wxBaseM,weatherAir.w);}
+float wxSight(float slantKm,float clearanceMetres){
+ float groundWeight=exp(-max(0.,clearanceMetres)/max(15.,weatherSight.z));
+ float extinction=mix(1./max(1.,weatherSight.x),1./max(.38,weatherSight.y),groundWeight);
+ return slantKm*max(0.,2.95*extinction-.055)*weatherAir.w;
+}
 uniform vec3 cloudSun; // 水平投影斜率、直射光可见度，每帧共用
 uniform float sidereal,vertical;
 uniform float daylight,twilight,eye,dawn;
@@ -74,6 +88,16 @@ float groundHeight(vec2 st,vec2 offset){
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
 vec3 airglow(vec3 d){return vec3(.0017,.003,.005)*exp(-21.*abs(d.y+.01))*(1.-daylight);}
 vec3 skyBase(vec3 d){return domeAt(d,max(0.,d.y));}
+vec3 throughDeck(vec3 direction,float distKm,vec3 terrain){
+ if(weatherAir.w<.5||weatherAir.x<.22||direction.y>-.018||eye*.001<cloudLevel()-.05)return terrain;
+ float intercept=(cloudLevel()-eye*.001)/direction.y;
+ if(intercept<=.02||intercept>=distKm)return terrain;
+ vec2 station=groundKm(origin)+wind+world(vec2(direction.x,-direction.z))*intercept;
+ float opacity=cloudDeck(clouds(station))*smoothstep(.0,.22,distKm-intercept);
+ vec3 top=mix(vec3(.019,.031,.061),vec3(.62,.70,.75),daylight);
+ top+=twilight*vec3(.09,.039,.022)*max(0.,dot(direction,sun));
+ return mix(terrain,top,opacity*(.56+.25*weatherAir.x));}
+
 
 `
 const sky=`
@@ -101,13 +125,20 @@ void main(){
  // 两个独立高度的云层。薄云透光，低云底部保留冷色。
  vec2 base=groundKm(origin);
  vec2 slope=bearing/(.074+h);
- vec2 p=base+slope*(3.4-eye*.001)+wind;
+ vec2 p=base+slope*(cloudLevel()-eye*.001)+wind;
  float cloud=clouds(p);
  vec2 lightDir=world(vec2(sun.x,-sun.z));
  float edge=cloud-clouds(p+lightDir*2.35);
  float veil=clouds(base+slope*(7.-eye*.001)+wind*.53);
- float high=smoothstep(.32,.72,veil)*smoothstep(.006,.085,h);
- float low=smoothstep(.39,.65,cloud)*smoothstep(.008,.075,h);
+ float high=smoothstep(.32+.12*(.55-weatherAir.x)*weatherAir.w,.72+.12*(.55-weatherAir.x)*weatherAir.w,veil)*smoothstep(.006,.11,h);
+ // The last bank recedes by optical path, not a horizontal clipping band.
+ float distant=mix(smoothstep(.008,.075,h),1.-exp(-h*(10.+10.*cloud)),weatherAir.w);
+ float below=mix(1.,1.-smoothstep(cloudLevel()-.08,cloudLevel()+.15,eye*.001),weatherAir.w);
+ // Fractional broken-cloud field: a dry open sector should be clear blue
+ // with isolated veils, not a second low grey deck painted across all bearings.
+ float overcast=mix(1.,smoothstep(.06,.46,weatherAir.x),weatherAir.w);
+ high*=mix(1.,.14+.86*smoothstep(.14,.80,weatherAir.x),weatherAir.w);
+ float low=cloudDeck(cloud)*distant*below*overcast;
  vec3 silver=mix(vec3(.033,.046,.069),vec3(.74,.79,.82),daylight);
  float facing=max(0.,dot(d,sun));
  // High veils keep light slightly longer. A low opaque deck cannot self-light
@@ -122,8 +153,12 @@ void main(){
  float angular=length(d-sun),disk=1.-smoothstep(.0035,.0065,angular);
  col+=mix(vec3(1.,.51,.21),vec3(1.,.94,.82),smoothstep(.02,.37,sun.y))*
    (disk*1.2+.38*exp(-21.*angular))*smoothstep(-.007,.009,sun.y);
+ float rain=clamp(weatherAir.z/4.8,0.,1.)*weatherAir.w;
+ vapour*=1.-.23*rain;
  col=mix(col,vapour,low*.98);
- col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y);
+ col=mix(col,skyBase(vec3(0.,.10,-1.))*(.80+.15*daylight),
+          rain*.32*(1.-smoothstep(.02,.34,h)));
+ col+=vec3(.032,.041,.064)*pow(max(0.,edge),.65)*smoothstep(.0,.07,d.y)*overcast;
  col+=airglow(d)+stars*(1.-low)*(1.-high);
  col+=solarBand*vec3(.12,.055,.018)*pow(sunward,7.)*exp(-8.*h)*(1.-low*.82);
  gl_FragColor=vec4(col,1.);
@@ -175,8 +210,9 @@ void main(){
  float fog=(1.-exp(-dist*.078))*(1.-smoothstep(.74,1.97,height));
  vec3 mist=vec3(.27,.345,.414)+vec3(.24,.105,.028)*max(0.,dot(ray,sun));
  col=mix(col,mist,fog*(.25+.38*coarse));
- col=mix(col,horizon(ray)+airglow(ray),1.-exp(-dist*.026));
+ col=mix(col,horizon(ray)+airglow(ray),1.-exp(-dist*.026-wxSight(dist,.5*max(0.,eyeAGL))));
  col=mix(col,skyBase(ray)+airglow(ray),smoothstep(25.,48.,dist));
+ col=throughDeck(ray,dist,col);
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
@@ -278,12 +314,13 @@ void main(){
  // 低云投影使用天空同一主层与风；日落后没有直射光，不必再读云纹理。
  shade=1.;
  if(cloudSun.z>0.){
-  vec2 blocker=p+wind+cloudSun.xy*(3.4-base*.51);
-  shade-=.36*cloudSun.z*smoothstep(.42,.75,texture2D(materials,mat2(.013,-.002,.003,.011)*blocker).b);
+  vec2 blocker=p+wind+cloudSun.xy*(cloudLevel()-base*.51);
+  float shadowSample=texture2D(materials,mat2(.013,-.002,.003,.011)*blocker).b;
+  shade-=.36*cloudSun.z*mix(smoothstep(.42,.75,shadowSample),cloudDeck(shadowSample),weatherAir.w);
  }
  float diffuse=clamp(dot(normal,sun)-sun.y,-.16,.16);
  diffuse*=mix(.22,1.,max(daylight,twilight))*(1.-smoothstep(6.,23.,dist));
- c*=1.+.25*ridge-.32*hollow;
+ c*=(1.+.25*ridge-.32*hollow)*(1.-.17*weatherAir.y*weatherAir.w);
  c+=vec3(.075,.034,.011)*ridge*twilight*shade;
  c*=(.67+.46*coarse+.24*fine)*shade*light*(1.+diffuse*2.);
  // 城市灯群只出现在建成区，远处按像素足迹衰减。
@@ -314,14 +351,15 @@ void main(){
  if(layers.g>.17||wet>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
   vec2 slopes=vec2(.015*bend.x+.032*ripple.x,.016*bend.y+.035*ripple.y);
+  slopes*=mix(1.,.47+.115*weatherSight.w+min(.38,weatherAir.z*.09),weatherAir.w);
   // Keep the water texture's east/north slopes fixed in the world as the
   // player turns, then express its normal in the camera's horizontal axes.
   vec3 n=normalize(vec3(dot(slopes,vec2(heading.y,-heading.x)),1.,-dot(slopes,heading)));
   vec3 refl=reflect(d,n);
   float m=1.-clamp(-dot(d,n),0.,1.),m2=m*m;
   float fresnel=.0204+.9796*m2*m2*m; // 空气到淡水 n≈1.333；没有固定蓝色自发光
-  vec2 reflectedPoint=p+world(vec2(refl.x,-refl.z))*((3.4-base*.51)/(.074+max(.001,refl.y)))+wind;
-  float band=smoothstep(.39,.65,textureLod(materials,mat2(.013,-.002,.003,.011)*reflectedPoint,1.).b);
+  vec2 reflectedPoint=p+world(vec2(refl.x,-refl.z))*((cloudLevel()-base*.51)/(.074+max(.001,refl.y)))+wind;
+  float band=cloudDeck(textureLod(materials,mat2(.013,-.002,.003,.011)*reflectedPoint,1.).b);
   vec3 reflection=skyBase(refl);
   // 湖面像素跨越细云边，倒影只读预滤波主云层，不再跑一次天空着色器。
   vec3 cloud=mix(vec3(.029,.042,.064),vec3(.242,.347,.487),daylight);
@@ -343,7 +381,7 @@ void main(){
   if(cloudSun.z>0.){
   vec3 halfDir=normalize(sun-d+vec3(0.,.0001,0.));
   vec2 facet=(halfDir.xz/max(.03,halfDir.y))-n.xz;
-  float rough=.075+.033*coarse,rough2=rough*rough;
+  float rough=(.075+.033*coarse)*mix(1.,.67+.065*weatherSight.w,weatherAir.w),rough2=rough*rough;
   float distribution=rough2/(rough2+dot(facet,facet));
   float normalView=max(.035,-dot(d,n)),normalSun=max(.01,sun.y);
   float narrow=.36+.64*mix(.5,smoothstep(-.24,.31,ripple.x-ripple.y),grain);
@@ -373,7 +411,7 @@ void main(){
  float cloudBand=texture2D(materials,(p+wind*.38)*vec2(.012,.048)).b;
  float mistPocket=smoothstep(.40,.73,cloudBand)*(.22+.78*moisture)*(1.-ridge);
  float depth=max(0.,dist-.060);
- float aerosol=depth*(.023+.006*coarse);
+ float aerosol=depth*(.023+.006*coarse)+wxSight(depth,.5*max(0.,eyeAGL));
  // The finite lower layer matters while looking across a damp valley, not
  // straight down from altitude. It is invisible at the near plane.
  float belowLayer=exp(-max(0.,(eye*.001+v.y*.5)-.23)*3.8);
@@ -381,7 +419,7 @@ void main(){
  vec3 lowAir=horizon(d)+airglow(d);
  vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket));
  panorama=mix(panorama,skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
- gl_FragColor=vec4(panorama,1.);
+ gl_FragColor=vec4(throughDeck(d,dist,panorama),1.);
  #include <colorspace_fragment>
 }`
 // 一个网格绘制七只远景雁。翼根和腕关节分段弯曲，不复制主鸟骨架。
@@ -644,6 +682,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  const un={contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind'])un[key]={value:new T.Vector2()}
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
+ un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  // The optional self-hosted survey is selected from fixed public tutorial
@@ -680,6 +719,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
  const updateDome=skyView(skyPixels)
  const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
  const baseLot=(u,v)=>village.objectAt(u,v,nearby.objectAt)
+ const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
  const detail=lazyWingmates(layer),escort=escortMesh(layer.scene,un,detail)
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
@@ -712,7 +752,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume'),cells=trees.positions
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',Boolean(un.weatherAir)),cells=trees.positions
  let lastNear=-1
  // 屋脊收短形成四坡顶。烟囱和高楼设备间共用顶部网格。
  const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
@@ -868,6 +908,10 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
    p.clearance=p.altitude-terrainFloor;un.eye.value=p.altitude
    p.descent=1-T.MathUtils.smoothstep(p.clearance,150,590)
    un.handNear.value=1-T.MathUtils.smoothstep(p.clearance,16,85)
+  }else if(publicTeaching&&!alpine&&p.habitatCamera){
+   // Camera clearance for the public visual exercise, never a measured bird altitude.
+   const ground=sampleFloor(un.origin.value.x,un.origin.value.y);
+   un.eye.value=ground+72;localFloor=ground;p.descent=1;
   }else if(alpine||p.descent>0){
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
    const groundAt=r=>terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1)
@@ -876,11 +920,22 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false){
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
   }else{localFloor=0;un.eye.value=altitude}
   wasHand=!!p.manual
+  if(publicTeaching&&p.weather)un.eyeAGL.value=Number.isFinite(p.clearance)?p.clearance:Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
   if(updateDome(up,un.eye.value))dome.needsUpdate=true
   canvas.dataset.eye=String(Math.round(un.eye.value))
   const hours=(p.ms-Date.UTC(2014,8,30,17))/3600000
   const wind=passageWind(hours,p.yaw)
-  un.wind.value.set(wind.x,wind.y)
+  const weather=p.weather?.source==='teaching-simulation'&&publicTeaching?p.weather:null
+  if(weather){
+   const e=weather.windEastMps,n=weather.windNorthMps;
+   wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
+   wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';
+   un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
+   un.wxBaseM.value=weather.cloudBaseM;un.weatherAir.value.set(weather.cloudCover,weather.wetness,weather.rainMmH,1);
+   un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
+  }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
+
+  rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
   escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt)
   canvas.dataset.escort=p.wildFlock||p.escort?'7':'0'
