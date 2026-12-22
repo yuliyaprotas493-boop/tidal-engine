@@ -1,5 +1,6 @@
 import {localGround,terrainEnvelope} from './local-ground.mjs'
 import {townLots,flightBudget,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
+import {drawWoodland} from './passage-woodland.js'
 import * as T from 'three'
 import {FlightLayer} from '../flight-studio/flock.js'
 const common=`
@@ -497,69 +498,8 @@ export async function makeWorld(canvas,alpine=false){
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- // 折面林冠，两侧向后收，低空俯视时保留纵深。
- const trees=new T.InstancedBufferGeometry()
- trees.setAttribute('position',new T.Float32BufferAttribute([
-  -1,0,.24,0,0,-.38,1,0,.24,-1,1,.24,0,1,-.38,1,1,.24],3))
- trees.setIndex([0,1,4,0,4,3,1,2,5,1,5,4])
- const cells=new T.InstancedBufferAttribute(new Float32Array(2*groveCapacity),2)
- cells.setUsage(T.DynamicDrawUsage)
- trees.setAttribute('cell',cells)
- surface(trees,`
- attribute vec2 cell;
- uniform float density;
- varying float shade;
- varying vec2 atlasUV;
- varying float haze;
- void main(){
-  vec2 st=cell;
-  vec2 key=floor(st*vec2(31000.,28000.));
-  shade=rnd(key);
-  vec2 offset=(st-origin)/scaleUV;
-  vec2 p=vec2(dot(offset,vec2(heading.y,-heading.x)),dot(offset,heading));
-  float y=groundHeight(st,p)-eye;
-  // 低画质先缩短可见距离，近处林木保持原高。
-  float extent=1.-smoothstep(.62+.68*density,1.12+1.45*density,length(offset));
-  // 不同地块的树高和受光变化，避免整片林地像复制出来的同一排树。
-  float stand=texture2D(grainMap,st*3.2).r;
-  vec4 edge=textureLod(biomes,st,0.);
-  vec4 patchData=textureLod(detailMap,(st-detailBounds.xy)*detailBounds.zw,0.);
-  if(patchData.a>.1)edge=mix(edge,patchData,tileBlend(st));
-  extent*=smoothstep(.24,.87,edge.r)*(1.-smoothstep(.08,.38,edge.g));
-  if(vertical>600.)extent*=1.-smoothstep(1270.,1480.,y+eye+stand*72.);
-  float width=extent*(10.+stand*7.+shade*11.);
-  float crownH=position.y*extent*(12.+stand*12.+rnd(key+4.)*18.);
-  vec2 index=floor(4.*vec2(shade,rnd(key+5.)));
-  atlasUV=(index+vec2(.5+.493*position.x,.012+.976*position.y))*.25;
-  float fold=width*(1.-smoothstep(.45,1.45,length(offset)));
-  float depth=fold*(position.z+.35*position.y);
-  shade=.65+.24*stand+.32*rnd(key+7.)+.21*position.x*sun.x;
-  shade*=.59+.47*position.y+.12*(.24-position.z);
-  shade*=1.+.08*daylight*sun.x*position.x;
-  if(vertical>600.){
-   vec2 ray=world(vec2(sun.x,-sun.z))*scaleUV;
-   float ridge=textureLod(relief,st+ray*.72,1.).r*vertical;
-   shade*=.55+.45*smoothstep(-45.,40.,y+eye+720.*sun.y-ridge);
-  }else if(cloudSun.z>0.){
-   vec2 blocker=groundKm(st)+wind+cloudSun.xy*(3.4-(y+eye)*.001);
-   shade*=1.-.36*cloudSun.z*smoothstep(.42,.75,textureLod(materials,mat2(.013,-.002,.003,.011)*blocker,1.).b);
-  }
-  haze=smoothstep(.55,2.58,length(offset));
-  gl_Position=projectionMatrix*viewMatrix*vec4(p.x*1000.+position.x*width,y-2.+crownH,-p.y*1000.-depth,1.);
- }`,`varying float shade;
- varying vec2 atlasUV;
- varying float haze;
- void main(){
-  vec3 leaves=texture2D(woodland,atlasUV).rgb;
-  if(leaves.r<.34)discard;
-  float top=leaves.g/max(.42,leaves.r);
-  vec3 ink=mix(vec3(.044,.089,.085),vec3(.165,.133,.071),leaves.b);
-  vec3 c=ink*(.22+1.32*top)*shade*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96),daylight);
-  c+=twilight*vec3(.066,.027,.009)*top*top*shade;
-  gl_FragColor=vec4(mix(c,vec3(.023,.044,.066),haze*.39),1.);
-  #include <colorspace_fragment>
- }`,-1)
-
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume'),cells=trees.positions
+ let lastNear=-1
  // 屋脊收短形成四坡顶。烟囱和高楼设备间共用顶部网格。
  const lots=new T.InstancedBufferAttribute(new Float32Array(4096*4),4)
  const houses=new T.InstancedBufferGeometry()
@@ -708,12 +648,12 @@ export async function makeWorld(canvas,alpine=false){
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
   if(!alpine)nearby.update(u,v,dt)
-  trees.instanceCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
+  const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:nearby.objectAt,alpine)
-  if(trees.instanceCount){
-   cells.clearUpdateRanges()
-   cells.addUpdateRange(0,trees.instanceCount*2)
-   cells.needsUpdate=true
+  const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
+  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density)
+  if(nearCount!==lastNear){
+   lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
   if(alpine)canvas.dataset.houses='0'
   else{
@@ -730,7 +670,7 @@ export async function makeWorld(canvas,alpine=false){
    const sx=1/1120,sy=1/1000
    contactOrigin.set(Math.round(u/sx*200)*sx/200,Math.round(v/sy*200)*sy/200)
    marks.fill(0)
-   imprint(cells.array,trees.instanceCount,2)
+   imprint(cells.array,groveCount,2)
    imprint(lots.array,houses.instanceCount,4)
    contact.needsUpdate=true
   }else un.lowPass.value=0
