@@ -140,6 +140,7 @@
       var cloudMist = noiseLayer('bandpass', 980, 0.8);
       var precipLayer = noiseLayer('highpass', 1800, 0.7);
       var warmBed = noiseLayer('lowpass', 150, 0.9);
+      var ridgeLayer = noiseLayer('bandpass', 580, 2.4);
 
       // Gentle slow LFO on water shore rhythm
       var lfo = ctx.createOscillator();
@@ -158,6 +159,7 @@
         cloudMist: cloudMist,
         precipLayer: precipLayer,
         warmBed: warmBed,
+        ridgeLayer: ridgeLayer,
         lfo: lfo
       };
     }
@@ -236,13 +238,16 @@
       }
       var thinness = clamp01(ac.above_cloud_thinness || 0);
       var ridgeShear = clamp01(ac.ridge_proximity || 0);
-      var altScale = (1 - 0.55 * clamp01(ac.altitude_air)) * (1 - 0.25 * thinness);
+      var orographicLift = clamp01(ac.orographic_lift || 0);
+      var altScale = (1 - 0.55 * clamp01(ac.altitude_air)) * (1 - 0.42 * thinness);
       var nightCalm = 1 - 0.22 * clamp01(ac.night_factor);
 
       // 1. Biome + microclimate wind bed (0 if both biome & weather unknown)
       var windEnergy = clamp01(b.activeWeight * (0.14 + 0.36 * ac.weather_wind + 0.18 * ac.altitude_air)) * nightCalm;
       if (b.activeWeight > 0) {
-        setParam(nodes.biomeWind.filt.frequency, b.windFreq * (0.85 + 0.55 * ac.weather_wind + 0.35 * ac.altitude_air), 0.35);
+        var sm = ac.season_mod || null;
+        var smWind = (sm && typeof sm.windFreqMul === 'number' && isFinite(sm.windFreqMul)) ? sm.windFreqMul : 1;
+        setParam(nodes.biomeWind.filt.frequency, b.windFreq * smWind * (0.85 + 0.55 * ac.weather_wind + 0.35 * ac.altitude_air), 0.35);
         setParam(nodes.biomeWind.filt.Q, Math.max(0.7, b.windQ), 0.35);
       }
       setParam(nodes.biomeWind.gain.gain, windEnergy * 0.55, 0.30);
@@ -270,12 +275,44 @@
       setParam(nodes.precipLayer.gain.gain, pxEnergy * 0.36, 0.28);
 
       // 6. Thermal updraft & desert/alpine low-frequency resonance
-      var warmEnergy = clamp01(b.warmDrone * b.activeWeight + ac.thermal_hum * 0.34);
+      var smWarm = (ac.season_mod && typeof ac.season_mod.warmthMul === 'number' && isFinite(ac.season_mod.warmthMul)) ? ac.season_mod.warmthMul : 1;
+      var warmEnergy = clamp01(b.warmDrone * b.activeWeight * smWarm + ac.thermal_hum * 0.34) * (1 - 0.35 * thinness);
       setParam(nodes.warmBed.gain.gain, warmEnergy * 0.42, 0.35);
+
+      // 7. V36 Orographic ridge-lift & massif wind-shear shimmer (strictly 0 when unknown)
+      if (nodes.ridgeLayer) {
+        var ridgeEnergy = clamp01(orographicLift * 0.55 + ridgeShear * 0.32);
+        setParam(nodes.ridgeLayer.filt.frequency, 480 + orographicLift * 360 + ridgeShear * 220, 0.20);
+        setParam(nodes.ridgeLayer.filt.Q, 1.8 + orographicLift * 1.4, 0.22);
+        setParam(nodes.ridgeLayer.gain.gain, ridgeEnergy * 0.34, 0.22);
+      }
     }
 
     function emit(kind, payload) {
-      if (!ctx || !master || muted || paused || kind !== 'wing_flap') return;
+      if (!ctx || !master || muted || paused) return;
+      if (kind === 'cloud_break') {
+        try {
+          var t0 = ctx.currentTime || 0;
+          var src = ctx.createBufferSource();
+          src.buffer = makePinkNoiseBuffer(ctx, 0.75);
+          var hp = ctx.createBiquadFilter();
+          hp.type = 'bandpass';
+          hp.frequency.setValueAtTime(620, t0);
+          hp.frequency.exponentialRampToValueAtTime(2200, t0 + 0.55);
+          hp.Q.value = 1.2;
+          var g = ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.16, t0 + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.65);
+          src.connect(hp);
+          hp.connect(g);
+          g.connect(masterFilter);
+          src.start(t0);
+          src.stop(t0 + 0.68);
+        } catch (_) {}
+        return;
+      }
+      if (kind !== 'wing_flap') return;
       if (!payload || !Array.isArray(payload.pos) || payload.pos.length !== 3) return;
       try {
         var t = ctx.currentTime || 0;

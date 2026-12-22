@@ -721,6 +721,176 @@
     };
   }
 
+
+  function clamp01(v) {
+    return Math.min(1, Math.max(0, typeof v === 'number' && isFinite(v) ? v : 0));
+  }
+  function smoothstep(e0, e1, x) {
+    if (typeof x !== 'number' || !isFinite(x)) return 0;
+    var t = clamp01((x - e0) / (e1 - e0));
+    return t * t * (3 - 2 * t);
+  }
+
+  // Pure kinetic flight HUD model (strictly from live engine/WorldState values; unknown -> null/0)
+  function computeFlightKinematics(telemetry, metrics, acoustics, opts) {
+    opts = opts || {};
+    var aglM = telemetry ? num(telemetry.agl_m) : null;
+    var speedMps = telemetry ? num(telemetry.airspeed_mps) : null;
+    var worldY = metrics ? num(metrics.y) : null;
+    var pitchRad = metrics ? num(metrics.pitch) : null;
+    var yawRad = metrics ? num(metrics.yaw) : null;
+    var rollDegRaw = telemetry ? num(telemetry.roll_deg) : null;
+    var inThermal = !!(telemetry && telemetry.in_thermal);
+    var cloudDensity = acoustics ? clamp01(acoustics.cloud_density) : 0;
+    var diveWhistle = acoustics ? clamp01(acoustics.dive_whistle) : 0;
+    var orographicLift = acoustics ? clamp01(acoustics.orographic_lift) : 0;
+    var staminaRaw = num(opts.stamina);
+    var climbingMps = num(opts.varioMps);
+
+    var airborne = !!(opts.soaring || (aglM !== null && aglM > 3.5) || (speedMps !== null && speedMps > 8));
+    var speedKmh = speedMps !== null ? Math.round(speedMps * 3.6) : null;
+    var pitchDeg = pitchRad !== null ? Math.max(-60, Math.min(60, pitchRad * 57.2957795)) : 0;
+    var rollDeg = rollDegRaw !== null ? Math.max(-45, Math.min(45, rollDegRaw)) : 0;
+    var headingDeg = yawRad !== null ? Math.round(headingDegFromYaw(yawRad)) : null;
+    var staminaPct = staminaRaw !== null ? Math.round(clamp01(staminaRaw) * 100) : null;
+
+    var regime = 'ground';
+    var regimeLabel = '地面观测';
+    var tone = 'neutral';
+    if (airborne) {
+      if (cloudDensity > 0.35) {
+        regime = 'cloud_pierce';
+        regimeLabel = '破云冲刺';
+        tone = 'cloud';
+      } else if ((speedMps !== null && speedMps >= 26) || diveWhistle >= 0.45) {
+        regime = 'fast_dive';
+        regimeLabel = '高速俯冲';
+        tone = 'surge';
+      } else if (orographicLift > 0.5) {
+        regime = 'ridge_lift';
+        regimeLabel = '山坡动力升力';
+        tone = 'lift';
+      } else if (inThermal) {
+        regime = 'thermal';
+        regimeLabel = '热气流盘升';
+        tone = 'lift';
+      } else if (worldY !== null && worldY > 720) {
+        regime = 'above_clouds';
+        regimeLabel = '云海巡航';
+        tone = 'zen';
+      } else {
+        regime = 'glide';
+        regimeLabel = '滑翔巡航';
+        tone = 'neutral';
+      }
+    }
+
+    var streakIntensity = airborne && speedMps !== null
+      ? Number(clamp01(smoothstep(13, 36, speedMps) * 0.78 + diveWhistle * 0.32).toFixed(3))
+      : 0;
+    var updraftGlow = airborne
+      ? Number(clamp01((inThermal ? 0.65 : 0) + orographicLift * 0.35).toFixed(3))
+      : 0;
+
+    return {
+      airborne: airborne,
+      speedKmh: speedKmh,
+      speedMps: speedMps !== null ? Number(speedMps.toFixed(1)) : null,
+      altMslM: worldY !== null ? Math.round(worldY) : null,
+      aglM: aglM !== null ? Math.round(aglM) : null,
+      pitchDeg: Number(pitchDeg.toFixed(1)),
+      rollDeg: Number(rollDeg.toFixed(1)),
+      headingDeg: headingDeg,
+      staminaPct: staminaPct,
+      varioMps: climbingMps !== null ? Number(climbingMps.toFixed(1)) : 0,
+      regime: regime,
+      regimeLabel: regimeLabel,
+      tone: tone,
+      fx: {
+        streakIntensity: streakIntensity,
+        cloudBurst: airborne ? Number(cloudDensity.toFixed(3)) : 0,
+        updraftGlow: updraftGlow,
+        aboveClouds: !!(airborne && worldY !== null && worldY > 720)
+      }
+    };
+  }
+
+
+  // Seasonal atmospheric & documentary expressiveness (never overrides 3104 night-flight fakeLight:false)
+  var SEASON_PROFILES = Object.freeze({
+    spring: Object.freeze({
+      id: 'spring',
+      labelZh: '春 · 融雪北归',
+      shortZh: '春',
+      particleKind: 'pollen',
+      rimCss: 'radial-gradient(ellipse at 50% 42%, transparent 54%, rgba(146,214,186,0.16) 100%)',
+      filterCss: 'saturate(1.06) brightness(1.02)',
+      audioMod: Object.freeze({ windFreqMul: 1.06, airyMul: 1.05, warmthMul: 0.92 }),
+      whisper: Object.freeze({
+        kicker: '季节律动 · 春季北归',
+        text: '融雪与解冻沿 53°N→69°N 逐周向北推进，雁群追随“绿波”前沿补充春季繁殖能量。'
+      })
+    }),
+    summer: Object.freeze({
+      id: 'summer',
+      labelZh: '夏 · 极昼草甸',
+      shortZh: '夏',
+      particleKind: 'sunmote',
+      rimCss: 'radial-gradient(ellipse at 50% 40%, transparent 56%, rgba(238,204,130,0.16) 100%)',
+      filterCss: 'saturate(1.08) contrast(1.02)',
+      audioMod: Object.freeze({ windFreqMul: 0.96, airyMul: 0.95, warmthMul: 1.12 }),
+      whisper: Object.freeze({
+        kicker: '季节律动 · 极昼育雏',
+        text: '高纬短暂极昼让草甸与苔原植被快速繁茂，亲鸟与幼雏在无夜的微风中完成换羽与练飞。'
+      })
+    }),
+    autumn: Object.freeze({
+      id: 'autumn',
+      labelZh: '秋 · 寒潮南迁',
+      shortZh: '秋',
+      particleKind: 'leaf',
+      rimCss: 'radial-gradient(ellipse at 50% 46%, transparent 52%, rgba(226,154,84,0.20) 100%)',
+      filterCss: 'sepia(0.08) saturate(1.12) contrast(1.03)',
+      audioMod: Object.freeze({ windFreqMul: 1.02, airyMul: 1.08, warmthMul: 1.04 }),
+      whisper: Object.freeze({
+        kicker: '季节律动 · 秋季南迁',
+        text: '初霜与顺风冷锋拉开南迁窗口：白额雁与黑雁群借高空尾风跨越森林、海峡与山口。'
+      })
+    }),
+    winter: Object.freeze({
+      id: 'winter',
+      labelZh: '冬 · 暮色粉雪',
+      shortZh: '冬',
+      particleKind: 'diamond_dust',
+      rimCss: 'radial-gradient(ellipse at 50% 44%, transparent 48%, rgba(168,118,224,0.24) 84%, rgba(114,132,232,0.32) 100%)',
+      filterCss: 'saturate(1.10) contrast(1.06) hue-rotate(-6deg)',
+      audioMod: Object.freeze({ windFreqMul: 1.18, airyMul: 1.16, warmthMul: 0.78 }),
+      whisper: Object.freeze({
+        kicker: '季节律动 · 暮色粉雪',
+        text: '高寒山口与苔原进入冰晶暮色，低角度日光在漂浮雪尘中折出冷紫与玫瑰金余晖。'
+      })
+    })
+  });
+
+  var AUTO_BIOME_SEASON = Object.freeze({
+    tundra: 'winter',
+    alpine: 'winter',
+    finland: 'autumn',
+    wadden: 'autumn',
+    adriatic: 'spring',
+    levant: 'spring',
+    egypt: 'summer',
+    sahel: 'summer'
+  });
+
+  function resolveSeasonProfile(seasonKey, biomeSlug) {
+    if (seasonKey && seasonKey !== 'auto' && SEASON_PROFILES[seasonKey]) {
+      return SEASON_PROFILES[seasonKey];
+    }
+    var mapped = AUTO_BIOME_SEASON[biomeSlug] || 'autumn';
+    return SEASON_PROFILES[mapped];
+  }
+
   var api = {
     MINIMAP_RECT: MINIMAP_RECT,
     BIOME_WHISPERS: BIOME_WHISPERS,
@@ -734,6 +904,9 @@
     computeCompassLandmarks: computeCompassLandmarks,
     formatTelemetryStamp: formatTelemetryStamp,
     createWhisperDirector: createWhisperDirector,
+    SEASON_PROFILES: SEASON_PROFILES,
+    resolveSeasonProfile: resolveSeasonProfile,
+    computeFlightKinematics: computeFlightKinematics,
     computeChapterSegments: computeChapterSegments,
     formatChapterCaption: formatChapterCaption,
     drawRectMinimap: drawRectMinimap
