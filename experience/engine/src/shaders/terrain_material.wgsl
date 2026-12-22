@@ -864,33 +864,63 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             base = mix(base, forest_lit, clamp(forest_env * 0.90, 0.0, 0.92));
         }
 
-        // Tier 3 & 4: Alpine rock strata, Nyquist-antialiased cliff micro-relief, snowfields & glacial blue ice
-        if (height > 190.0) {
-            let m_env = smoothstep(190.0, 340.0, height);
+        // Tier 3 & 4 (V51): Stratified geological cliff bedding, vertical weathering fissures, talus scree aprons & snow-ledge ecotone
+        if (height > 180.0) {
+            let m_env = smoothstep(180.0, 330.0, height);
             let micro_r1 = fbm3_aa(uv_org, 0.024, fp);
             let micro_r2 = fbm3_aa(uv_org + vec2<f32>(17.3, -9.1), 0.024, fp);
-            let n_m = normalize(normal + vec3<f32>((micro_r1 - 0.5) * 0.34, 0.0, (micro_r2 - 0.5) * 0.34) * (0.4 + 0.6 * cliff_steep));
-            let strata = 0.70 + 0.30 * sin(height * 0.14 + fbm3_aa(uv_org, 0.006, fp) * 11.0);
-            let rill = 0.82 + 0.18 * fbm3_aa(vec2<f32>(world.x * 0.018, height * 0.006), 1.0, fp);
-            let rock_dark = mix(srgb_to_linear(vec3<f32>(0.14, 0.16, 0.19)), srgb_to_linear(biome.ground_slope.rgb) * 0.70, 0.42) * strata * rill;
-            let scree_col = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.84, rock_dark, 0.42);
-            // V39: Photographic Fuji/Rainier radial snow-gully fingers & dark basalt/granite ribs
+            // V51: Broken, tectonically warped gneiss/limestone bedding + craggy cliff ledges (zero zebra banding)
+            let dip_warp = (fbm3_aa(uv_org, 0.0042, fp) - 0.5) * 78.0 + (micro_r1 - 0.5) * 24.0;
+            let dip_h = height + world.x * 0.068 - world.z * 0.044 + dip_warp;
+            let bed_macro = fbm3_aa(vec2<f32>(world.x * 0.0022, dip_h * 0.026), 1.0, fp) * 2.0 - 1.0;
+            let bed_fine  = sin(dip_h * 0.19 + micro_r1 * 4.2) * (0.35 + 0.65 * micro_r2);
+            let strata_step = smoothstep(-0.28, 0.52, bed_macro * 0.72 + bed_fine * 0.28);
+            let ledge_shelf = smoothstep(0.32, 0.76, bed_macro) * smoothstep(0.42, 0.84, micro_r1);
+            // V51: Vertical freeze-thaw diaclase fissures & rainwater mineral weathering streaks on steep faces
+            let crack_aa = nyq(0.022, fp);
+            let fissure_v = voronoi_edge(vec2<f32>(world.x * 0.017 + world.z * 0.017, height * 0.009));
+            let fissure_dark = (1.0 - smoothstep(0.018, 0.11, fissure_v.x)) * cliff_steep * crack_aa;
+            let rain_streak = smoothstep(0.46, 0.82, fbm3_aa(vec2<f32>(world.x * 0.032 - world.z * 0.024, height * 0.0040), 1.0, fp)) * cliff_steep;
+            let strata_ny = (bed_macro * 0.18 + bed_fine * 0.09) * cliff_steep;
+            let n_m = normalize(normal + vec3<f32>((micro_r1 - 0.5) * 0.42, strata_ny, (micro_r2 - 0.5) * 0.42) * (0.42 + 0.58 * cliff_steep));
+            // Rich mineral-varied gneiss / limestone / desert sandstone palette (natural contrast, zero zebra stripes)
+            let rock_shale = mix(srgb_to_linear(vec3<f32>(0.13, 0.145, 0.17)), srgb_to_linear(biome.ground_slope.rgb) * 0.62, 0.42);
+            let rock_quartz = mix(srgb_to_linear(vec3<f32>(0.29, 0.285, 0.27)), srgb_to_linear(biome.ground_high.rgb) * 0.64, 0.36);
+            let rock_ochre = srgb_to_linear(vec3<f32>(0.34, 0.23, 0.14));
+            var rock_dark = mix(rock_shale, rock_quartz, strata_step * (0.36 + 0.34 * micro_r2));
+            rock_dark = mix(rock_dark, rock_ochre, smoothstep(0.62, 0.90, micro_r2) * (0.16 + 0.34 * biome.biome_fx.x));
+            rock_dark *= mix(1.0, 0.52, fissure_dark * 0.85) * mix(1.0, 0.68, rain_streak * 0.65);
+
+            // V39+V51: Radial peak gullies, downslope gravity-sorted talus/scree aprons & sub-alpine krummholz ecotone
             let v_grand = world.xz - vec2<f32>(760.0, -2520.0);
             let v_west  = world.xz - vec2<f32>(-1380.0, -2280.0);
             let pk_vec = select(v_west, v_grand, length(v_grand) < length(v_west));
             let pk_az = atan2(pk_vec.y, pk_vec.x);
             let gully_w = fbm3_aa(uv_org, 0.0028, fp) * 2.8;
             let radial_gully = sin(pk_az * 14.0 + gully_w) * 0.58 + sin(pk_az * 29.0 - gully_w * 1.4) * 0.42;
+            let talus_streak = fbm3_aa(vec2<f32>(pk_az * 22.0, height * 0.011), 1.0, fp);
+            let talus_grit = 0.78 + 0.34 * smoothstep(0.02, 0.22, voronoi_edge(uv_org * 0.14).x);
+            let talus_zone = smoothstep(185.0, 250.0, height) * (1.0 - smoothstep(370.0, 480.0, height)) * smoothstep(0.46, 0.78, normal.y);
+            let scree_base = mix(srgb_to_linear(biome.ground_slope.rgb) * 0.82, rock_quartz * 0.86, talus_streak * 0.62) * mix(1.0, talus_grit, talus_zone * nyq(0.14, fp) * 0.75);
+            // Sub-alpine krummholz / rusty heather lichen ecotone softening the treeline-to-scree transition
+            let eco_w = smoothstep(treeline_top - 25.0, treeline_top + 25.0, height)
+                * (1.0 - smoothstep(treeline_top + 35.0, treeline_top + 115.0, height))
+                * smoothstep(0.52, 0.82, normal.y) * (1.0 - biome.biome_fx.x * 0.88);
+            let heather_eco = mix(srgb_to_linear(vec3<f32>(0.24, 0.22, 0.11)), srgb_to_linear(vec3<f32>(0.36, 0.21, 0.10)), micro_r1);
+            let scree_col = mix(scree_base, heather_eco, eco_w * (0.45 + 0.45 * micro_r2));
+
             let snow_line = mix(385.0, 900.0, biome.biome_fx.x) - biome.biome_fx.y * 165.0;
             let snow_noise = (fbm3_aa(uv_org, 0.0048, fp) - 0.5) * 115.0 + radial_gully * 165.0;
-            let snow_mask = smoothstep(snow_line, snow_line + 145.0, height + snow_noise)
-                * smoothstep(0.28, 0.62, n_m.y) * (1.0 - biome.biome_fx.x * 0.82);
+            let snow_main = smoothstep(snow_line, snow_line + 145.0, height + snow_noise) * smoothstep(0.28, 0.62, n_m.y);
+            // V51: Broken wind-blown snow pockets clinging to high cliff shelves & gullies
+            let ledge_snow = ledge_shelf * smoothstep(snow_line - 20.0, snow_line + 125.0, height + snow_noise * 0.85) * smoothstep(0.22, 0.55, n_m.y) * 0.52;
+            let snow_mask = clamp(max(snow_main, ledge_snow), 0.0, 1.0) * (1.0 - biome.biome_fx.x * 0.82);
             let rib_dark = smoothstep(0.15, 0.72, -radial_gully) * smoothstep(260.0, 620.0, height);
-            let rock_rib = mix(rock_dark, srgb_to_linear(vec3<f32>(0.09, 0.11, 0.14)), rib_dark * 0.55);
+            let rock_rib = mix(rock_dark, srgb_to_linear(vec3<f32>(0.08, 0.10, 0.13)), rib_dark * 0.52);
             let snow_albedo = srgb_to_linear(vec3<f32>(0.93, 0.96, 1.00));
-            let glacier_ice = srgb_to_linear(vec3<f32>(0.50, 0.74, 0.88));
+            let glacier_ice = srgb_to_linear(vec3<f32>(0.48, 0.74, 0.89));
             let cirque_ice = smoothstep(520.0, 780.0, height) * smoothstep(0.45, 0.85, snow_mask) * smoothstep(0.55, 0.80, micro_r1) * (1.0 - biome.biome_fx.x);
-            let snow_glac = mix(snow_albedo, glacier_ice, cirque_ice * 0.38);
+            let snow_glac = mix(snow_albedo, glacier_ice, cirque_ice * 0.40);
             let m_albedo = mix(mix(scree_col, rock_rib, clamp(cliff_steep + rib_dark * 0.45, 0.0, 1.0)), snow_glac, snow_mask);
             // 2-tap analytical massif self-shadowing
             let sun_h = max(sun_dir.y, 0.15);
