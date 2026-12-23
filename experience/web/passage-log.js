@@ -167,7 +167,7 @@ export function fieldAlbum(menu,tools,requestFrame,revisit){
   URL.revokeObjectURL(x.url);refresh()
  }
  take.onclick=()=>{if(take.disabled)return;requested=true;requestFrame()}
- return {take,photoReceipt:true,decline(message){requested=false;take.textContent=message},get requested(){return requested},
+ return {take,photoReceipt:true,decline(message){requested=false;take.textContent=message;setTimeout(()=>{if(take.textContent===message)refresh()},1400)},get requested(){return requested},
   newTrip(){generation++;requested=false;refresh()},
   record(canvas,ms,kind,viewpoint,onSaved){
    requested=false

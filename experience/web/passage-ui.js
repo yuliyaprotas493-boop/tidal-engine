@@ -357,7 +357,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(scout&&pilot)scout.step(p,world?.studyClasses,simDt,demo&&view===screen,pitch)
    if(album.requested){
     const trip=scout,proof=trip?.photo()
-    if(trip&&!trip.done&&(!proof||!map.hidden||!help.hidden)){album.decline('还未对准观察地 · 可重试')}else{
+    if(trip&&!trip.done&&(!proof||!map.hidden||!help.hidden)){album.decline('还未到观察点')}else{
     const kind=(p.sceneHabitat?"生成河谷 · 手飞模拟":pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
     // 只恢复观察模式；游戏进度与体力不可被照片倒带。
     album.record(view,pilot?p.ms:stamp,proof?'里萨寻径 · '+proof.label+' · 游戏留影（非实拍）':kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions},proof?()=>{if(trip===scout){trip.save(proof);redraw()}}:null)
@@ -527,7 +527,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   reticle.hidden=false;score.gate(false);score.reset();assistId=null
   sound?.gate(false);lastAcousticTime=-Infinity
   unlock()
-  scoutWanted=mode==='riisa-scout'&&!file&&!localFile;scout=null;delete screen.dataset.scout;delete screen.dataset.shutterReady
+  scoutWanted=mode==='riisa-scout'&&!file&&!localFile;scout=null;box.classList.remove('scouting');delete screen.dataset.scout;delete screen.dataset.shutterReady
   habitat=scoutWanted?'riisa-clear':!file&&['riisa-clear','riisa-shower'].includes(mode)?mode:null
   valley=mode==='meadow'&&!file
   const nextAlpine=mode==='mountain'||valley
@@ -693,7 +693,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     shot.textContent=steady.matches?'第三人称':'自动跟飞'
     scenery(true)
    }
-   if(scout){$('passageID').textContent='里萨寻径 · 生境采风';$('passageCredits').textContent='低飞穿过草地和湿地，各按 P 留一张游戏照片，再飞回南侧草地。M 看目标，K 暂停。ESA WorldCover 2021，不是历史观察记录。'}
+   if(scout){box.classList.add('scouting');$('passageID').textContent='里萨寻径 · 生境采风';$('passageCredits').textContent='低飞穿过草地和湿地，各按 P 留一张游戏照片，再飞回南侧草地。M 看目标，K 暂停。ESA WorldCover 2021，不是历史观察记录。'}
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false;clean.hidden=false

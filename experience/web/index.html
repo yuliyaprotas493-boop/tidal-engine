@@ -788,7 +788,10 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
  #manualStats:after{display:none!important}
 }
 #manualStats{position:absolute;bottom:5vh;left:50%;transform:translateX(-50%);color:white;background:#071b2bcc;padding:8px 14px;border-radius:12px;font-size:clamp(11px,2.8vw,14px);white-space:nowrap;pointer-events:none}
-#manualStats.scout-readout{max-width:min(94vw,640px);white-space:normal;text-align:center}#manualStats.scout-readout:after{content:"Shift 下降 · S 减速 · P 留影 · M 航图"}
+#journey.scouting #passageStatus{display:none}
+#journey #manualStats.scout-readout{left:4vw;transform:none;width:max-content;box-sizing:border-box;max-width:min(calc(92vw - 54px),620px);white-space:normal;text-align:left;line-height:1.4}
+#journey.scouting:has(#flightInset:not([hidden])) #manualStats{visibility:hidden}
+@media(max-height:420px){#journey #manualStats.scout-readout:after{display:none}#journey.scouting #flightTools{top:62px}}#manualStats.scout-readout:after{content:"Shift 下降 · S 减速 · P 留影 · M 航图"}
 #manualStats:after{content:"空格爬升 · Shift 下降 · 松手滑翔 · Alt 环顾";display:block;text-align:center;color:#ffda99}
 #journey #manualFlight[aria-pressed=true]{color:#152434;background:#ffd38b}
 #journey.view-only:not(.piloting) #quickPause{display:inline-block}
