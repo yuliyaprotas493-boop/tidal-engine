@@ -1795,7 +1795,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.flockIrradiance.value=1+env.blend*(Math.min(1,env.scale*env.y/1.25)-1);
   }else un.flockIrradiance.value=1;
   gooseShadow.stage(publicTeaching&&p.manual,p.clearance,birdSun);
-  optics.begin(p,heading,w,h,birdSun,env)
+  optics.begin(p,heading,w,h,birdSun,env,saving)
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,skyDome:env,flightPose:p.manual?p:null,sunTransmission:birdSun,follow,roll,side:p.side,rangeScale:p.range,chase})
   optics.finish()
   return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)

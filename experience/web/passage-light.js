@@ -81,6 +81,7 @@ export const skyLight=`
 `
 export const cloudSky=`
  uniform highp sampler3D airVolume;
+ uniform bool lightRelief;
  float massAt(vec3 pos,float h,float weather){
   vec3 q=pos*vec3(.081,.081,.156);
   float large=textureLod(airVolume,q,0.).r;
@@ -101,8 +102,13 @@ export const cloudSky=`
   vec3 light=vec3(world(vec2(key.x,-key.z)),key.y);
   // Sample curved distance shells, not fixed horizontal slices. Otherwise
   // shallow viewing angles turn the deck into stripes during a banking turn.
-  float stride=log(1.+last*.5)/34.;
-  float offset=.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  // Full quality retains the authored 34 curved shells. In relief, integrate
+  // only between the actual cloud entry/exit, not the empty air in front.
+  float firstLog=lightRelief?log(1.+first*.5):0.;
+  float stride=(log(1.+last*.5)-firstLog)/(lightRelief?5.:34.);
+  // The relief samples already span the occupied interval. Keep its
+  // midpoint stable rather than producing a screen-door pattern in dark clouds.
+  float offset=lightRelief?.5:.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float viewLight=max(dot(d,key),0.);
   float phase=.35*pow(viewLight,5.)+1.42*pow(viewLight,28.)+2.24*pow(viewLight,128.);
   float daylightKey=smoothstep(-.057,.085,sun.y);
@@ -113,7 +119,8 @@ export const cloudSky=`
   vec3 radiance=vec3(0.);
   float trans=1.;
   for(int j=0;j<34;j++){
-   float t=2.*(exp((float(j)+offset)*stride)-1.);
+   if(lightRelief&&j>=5)break;
+   float t=2.*(exp(firstLog+(float(j)+offset)*stride)-1.);
    if(t<first)continue;
    float stepKm=(2.+t)*stride;
    vec3 pos=vec3(base+bearing*t,y0+d.y*t);
@@ -121,7 +128,7 @@ export const cloudSky=`
    float weather=opticalCover(pos.xy);
    float rho=massAt(pos,h,weather);
    if(rho<.006)continue;
-   float tau=.89*massAt(pos+light*.15,h+light.z*.15/thickness,weather)
+   float tau=lightRelief?2.42*massAt(pos+light*.39,h+light.z*.39/thickness,weather):.89*massAt(pos+light*.15,h+light.z*.15/thickness,weather)
             +1.53*massAt(pos+light*.51,h+light.z*.51/thickness,weather);
    float beer=exp(-tau*1.93)+.138*exp(-tau*.45);
    vec3 scatter=ambient*(.64+1.29*h)+ember*(.35+beer)
@@ -172,11 +179,14 @@ const film=`
   #include <colorspace_fragment>
  }`
 
+export function flightLightRelief(mode,inspect,saving){
+ return !inspect&&(mode==='speed'||(mode==='auto'&&saving===true))
+}
 export function passageLight(layer,un){
  const {r,scene,sun,sky}=layer
  const moon=new T.Vector3(),target=sun.target
  const air=volume()
- Object.assign(un,{airVolume:{value:air},lunarDir:{value:moon},lunarPower:{value:0}})
+ Object.assign(un,{lightRelief:{value:false},airVolume:{value:air},lunarDir:{value:moon},lunarPower:{value:0}})
  const hdr=r.extensions.has('EXT_color_buffer_float')?new T.WebGLRenderTarget(1,1,{
    type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
  }):null
@@ -255,16 +265,25 @@ export function passageLight(layer,un){
   scene.traverse(feathers)
  }
  return {
-  begin(p,heading,w,h,direct,subjectDome=null){
+  begin(p,heading,w,h,direct,subjectDome=null,saving=false){
+   const relief=flightLightRelief(p.displayMode,p.inspectFrame,saving)
+   if(un.lightRelief.value!==relief){
+    un.lightRelief.value=relief
+    // The strength and direction of the celestial key are unchanged. Match
+    // the local bird shadow resolution to the relief tier's native pixels.
+    if(shadow.map){shadow.map.dispose();shadow.map=null}
+    shadow.mapSize.set(relief?384:768,relief?384:768)
+    if(relief&&hdr)hdr.dispose()
+   }
    transmission=direct;dome=subjectDome
    moonAt(p,heading,moon)
    const phase=(1-moon.dot(un.sun.value))*.5
    un.lunarPower.value=T.MathUtils.smoothstep(moon.y,-.012,.105)*phase*
        (1-T.MathUtils.smoothstep(un.sun.value.y,-.16,-.006))
-   if(hdr){hdr.setSize(w,h);r.setRenderTarget(hdr)}
+   if(hdr&&!relief){hdr.setSize(w,h);r.setRenderTarget(hdr)}else r.setRenderTarget(null)
   },
   finish(){
-   if(!hdr)return
+   if(!hdr||un.lightRelief.value)return
    r.setRenderTarget(null);r.render(quad,camera)
   },
   dispose(){
