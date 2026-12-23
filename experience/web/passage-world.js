@@ -1232,6 +1232,23 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
  const surfaces=[alpine?'tatra':'relief','surface','woodland']
+ // The public and local packs resolve the same original texels, not two image downloads.
+ function loadSurface(s){
+  const packed=globalThis.maps?.[s]
+  if(typeof packed==='string'&&packed.startsWith('data:image/'))return loader.loadAsync(packed)
+  const modern=new URL(s+'.webp',import.meta.url).href
+  if(s==='woodland')return loader.loadAsync(modern)
+  const png=new URL(s+'.png',import.meta.url).href
+  // Native picture selection handles browsers without WebP; a half-updated cache/server may only have the PNG.
+  return new Promise((resolve,reject)=>{
+   const picture=document.createElement('picture'),source=document.createElement('source'),img=new Image()
+   source.type='image/webp';source.srcset=modern;picture.append(source,img)
+   img.crossOrigin='anonymous'
+   img.onload=()=>{const tex=new T.Texture(img);tex.needsUpdate=true;resolve(tex)}
+   img.onerror=()=>{if(img.currentSrc===modern){source.remove();img.src=png}else reject(new Error('Could not load '+s+' terrain texture'))}
+   img.src=png
+  })
+ }
  // Load optional cartographic context *after* WebGL2 exists. Never stall
  // land or high-altitude play if a shoreline module is absent or late.
  let seaReady=null,disposed=false
@@ -1239,7 +1256,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const wingStart=publicTeaching&&cpu?.wingmateIndices?import('./wingmates.js').then(mod=>[mod,cpu.wingmateIndices]):publicTeaching&&startInFlock?wingmatePacket():null
  const [,maps,regional]=await Promise.all([
   layer.load('white-fronted-goose',true,1,publicTeaching?cpu?.hero:null),
-  Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href))),
+  Promise.all(surfaces.map(loadSurface)),
   alpine?null:(cpu?.regional??regionalCoverSource()),
  ]).catch(error=>{
   // 正在解码的鸟由 clear() 的世代标记回收，失败后仍可用原画布重试。
