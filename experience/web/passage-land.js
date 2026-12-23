@@ -1,0 +1,301 @@
+// Material-only LOD for the existing ground fan. No flight state, mesh heights,
+// cover codes, survey samples, camera limits or obstacle queries are altered.
+// Geographic bounds are public teaching sites, never derived from a user file.
+const regions=[
+ {id:'koeru',box:[25.924,58.953,26.040,59.013],size:3584},
+ {id:'riisa',box:[24.927,58.460,25.047,58.522],size:3072}
+]
+const quick=[25.961,58.978,26.026,59.022]
+function near([w,s,e,n],x,y,pad){
+ return x>w-1.95*pad&&x<e+1.95*pad&&y>s-pad&&y<n+pad
+}
+export function landReference(T,un,r,canvas,allowed,ready,releaseBed){
+ const empty=un.cover.value
+ un.fieldOptics={value:empty};un.opticalReady={value:0}
+ un.landRect={value:new T.Vector4()};un.landGrade={value:0}
+ const packed=globalThis.maps
+ const packedSite=regions.find(s=>packed?.siteLand?.site===s.id||(s.id==='koeru'&&packed?.sitePhoto?.site==='koeru'))
+ const active=allowed&&(packed?!!packedSite:/^https?:/.test(import.meta.url))
+ const reduced=globalThis.navigator?.connection?.saveData===true
+ const maxSide=Math.min(r.capabilities.maxTextureSize,
+  (globalThis.navigator?.deviceMemory||8)<4?1536:4096)
+ let selected=null,ctl=null,started=0,retryAfter=0
+ function detach(){
+  const tex=un.fieldOptics.value
+  if(tex!==empty){tex.image.close?.();tex.dispose();un.fieldOptics.value=empty}
+ }
+ function clear(){
+  ctl?.abort();ctl=null;selected=null;retryAfter=0;detach()
+  un.opticalReady.value=0;un.landGrade.value=0
+  delete canvas.dataset.fieldOptics;delete canvas.dataset.landResponse
+ }
+ async function read(region,preview,signal){
+  const name=preview?'koeru.webp':region.id+'-land.webp'
+  let blob
+  if(packed){
+   const fixed=await import('./passage-orthophoto.js')
+   blob=preview?fixed.packedOrthophoto(region.id,allowed):fixed.packedLandMaterial?.(region.id,allowed)
+   if(!blob)throw Error('Selected public land material is not embedded')
+  }else{
+  const url=new URL('./cartography/topo/'+name,import.meta.url)
+  const req=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'})
+  if(!req.ok)throw Error('Public land material unavailable')
+  blob=await req.blob()
+  }
+  const options={imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'}
+  if(!preview&&region.size>maxSide)Object.assign(options,{resizeWidth:maxSide,resizeHeight:maxSide,resizeQuality:'high'})
+  const img=await createImageBitmap(blob,options)
+  if(signal.aborted){img.close();return}
+  const tex=new T.Texture(img);tex.flipY=false;tex.minFilter=T.LinearMipmapLinearFilter
+  tex.magFilter=T.LinearFilter;tex.anisotropy=Math.min(8,r.capabilities.getMaxAnisotropy())
+  tex.needsUpdate=true
+  const [w,s,e,n]=preview?quick:region.box
+  // One existing sampler, one live material. Always register the geographic
+  // rectangle before the frame that first binds the corresponding samples.
+  releaseBed()
+  detach()
+  un.landRect.value.set((w-15)/18,(s-51)/9,18/(e-w),9/(n-s))
+  un.fieldOptics.value=tex;un.landGrade.value=preview?1:2
+  started=performance.now();un.opticalReady.value=0
+  if(region.id==='koeru')canvas.dataset.fieldOptics='koeru-photo-study'
+  canvas.dataset.landResponse=region.id+(preview?'-preview':'-material')
+  ready()
+ }
+ async function begin(region,signal){
+  // While loading the higher LOD we can already use the small existing chart.
+  if(region.id==='koeru'&&un.landGrade.value===0){
+   try{await read(region,true,signal)}catch{/* the two inputs are independent */}
+  }
+  if(signal.aborted||(packed&&packed.siteLand?.site!==region.id)||(!packed&&reduced&&un.landGrade.value>0))return
+  try{await read(region,false,signal)}
+  catch{if(!signal.aborted)retryAfter=performance.now()+45000}
+ }
+ function update(lon,lat,still){
+  if(!active){if(selected)clear();return}
+  if(selected&&!near(selected.box,lon,lat,.061))clear()
+  if(!selected)selected=packed?
+   (near(packed.siteLand?packedSite.box:quick,lon,lat,.028)?packedSite:null):
+   regions.find(s=>near(s.box,lon,lat,.028))
+  if(!selected)return
+  if(!ctl||retryAfter&&performance.now()>retryAfter){
+   retryAfter=0;ctl=new AbortController()
+   begin(selected,ctl.signal)
+  }
+  if(un.landGrade.value)un.opticalReady.value=still?1:Math.max(un.opticalReady.value,Math.min(1,(performance.now()-started)/740))
+ }
+ return {update,dispose:clear}
+}
+
+// Keep the original red noise channel byte-for-byte. The second channel is
+// crown height, not baked highlights. It can be looked up from either side
+// of the solar bearing and downsampled with exactly the same footprint.
+export function canopyChannel(grain){
+ const data=new Uint8Array(grain.length*2)
+ for(let i=0;i<grain.length;i++)data[i*2]=grain[i]
+ let s=21853
+ const sample=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}
+ for(let k=0;k<8700;k++){
+  const x=sample()*512,y=sample()*512,rx=1.45+4.1*sample(),ry=rx*(.73+.54*sample())
+  const h=139+112*sample(),round=sample()>.48
+  for(let j=Math.floor(y-ry);j<=y+ry;j++){
+   const z=(j-y)/ry
+   for(let i=Math.floor(x-rx);i<=x+rx;i++){
+    const u=(i-x)/rx,t=1-u*u-z*z
+    if(t<=0)continue
+    const b=((j&511)*512+(i&511))*2
+    const v=h*(round?Math.sqrt(t):t)*(.84+.16*data[b]/255)
+    if(v>data[b+1])data[b+1]=v
+   }
+  }
+ }
+ return data
+}
+
+export const landForms=`
+ // Distances here are geographic; camera yaw, roll and altitude do not drag
+ // the planting direction, lighting pattern or grain through a field.
+ float landBand(float stepKm,float footprint){
+  return 1.-smoothstep(.24,.74,footprint/stepKm);
+ }
+ vec3 pasture(vec2 p,float coarse,float fine,float seeds,float waterTable){
+  float grassSeed=texture2D(materials,p*.93+seeds*.004).g;
+  float grow=smoothstep(.18,.82,.28*coarse+.38*seeds+.34*fine+.18*waterTable);
+  vec3 dry=mix(vec3(.115,.093,.040),vec3(.265,.205,.081),coarse);
+  vec3 green=mix(vec3(.034,.072,.028),vec3(.136,.204,.060),seeds);
+  return mix(dry,green,grow)*(.74+.21*fine+.31*grassSeed);
+ }
+ vec3 rotationCrop(float x){
+  // Stubble, ploughed earth and green cover have different responses, not
+  // a single brown-green gradient applied uniformly to every region.
+  vec3 a=mix(vec3(.040,.084,.025),vec3(.142,.219,.059),smoothstep(.0,.31,x));
+  vec3 b=mix(vec3(.095,.055,.027),vec3(.248,.156,.071),smoothstep(.41,.71,x));
+  vec3 stubble=mix(vec3(.182,.169,.058),vec3(.364,.273,.116),smoothstep(.67,1.,x));
+  return mix(mix(a,b,smoothstep(.31,.43,x)),stubble,smoothstep(.62,.75,x));
+ }
+ vec3 farming(vec2 p,vec2 bend,float soil,float coarse,float detail,float footprint){
+  // Dominant headings on the order of kilometres, changing-width strips
+  // within them. Fade line pairs, tramlines and headlands independently.
+  vec2 region=mat2(.928,.372,-.372,.928)*(p+.016*bend);
+  float end=landBand(.074,footprint);
+  float band=floor(region.y*4.65);
+  float s=rnd(vec2(band,18.)),w=mix(.175,.69,s);
+  float x=(region.x+s*.74)/w;
+  vec2 key=vec2(floor(x),band);
+  float a=rnd(key),b=rnd(key+98.);
+  vec2 inset=abs(fract(vec2(x,region.y*4.65))-.5);
+  vec2 edge=(.5-inset)*vec2(w,.215);
+  float margin=min(edge.x,edge.y);
+  float boundary=(1.-smoothstep(.0008,.0037+footprint*.6,margin))*landBand(.014,footprint);
+  float angle=(b-.5)*.19+step(.63,a)*1.570796;
+  float swath=dot(region,vec2(cos(angle),sin(angle)))+.0011*(coarse-.5);
+  float stripe=cos(swath*321.);
+  float doubleTrack=abs(abs(fract(swath*44.)-.5)-.047);
+  float track=(1.-smoothstep(.007,.037+footprint*18.,doubleTrack))*landBand(.004,footprint);
+  float head=(1.-smoothstep(.004,.014,margin))*landBand(.032,footprint);
+  float type=clamp(.51+(soil-.50)*1.34+(a-.5)*.56*end,0.,1.);
+  vec3 c=rotationCrop(type)*(.81+.19*coarse+.18*detail);
+  c*=1.+(.064*stripe*landBand(.018,footprint)-.20*track)*(1.-head);
+  c=mix(c,c*vec3(1.16,1.06,.85),head*.77);
+  return mix(c,mix(vec3(.024,.048,.017),vec3(.143,.113,.057),b),boundary*.74);
+ }
+ // Heights of grouped crowns and single crowns, in two different bands.
+ // Sample the lit face and the projected shadow independently. Close trees
+ // are still the original instanced trees with their original positions.
+ vec3 treeCover(vec2 p,vec2 light,float high,float coarse,float grove,float detail,float footprint){
+  float standPatch=texture2D(materials,p*.094).g;
+  vec2 uv=(p*1.82+vec2(standPatch,grove)*.027);
+  float tip=texture2D(grainMap,uv).g;
+  float up=texture2D(grainMap,uv+light*.0047).g;
+  float shadow=texture2D(grainMap,uv+light*(.008/max(.38,high))).g;
+  float lobe=.72*tip+.28*detail;
+  float species=smoothstep(.26,.69,standPatch*.49+grove*.27+coarse*.24);
+  vec3 pine=mix(vec3(.010,.026,.019),vec3(.044,.077,.033),standPatch);
+  vec3 deciduous=mix(vec3(.062,.099,.021),vec3(.206,.123,.027),smoothstep(.58,.80,grove+.18*(detail-.5)));
+  vec3 c=mix(pine,deciduous,species*.84);
+  float beam=.29+.71*max(daylight,lunarPower);
+  float relief=clamp(.53+1.16*lobe+beam*(.86*(tip-up)-.72*max(0.,shadow-tip)),.28,1.96);
+  return c*mix(1.,relief,landBand(.026,footprint))*(.72+.43*grove+.29*detail);
+ }
+ float fineSoil(vec2 km,float footprint,float moist){
+  // World-anchored small clods and tussocks. Integrate away at distance.
+  float gain=landBand(.004,footprint);
+  if(gain<.002)return 1.;
+  float tufts=texture2D(materials,km*1.77).g;
+  vec2 speck=texture2D(grainMap,km*17.71).rg;
+  float surface=(tufts-.5)*.32+(speck.r-.5)*.42+(speck.g-.42)*.29;
+  return 1.+gain*surface*(1.-.32*moist);
+ }
+`
+
+// Short blades, swaying seed heads and tiny petal clusters live in the shared
+// ground frame. Each tuft is separate three-dimensional geometry. The grid
+// snaps to earth coordinates, not to camera pixels; no object list grows as
+// the bird travels. Non-alpine wetlands only use the herbaceous variation.
+export function understory(T,surface,un,alpine){
+ const geom=new T.InstancedBufferGeometry(),vertices=[],traits=[]
+ let seed=12187
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+ function point(x,y,z,k){vertices.push(x,y,z);traits.push(k)}
+ for(let i=0;i<9;i++){
+  const ang=i*2.39996,a=Math.sin(ang),b=Math.cos(ang)
+  const x=(rand()-.5)*.47,z=(rand()-.5)*.47
+  const width=.024+.041*rand(),height=.17+.29*rand(),lean=.04+.18*rand()
+  point(x-a*width,-.054,z+b*width,i*.061)
+  point(x+a*width,-.054,z-b*width,i*.061)
+  point(x+lean*b,height,z+lean*a,i*.061)
+ }
+ // A narrow stem and six lobes. The silhouette is not a texture facing the eye.
+ point(-.009,-.02,.0,0);point(.009,-.02,0,0);point(.02,.58,.01,0)
+ for(let i=0;i<6;i++){
+  const angle=i*Math.PI/3,x=Math.cos(angle)*.066,z=Math.sin(angle)*.066
+  point(.02,.518,.01,2)
+  point(.02+x-.44*z,.563+.023*rand(),.01+z+.44*x,3)
+  point(.02+x+.44*z,.563+.023*rand(),.01+z-.44*x,3)
+ }
+ geom.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+ geom.setAttribute('organ',new T.Float32BufferAttribute(traits,1))
+ geom.instanceCount=0
+ const side=166,step=.49
+ const offsets=new Float32Array(side*side*2)
+ for(let j=0;j<side;j++)for(let i=0;i<side;i++){
+  const k=(j*side+i)*2;offsets[k]=i-side/2;offsets[k+1]=j-side/2
+ }
+ geom.setAttribute('plot',new T.InstancedBufferAttribute(offsets,2))
+ un.grassPhase={value:new T.Vector3()};un.grassFlow={value:new T.Vector2()}
+ const vertex=`
+  attribute vec2 plot;
+  attribute float organ;
+  uniform vec3 grassPhase;
+  uniform vec2 grassFlow;
+  varying vec3 pigment;
+  void main(){
+   vec2 cell=floor(grassPhase.xy+heading*32.)+plot;
+   vec2 texUV=(mod(cell,512.)+.5)/512.;
+   vec2 seed=textureLod(grainMap,texUV,0.).rg;
+   float angle=6.283185*seed.r;
+   vec2 axis=vec2(cos(angle),sin(angle));
+   vec2 metres=vec2(1000.)/scaleUV/(vertical>600.?vec2(174000.,200000.):vec2(1120000.,1000000.));
+   vec2 en=(cell-grassPhase.xy+.51+.445*axis)*.49*metres;
+   float dist=length(en),forward=dot(en,heading);
+   if(forward<.2||abs(dot(en,vec2(heading.y,-heading.x)))>forward*1.26+1.||dist>54.){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+   }
+   vec2 st=origin+en*.001*scaleUV;
+   float ground=groundHeight(st,en*.001);
+   vec2 uv=groundKm(st);
+   float cluster=textureLod(materials,uv*.51,0.).g;
+   float vigor=.44+.73*cluster+.57*seed.g;
+   float cover=(1.-smoothstep(27.,54.,dist))*(1.-smoothstep(29.,54.,eyeAGL));
+   ${alpine?`
+   cover*=1.-smoothstep(1620.,1850.,ground);
+   cover*=1.-smoothstep(.48,.91,textureLod(biomes,st,0.).r);
+   `:`
+   // Outside the mountains, draw only on mapped herbaceous land.
+   vec2 coord=(st-detailBounds.xy)*detailBounds.zw;
+   vec4 zone=textureLod(detailMap,coord,0.);
+   cover*=tileBlend(st)*(1.-smoothstep(.06,.26,zone.r+zone.g+zone.b));
+   cover*=smoothstep(.15,.20,zone.a)*(1.-smoothstep(.51,.62,zone.a));
+   if(any(lessThan(coord,vec2(0.)))||any(greaterThan(coord,vec2(1.))))cover=0.;
+   float certainty;vec2 shore=surveyAt(st,certainty);cover*=1.-certainty*smoothstep(.44,.50,shore.g);
+   `}
+   float group=textureLod(grainMap,texUV+vec2(.196,.453),0.).r;
+   bool bloom=organ>1.;
+   float thinning=textureLod(grainMap,texUV+vec2(.376,.154),0.).r;
+   if(cover<.038||thinning>cover||(bloom&&(group>.029+.27*smoothstep(.29,.70,cluster)||dist>49.))){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+   }
+   vec3 root=vec3(.026,.041,.012),tip=mix(vec3(.052,.100,.016),vec3(.149,.188,.037),seed.g);
+   float t=max(0.,position.y)*1.92;
+   pigment=mix(root,tip,min(1.,t))*(.58+.71*seed.r+.24*organ);
+   if(bloom){
+    vec3 petal=seed.r<.17?vec3(.38,.214,.91):seed.r<.30?vec3(.91,.871,.693):vec3(1.19,.639,.019);
+    pigment=organ<2.5?vec3(.419,.177,.008):petal;
+   }
+   vec2 gust=grassFlow*(.6+.38*sin(grassPhase.z*2.31+dot(uv,vec2(535.,127.)))+.17*sin(grassPhase.z*4.+angle));
+   vec2 off=mat2(axis,vec2(-axis.y,axis.x))*position.xz+gust*t*t;
+   en+=off;
+   float y=ground-eye+position.y*vigor*cover-.03*(1.-cover);
+   pigment*=mix(vec3(.095,.163,.23),vec3(.88,.93,.83),daylight)*(.67+.38*cluster);
+   pigment*=1.-.51*cloudLoss(uv,ground*.001,sun);
+   if(vertical>600.){
+    vec2 offset=(st-contactOrigin)*vec2(174.,200.)/2.56+.5;
+    pigment*=1.-.55*textureLod(contact,offset,0.).r*lowPass;
+   }
+   vec3 xyz=vec3(dot(en,vec2(heading.y,-heading.x)),y,-dot(en,heading));
+   gl_Position=projectionMatrix*viewMatrix*vec4(xyz,1.);
+  }`
+ surface(geom,vertex,`varying vec3 pigment;
+ void main(){
+  gl_FragColor=vec4(pigment,1.);
+  #include <colorspace_fragment>
+ }`,-1)
+ return (dt,weather)=>{
+  geom.instanceCount=un.eyeAGL.value<55&&weather?side*side:0
+  if(!geom.instanceCount)return
+  const phase=un.grassPhase.value
+  phase.x=un.origin.value.x*(alpine?174000:1120000)/step%512
+  phase.y=un.origin.value.y*(alpine?200000:1000000)/step%512
+  phase.z+=Math.min(.1,dt)
+  un.grassFlow.value.set(weather.windEastMps,weather.windNorthMps).multiplyScalar(.012).clampLength(0,.115)
+ }
+}

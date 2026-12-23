@@ -1,0 +1,104 @@
+{
+  "source": "Estonian Land and Spatial Development Board elevation data, DTM 1 m, sheet 53852, EPSG:3301 / EH2000 metres. ETAK standing and flowing water outlines. Contemporary maps; not 2014 water level, bathymetry or tracking data.",
+  "sourcePage": "https://geoportaal.maaruum.ee/eng/spatial-data/elevation-data/download-elevation-data-p664.html",
+  "terms": "https://geoportaal.maaruum.ee/opendata-licence",
+  "fixedWFS": "https://gsavalik.envir.ee/geoserver/etak/ows",
+  "sourceFiles": {
+    "53852-full.tif": "8c0b761cf9f0f4a5508496636e822f50861ed8f8bf1ad505008d28f25d59e842",
+    "e_202_seisuveekogu_a.geojson": "de852ca1b9e8e295a44b01ccd5a92da10beb01ab964ba840a5bbe4b622198891",
+    "e_203_vooluveekogu_a.geojson": "361ec8aa0dd557fd6f82f7e6113f20a57fea0cc3efdc69700092b0422d8c891f"
+  },
+  "patches": [
+    {
+      "key": "pool",
+      "bounds": [
+        24.962433,
+        58.478051,
+        24.966823,
+        58.480351000000006
+      ],
+      "cells": 256,
+      "sourceM": [
+        1.0001406250023037,
+        0.9980217753472674
+      ],
+      "rawMinMax": [
+        24.229713439941406,
+        24.826122283935547
+      ],
+      "compressedBytes": 19138,
+      "sha256": "578d527e03ef04944ac93be77e7a16b536938d0888ff1c5bab33949db33850d5",
+      "rawSHA256": "647a94a16f4fb67078efc8513ad2248aa05f63d62a4a7693e4a0ebae0355f482"
+    },
+    {
+      "key": "bend",
+      "bounds": [
+        24.974138,
+        58.491183,
+        24.978528,
+        58.493483000000005
+      ],
+      "cells": 256,
+      "sourceM": [
+        1.0001406250023037,
+        0.9976487780800841
+      ],
+      "rawMinMax": [
+        16.38033676147461,
+        24.123432159423828
+      ],
+      "compressedBytes": 32071,
+      "sha256": "58787dc2c821eb3a65015b918b99c4918b109eba43c995506d1b832e6df3c55a",
+      "rawSHA256": "07bb09aff331ae9db5de2cb585c2307ed3f3bf61d364fff2df667ff35e579fcc"
+    }
+  ],
+  "referenceCheck": [
+    {
+      "key": "pool",
+      "areaM2": 57840.25,
+      "shoreWrongM2": [
+        178.3,
+        9.6
+      ],
+      "shoreIoU": [
+        0.85244,
+        0.99164
+      ],
+      "heightP95M": [
+        0.0573,
+        0.0196
+      ]
+    },
+    {
+      "key": "bend",
+      "areaM2": 57840.25,
+      "shoreWrongM2": [
+        160.5,
+        4.9
+      ],
+      "shoreIoU": [
+        0.98529,
+        0.99955
+      ],
+      "heightP95M": [
+        0.3741,
+        0.0253
+      ]
+    }
+  ],
+  "crossingCheck": {
+    "note": "One controlled contemporary river-bank camera configuration; start pose set, then real public teaching controls. Not flight telemetry or a measurement of water depth. Software browser, not target-device FPS.",
+    "outcome": {
+      "series": 28,
+      "elapsedSec": 4.483500000000003,
+      "travelM": 71.98598551623893,
+      "minClearanceM": 6.715284002444971,
+      "minHudClearanceM": 6.683459612689806,
+      "heightChangeM": 5.902593612670898,
+      "p95OfficialGroundErrorM": 0.1454910927437895,
+      "maxOfficialGroundErrorM": 0.15988538319390244,
+      "defensiveContacts": 0,
+      "allLoaded": true
+    }
+  }
+}

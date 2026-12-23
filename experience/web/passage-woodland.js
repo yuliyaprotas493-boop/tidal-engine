@@ -3,7 +3,7 @@ import {standSeed,treeField,canopyGrain,treeFrustum,treeInView,woodlandTemplate}
 // silhouette, middle individual plants and physical near tree share stem seeds.
 export function drawWoodland(T,surface,capacity,wide=false,inputs){
  const field=treeField(inputs)
- const max=320
+ const max=inputs.alpine?568:320
  const positions=new T.InstancedBufferAttribute(new Float32Array(2*capacity),2)
  let near=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
  let pattern=new T.InstancedBufferAttribute(new Float32Array(4*max),4)
@@ -126,14 +126,15 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
    float ridge=textureLod(relief,st+reach*.72,1.).r*vertical;
    shadow=.55+.45*smoothstep(-45.,40.,altitude+720.*sun.y-ridge);
   }else if(cloudSun.z>0.){
-   vec2 blocker=groundKm(st)+wind+cloudSun.xy*(3.4-altitude*.001);
-   shadow-=.36*cloudSun.z*smoothstep(.42,.75,textureLod(materials,mat2(.013,-.002,.003,.011)*blocker,1.).b);
+   shadow-=.67*cloudLoss(groundKm(st),altitude*.001,sun);
   }
-  vec2 solar=world(vec2(sun.x,-sun.z));
-  lightXY=vec2(dot(bx,solar),dot(bz,solar))*daylight;
+  vec3 keyDir=sun.y>.01?sun:lunarDir;
+  vec2 solar=world(vec2(keyDir.x,-keyDir.z));
+  lightXY=vec2(dot(bx,solar),dot(bz,solar))*max(daylight,lunarPower);
   lightXY.x=axis==0?lightXY.y:axis==2?lightXY.x:.7071*(lightXY.x+lightXY.y);
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
+  colourScale+=vec3(.11,.24,.43)*lunarPower*cube.y;
   ${cloudLight('exposure*(.65+.42*cube.y)')}
   vec3 eyeRay=vec3(p.x,altitude-eye-1.+tall*cube.y,-p.y);
   canopyAir=woodlandAir(eyeRay);
@@ -156,10 +157,11 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   #else
   float facing=clamp((2.*material.g-1.)*lightXY.x,-.55,.55);
   #endif
-  float warm=clamp(material.b,0.,1.);
+  float warm=vertical>600.?.12+.22*material.b:clamp(material.b,0.,1.);
   vec3 ink=warm<.16?mix(vec3(.029,.049,.035),vec3(.047,.065,.037),warm/.16):
     warm<.45?mix(vec3(.047,.065,.037),vec3(.069,.101,.047),(warm-.16)/.29):
     mix(vec3(.069,.101,.047),vec3(.127,.106,.050),(warm-.45)/.55);
+  if(vertical>600.)ink*=vec3(.61,.76,.63);
   vec3 c=ink*(.34+1.24*pow(foliage,1.66))*colourScale*(.95+.68*facing)+twilight*vec3(.034,.017,.007)*foliage;
   #ifdef VOLUME
   float needles=texture2D(materials,canopyDetail.xy*2.73).g;
@@ -192,18 +194,22 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   vec3 up=normalize(cross(sight,side));
   float slope=atan(max(.00001,sight.y*hs),max(.00001,xy*vs));
   float viewID=clamp(floor(slope*(6./3.141593)+.5),0.,3.);
-  float idx=(round(v.g*2.)*2.+step(.50,v.b))*4.+viewID;
+  // At alpine woodland distances prefer the narrow spruce profile in
+  // the same atlas. Transition to the real near stem below 64 metres.
+  float species=vertical>600.&&length(ctr)>64.?0.:round(v.g*2.);
+  float idx=(species*2.+step(.50,v.b))*4.+viewID;
   vec4 bb=texelFetch(woodland,ivec2(120+int(idx),833),0);
   vec2 uv=mix(bb.xy,bb.zw,position.xy);
   tileUV=(vec2(mod(idx,12.),1.-floor(idx/12.))*64.+uv*63.+vec2(.5,64.5))/vec2(768.,834.);
   float sy=length(vec2(xy*vs,sight.y*hs));
-  vec3 vertexPos=ctr+side*((uv.x-.5)*64.*hs)+up*((uv.y-.5)*64.*sy);
+  float slim=1.-.20*step(600.,vertical)*smoothstep(53.,93.,length(ctr));
+  vec3 vertexPos=ctr+side*((uv.x-.5)*64.*hs*slim)+up*((uv.y-.5)*64.*sy);
   canopyDetail=vec3(uv+.37*v.b,v.g+.042*v.b);
   vec4 arc=texelFetch(woodland,ivec2(150+26*k+stem,833),0);
   float cubeHeight=clamp(.5+(uv.y-.5)*64./52.,0.,1.);
   float exposure=.82+.27*stand+.17*rnd(key+7.);
 `+vertex.slice(vertex.indexOf('  float shadow=1.;'),vertex.indexOf('  lightXY=vec2'))+`
-  lightXY=vec2(dot(bx,solar),dot(bz,solar))*daylight;
+  lightXY=vec2(dot(bx,solar),dot(bz,solar))*max(daylight,lunarPower);
   float light=clamp(.95+.32*dot(rel/max(1.,span),solar),.74,1.17);
   vec2 sunInGrove=normalize(vec2(dot(world(vec2(sun.x,-sun.z)),bx),dot(world(vec2(sun.x,-sun.z)),bz))+vec2(.00001));
   vec4 dirWeights=max(vec4(sunInGrove,-sunInGrove),0.); dirWeights*=dirWeights;
@@ -211,6 +217,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float shadeWithNeighbours=mix(.57,1.,smoothstep(-.18,.16,asin(clamp(sun.y,-1.,1.))-branchMask));
   float diffuseSky=1.-.28*dot(arc,vec4(.25))*(1.-cubeHeight);
   colourScale=(exposure*diffuseSky*mix(1.,shadeWithNeighbours,daylight))*(.56+.51*cubeHeight)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
+  colourScale+=vec3(.11,.24,.43)*lunarPower*cubeHeight*diffuseSky;
   ${cloudLight('exposure*diffuseSky*(.56+.51*cubeHeight)')}
   canopyAir=woodlandAir(vertexPos);
   gl_Position=projectionMatrix*viewMatrix*vec4(vertexPos,1.);
@@ -220,6 +227,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   vec3 spruce=vec3(.029,.049,.035),pine=vec3(.047,.065,.037),birch=mix(vec3(.069,.101,.047),vec3(.127,.106,.05),smoothstep(.13,.84,clamp((canopyDetail.z-1.)/.042,0.,1.)));
   float kind=canopyDetail.z;
   vec3 pigment=mix(mix(spruce,pine,step(.26,kind)),birch,step(.78,kind));
+  if(vertical>600.)pigment=mix(spruce,pine,.38*kind)*vec3(.56,.77,.63);
   vec3 c=pigment*(.29+1.28*pow(foliage,1.85))*colourScale*(1.+.68*facing);
   c+=twilight*vec3(.017,.011,.004)*foliage;
   gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
@@ -243,6 +251,9 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  const closeGeom=youngWood()
  let debris=null
  const barkVertex=`${weatherDecl}
+ #ifdef LOCAL_FOLIAGE_BREEZE
+ uniform vec4 leafAir;
+ #endif
  ${canopyPass}
  varying vec4 canopyAir;
  attribute vec3 pinePos,birchPos;attribute vec4 partData,grove,profile,stemArc;
@@ -261,6 +272,17 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   woodNormal=vec3(dot(nn,vec2(heading.y,-heading.x)),normal.y*(root?1.:5.8*rw/max(.01,hw)),-dot(nn,heading));
   vec2 en=vec2(grove.x,-grove.z)+local;
   vec3 vertexPos=vec3(dot(en,vec2(heading.y,-heading.x)),grove.y-eye+q.y*hw,-dot(en,heading));
+  #ifdef LOCAL_FOLIAGE_BREEZE
+  if(partData.z>=0. && partData.x>0.){
+   // q is the existing spray; partData.x=0 stays on the bough. Distances are metres.
+   float nearWeight=1.-smoothstep(324.,784.,dot(vertexPos,vertexPos));
+   float phase=profile.z*.41+partData.w*.193+partData.z*.9;
+   float gust=.65+.28*sin(leafAir.w*1.67-.42*profile.z)+.14*sin(leafAir.w*2.20-phase);
+   float bend=nearWeight*partData.x*(sp==2?.095:sp==1?.068:.058);
+   vec2 enBend=bend*leafAir.xy*gust;
+   vertexPos+=vec3(dot(enBend,vec2(heading.y,-heading.x)),bend*leafAir.z*(.33*sin(leafAir.w*3.57-phase)-.18),-dot(enBend,heading));
+  }
+  #endif
   float twigTile=max(0.,partData.z);
   if(sp==2&&partData.z>=0.){
    // Size the lamina to a twig in metres, not to the overall tree height.
@@ -327,7 +349,31 @@ if(sp>.78){
    gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
    #include <colorspace_fragment>
  }`
- surface(closeGeom,'#define VOLUME 1\n'+barkVertex,barkFragment,-1)
+ const closeMesh=surface(closeGeom,'#define VOLUME 1\n'+barkVertex,barkFragment,-1)
+ const stillMaterial=closeMesh?.material
+ // Only this explicitly selected near material has the animation code. The shared solid
+ // mesh, its collision segments, and all lower/middle/remote draw programs stay exact.
+ let windMaterial=null,windValue=null,t=0,enabled=false
+ function foliageWind(weather,dt){
+  if(!stillMaterial)return
+  const e=weather?.windEastMps,n=weather?.windNorthMps,g=weather?.gustMps
+  if(!closeGeom.instanceCount || !(Number.isFinite(e)&&Number.isFinite(n)&&Number.isFinite(g)) || e*e+n*n<.0025){
+   if(enabled){closeMesh.material=stillMaterial;enabled=false}
+   return
+  }
+  if(!windMaterial){
+   windValue=new T.Vector4()
+   const uniforms={...stillMaterial.uniforms,leafAir:{value:windValue}}
+   windMaterial=new T.ShaderMaterial({uniforms,defines:{LOCAL_FOLIAGE_BREEZE:1},vertexShader:stillMaterial.vertexShader,fragmentShader:stillMaterial.fragmentShader,side:stillMaterial.side,depthWrite:stillMaterial.depthWrite})
+  }
+  const speed=Math.hypot(e,n),s=Math.min(1.65,speed*.12)/Math.max(.05,speed)
+  const dtS=Math.max(0,Math.min(.1,dt||0)),lag=enabled?-Math.expm1(-dtS*4.8):1
+  windValue.x+=(e*s-windValue.x)*lag;windValue.y+=(n*s-windValue.y)*lag
+  windValue.z+=(Math.min(1.6,Math.max(0,g)*.095)-windValue.z)*lag
+  t+=dtS;windValue.w=t
+  closeMesh.material=windMaterial;enabled=true
+ }
+ function disposeWind(){if(windMaterial){closeMesh.material=stillMaterial;windMaterial.dispose();windMaterial=null;enabled=false}}
 
  let reserve=max
  function grow(){
@@ -341,13 +387,13 @@ if(sp>.78){
  function upload(attr,count){
   if(count){attr.clearUpdateRanges();attr.addUpdateRange(0,count);attr.needsUpdate=true}
  }
- function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect,allowLitter=false){
+ function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect,allowLitter=false,windy=false){
   // Partition the already culled cells in place. The contact-shadow pass still
   // receives all n cells exactly once. At cruising height no near loop runs.
   let far=n,used=0,stems=0
   // Closer stands share deterministic individual stems and nearer still use
   // physical wood; distant crown coverage stays independent of camera heading.
-  const r1=wide?.40:.26,alt2=(Math.max(0,clearance)*.001)**2
+  const r1=inputs.alpine?.72:wide?.40:.26,alt2=(Math.max(0,clearance)*.001)**2
   const footprints=inputs.footprints?.();let ordinary=0
   if(alt2<r1*r1||footprints){
    for(let i=0;i<far&&(ordinary<max||footprints);){
@@ -380,7 +426,8 @@ if(sp>.78){
   if(clearance<72)for(const {s,x,z} of field.around(u,v,35)){
    debris?.put(s,x,z);
    if(stems>=26*64 || Math.hypot(x,z,s.g+.52*s.H-inputs.eye())>29)continue
-   const box=dims[s.sp];if(!treeInView(view,x,s.g+box.centre*s.H-inputs.eye(),z,box.radius*s.R,box.halfHeight*s.H))continue
+   // Bound the strongest possible near-spray deformation (in metres), including a gust.
+   const box=dims[s.sp];if(!treeInView(view,x,s.g+box.centre*s.H-inputs.eye(),z,box.radius*s.R+(windy?.18:0),box.halfHeight*s.H+(windy?.08:0)))continue
    // Sample only the current visible near stem, once while it lives in the
    // terrain cache. The source is the same ground the bird/camera use.
    let slope=slopeCache.get(s);if(!slope){
@@ -396,7 +443,7 @@ if(sp>.78){
   upload(positions,2*far);upload(near,4*used)
   return used
  }
- return {positions,update,field,closeGeom,rootBed:inputs.canopy?(un=>makeRootBed(T,un,field,inputs)):null}
+ return {positions,update,field,closeGeom,foliageWind,disposeWind,rootBed:inputs.canopy?(un=>makeRootBed(T,un,field,inputs)):null}
 }
 
 // Cached ground irradiance from this forest's actual rendered stem sites and

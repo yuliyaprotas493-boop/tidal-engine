@@ -1,0 +1,38 @@
+[
+  {
+    "id": "koeru",
+    "source": "https://kaart.maaamet.ee/wms/alus?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=of10000&STYLES=&SRS=EPSG:3301&BBOX=610400,6536400,617568,6543568&WIDTH=4096&HEIGHT=4096&FORMAT=image/jpeg",
+    "sourceSHA256": "9d4fb44f948a9031f15700059c36db3a53e3a88c58f9c6f00edf15bca2084207",
+    "bounds": [
+      25.924,
+      58.953,
+      26.04,
+      59.013
+    ],
+    "size": [
+      3584,
+      3584
+    ],
+    "captured": null,
+    "bytes": 1706898,
+    "materialSHA256": "8df4c766f458ef29031dee68895304359b687081551e09713f6306dc3117d82d"
+  },
+  {
+    "id": "riisa",
+    "source": "https://kaart.maaamet.ee/wms/alus?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=of10000&STYLES=&SRS=EPSG:3301&BBOX=553900,6480300,561324,6487724&WIDTH=4096&HEIGHT=4096&FORMAT=image/jpeg",
+    "sourceSHA256": "395d08884b34b492bd25e63d3649104651b8a36f54e46efd4a8df3cb3d9ed063",
+    "bounds": [
+      24.927,
+      58.46,
+      25.047,
+      58.522
+    ],
+    "size": [
+      3072,
+      3072
+    ],
+    "captured": null,
+    "bytes": 1690444,
+    "materialSHA256": "b7d72bc0f8f645a661b8daded73f27ce1907ee782aa498292b19efbc26fc5d22"
+  }
+]

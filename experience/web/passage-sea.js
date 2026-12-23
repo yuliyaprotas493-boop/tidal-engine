@@ -164,7 +164,7 @@ const spans = /* generated ocean spans */
 // The original WorldCover array stays untouched. Each conservative cell in the
 // half-resolution reference grid covers four display texels. Missing/mismatched
 // grids or any nonzero WorldCover value take precedence.
-export function applySea(codes, wet, layers, water, width, height) {
+export function applySea(codes, wet, layers, water, width, height, marineOptics=false) {
  if(width!==3600||height!==3000||codes.length!==width*height||
     wet.length!==codes.length||layers.length!==codes.length)return false
  const bytes=Uint8Array.from(atob(spans),c=>c.charCodeAt(0));
@@ -176,6 +176,7 @@ export function applySea(codes, wet, layers, water, width, height) {
   for(let line=0;line<2;line++){
    const a=(y*2+line)*width+x*2,b=a+length*2;
    for(let i=a;i<b;i++)if(codes[i]===0){wet[i]=48;layers[i]=water}
+     else if(marineOptics&&codes[i]===80)wet[i]=56 // confirmed water AND conservative Ocean footprint; display only
   }
   end=start+length;
  }

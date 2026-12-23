@@ -29,3 +29,9 @@ def site_photo(web,site,public):
     if not public or site not in ('riisa','koeru'):return None
     data=(web/'cartography'/'topo'/(site+'.webp')).read_bytes()
     return {'site':site,'webp':b64encode(data).decode('ascii')}
+
+def site_land_material(web, site, public):
+    # Select one previously published fixed teaching site. No private file, URL or GPS lookup.
+    if not public or site not in ('riisa','koeru'):return None
+    data=(web/'cartography'/'topo'/(site+'-land.webp')).read_bytes()
+    return {'site':site,'webp':b64encode(data).decode('ascii')}
