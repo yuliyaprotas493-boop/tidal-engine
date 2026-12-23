@@ -51,16 +51,64 @@ export function voyageLog(points,route,notes,demo){
 }
 
 // 无三维加速时直接在同一张真实分类底图上追踪。轨迹尾迹只画已走过的部分。
+// This one published grayscale map has unfiltered rows. Let the browser's zlib
+// produce scientific class bytes directly, without a 43.2 MB RGBA readback.
+// Pin the encoded bytes: changed palettes, gamma, alpha or PNG filters must go
+// through the browser's normal image decoder instead of being reinterpreted.
+async function regionalGray(bytes){
+ if(bytes.byteLength!==1669248)return null
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+ const hex=Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('')
+ if(hex!=='0f234ddf188d1da7de90fc2b28071e11857092cbd18583ada53451b23bec8dc2')return null
+ const v=new DataView(bytes),parts=[]
+ for(let i=8;i<bytes.byteLength;){
+  const n=v.getUint32(i);if(v.getUint32(i+4)===0x49444154)parts.push(new Uint8Array(bytes,i+8,n))
+  i+=12+n
+ }
+ const width=3600,height=3000,codes=new Uint8Array(width*height)
+ const rows=new Blob(parts).stream().pipeThrough(new DecompressionStream('deflate')).getReader()
+ let x=-1,pos=0
+ for(;;){
+  const {value,done}=await rows.read();if(done)break
+  for(let i=0;i<value.length;){
+   if(x<0){if(value[i++]!==0||pos===codes.length)throw Error('unexpected cover scanline');x=0}
+   const n=Math.min(width-x,value.length-i)
+   codes.set(value.subarray(i,i+n),pos);pos+=n;i+=n;x+=n
+   if(x===width)x=-1
+  }
+ }
+ if(pos!==codes.length||x!==-1)throw Error('incomplete cover raster')
+ return {width,height,codes}
+}
+async function regionalImage(url){
+ const image=new Image();image.src=url;await image.decode()
+ const width=image.width,height=image.height,codes=new Uint8Array(width*height)
+ // The portable public pack embeds lossless WebP. Keep that path bounded too:
+ // even fallback never needs a full-size four-channel CPU canvas.
+ const sheet=document.createElement('canvas')
+ sheet.width=width;sheet.height=Math.min(128,height)
+ const c=sheet.getContext('2d',{willReadFrequently:true})
+ c.globalCompositeOperation="copy"
+ try{for(let y=0;y<height;y+=sheet.height){
+  const h=Math.min(sheet.height,height-y)
+  c.drawImage(image,0,y,width,h,0,0,width,h)
+  const pixels=c.getImageData(0,0,width,h).data
+  for(let i=0,j=y*width;i<pixels.length;i+=4)codes[j++]=pixels[i]
+ }}finally{sheet.width=sheet.height=1}
+ return {codes,width,height}
+}
 export async function regionalCoverSource(){
- const image=new Image()
- image.src=new URL('land.png',import.meta.url).href
- await image.decode()
- const sheet=document.createElement('canvas'),w=sheet.width=image.width,h=sheet.height=image.height,c=sheet.getContext('2d',{willReadFrequently:true})
- c.drawImage(image,0,0)
- const pixels=c.getImageData(0,0,w,h).data,codes=new Uint8Array(w*h)
- for(let i=0;i<codes.length;i++)codes[i]=pixels[i*4]
- sheet.width=sheet.height=1
- return {codes,width:w,height:h}
+ const url=new URL('land.png',import.meta.url).href
+ if(typeof DecompressionStream==='undefined'||!globalThis.crypto?.subtle||url.startsWith('data:image/webp'))return regionalImage(url)
+ let res
+ try{res=await fetch(url)}catch{return regionalImage(url)}
+ if(!res.ok)throw Error('regional land cover unavailable: '+res.status)
+ const blob=await res.blob()
+ if(blob.size===1669248)try{
+  const map=await regionalGray(await blob.arrayBuffer());if(map)return map
+ }catch{/* Valid images outside the fast path still use the platform decoder. */}
+ const local=URL.createObjectURL(blob)
+ try{return await regionalImage(local)}finally{URL.revokeObjectURL(local)}
 }
 export async function mapView(canvas,points,route,publicDetail=false,source=null){
  const {createChart}=await import('./passage-cartography.js')
