@@ -125,6 +125,13 @@ jobs:
         shell: bash
         run: bash experience/atlas/build.sh
 
+      # This player ZIP does not redistribute regional survey tiles and baked maps.
+      # Only modify this runner's copy; the full Pages Atlas entry stays untouched.
+      - name: Label the data boundary of the downloadable regional viewer
+        run: |
+          cp experience/atlas/web/index.html experience/atlas/web/local-data.html
+          cp experience/atlas/tools/player-archive.html experience/atlas/web/index.html
+
       - name: Upload web artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -196,6 +203,7 @@ jobs:
             experience/atlas/web/bgm-escort-v3.ogg
             experience/atlas/web/bgm-sunshine-loop.ogg
             experience/atlas/web/index.html
+            experience/atlas/web/local-data.html
             experience/atlas/web/atlas.js
             experience/atlas/web/stream.js
             experience/atlas/web/tidal_atlas.js
