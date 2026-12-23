@@ -17,3 +17,11 @@ test('channel fades into geographic acoustic cover continuously and is entirely 
  a.equal(h(28,0),null);a.deepEqual(s(h(28,0),'水面'),raw)
  const a1=h(26.99,0,'森林'),x=s(a1,a1.label),y=s(null,'森林');a.ok(Math.abs(x.foliage-y.foliage)<.00001)
 })
+test('the full-width generated river excludes geographic meadow roots without deleting dry grass',async()=>{
+ const {dryRavineRoots,sceneHabitat}=await import('../experience/web/passage-ravine.mjs'),yaw=-2.6,f={x:(26-15)/18,y:(59-51)/9,z:Math.sin(yaw),w:Math.cos(yaw)},g=new Uint8Array(512*512).fill(128),dry=dryRavineRoots(f,g)
+ function uv(x,y){return [f.x+(x*f.w+y*f.z)/1120,f.y+(-x*f.z+y*f.w)/1000]}
+ for(const [x,y,expected] of [[-.904003,-15.76,false],[-.3,-15.76,true],[.45,0,true],[-.11,0,false],[28,0,true]]){
+  const [u,v]=uv(x,y);a.equal(dry(u,v),expected);a.equal(dry(u,v),expected)
+  if(!expected)a.equal(sceneHabitat(f,u,v,'草地',g).label,'水面')
+ }
+})

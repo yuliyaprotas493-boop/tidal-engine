@@ -1641,7 +1641,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const k=studyAt(u,v)||nearby.sample(u,v);return k===30||k===90}
+ const dryValley=valleyActive?valleyTerrain.dryRavineRoots?.(valleyFrame,grain):null
+ const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const k=studyAt(u,v)||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))}
  const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99),()=>survey.bogRoots):null
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
@@ -2011,7 +2012,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const geographic=(survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
   if(valleyReady){
    // This is the player's geographic position, not the orbiting eye position.
-   const local=valleyTerrain.sceneHabitat?.(valleyFrame,u,v,geographic)
+   const local=valleyTerrain.sceneHabitat?.(valleyFrame,u,v,geographic,grain)
    p.sceneHabitat=local||null
    if(local)return local.label
   }else if(p.sceneHabitat)delete p.sceneHabitat
