@@ -26,21 +26,25 @@ function volume(){
  let seed=71403
  for(const [cells,gain] of [[8,157],[16,68],[32,30]]){
   const m=cells-1,step=n/cells
-  const field=Float32Array.from({length:cells**3},()=>{
+  const size=cells**3,field=new Float32Array(size),row=new Float64Array(cells+1)
+  for(let i=0;i<size;i++){
    seed=(Math.imul(1664525,seed)+1013904223)>>>0
-   return seed/4294967296*gain
-  })
+   field[i]=seed/4294967296*gain
+  }
   const ease=Array.from({length:step},(_,j)=>{const a=j/step;return a*a*(3-2*a)})
   let offset=0
   for(let z=0;z<n;z++)for(let y=0;y<n;y++){
    const j=y/step|0,k=z/step|0,b=ease[y%step],c=ease[z%step]
    const u=(k*cells+j)*cells,v=(k*cells+((j+1)&m))*cells
    const w=(((k+1)&m)*cells+j)*cells,t=(((k+1)&m)*cells+((j+1)&m))*cells
-   for(let x=0;x<n;x++){
-    const i=x/step|0,r=(i+1)&m,a=ease[x%step]
-    const l=(field[u+i]*(1-b)+field[v+i]*b)*(1-c)+(field[w+i]*(1-b)+field[t+i]*b)*c
-    const h=(field[u+r]*(1-b)+field[v+r]*b)*(1-c)+(field[w+r]*(1-b)+field[t+r]*b)*c
-    bytes[offset++]+=l+(h-l)*a
+   // Both ends of a coarse X cell are the same for each fine X in this
+   // row. Keep them in double precision to preserve all quantised bytes.
+   for(let i=0;i<cells;i++)
+    row[i]=(field[u+i]*(1-b)+field[v+i]*b)*(1-c)+(field[w+i]*(1-b)+field[t+i]*b)*c
+   row[cells]=row[0]
+   for(let i=0;i<cells;i++){
+    const l=row[i],delta=row[i+1]-l
+    for(let x=0;x<step;x++)bytes[offset++]+=l+delta*ease[x]
    }
   }
  }
@@ -77,6 +81,7 @@ export const skyLight=`
 `
 export const cloudSky=`
  uniform highp sampler3D airVolume;
+ uniform bool lightRelief;
  float massAt(vec3 pos,float h,float weather){
   vec3 q=pos*vec3(.081,.081,.156);
   float large=textureLod(airVolume,q,0.).r;
@@ -97,8 +102,13 @@ export const cloudSky=`
   vec3 light=vec3(world(vec2(key.x,-key.z)),key.y);
   // Sample curved distance shells, not fixed horizontal slices. Otherwise
   // shallow viewing angles turn the deck into stripes during a banking turn.
-  float stride=log(1.+last*.5)/34.;
-  float offset=.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  // Full quality retains the authored 34 curved shells. In relief, integrate
+  // only between the actual cloud entry/exit, not the empty air in front.
+  float firstLog=lightRelief?log(1.+first*.5):0.;
+  float stride=(log(1.+last*.5)-firstLog)/(lightRelief?5.:34.);
+  // The relief samples already span the occupied interval. Keep its
+  // midpoint stable rather than producing a screen-door pattern in dark clouds.
+  float offset=lightRelief?.5:.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float viewLight=max(dot(d,key),0.);
   float phase=.35*pow(viewLight,5.)+1.42*pow(viewLight,28.)+2.24*pow(viewLight,128.);
   float daylightKey=smoothstep(-.057,.085,sun.y);
@@ -109,7 +119,8 @@ export const cloudSky=`
   vec3 radiance=vec3(0.);
   float trans=1.;
   for(int j=0;j<34;j++){
-   float t=2.*(exp((float(j)+offset)*stride)-1.);
+   if(lightRelief&&j>=5)break;
+   float t=2.*(exp(firstLog+(float(j)+offset)*stride)-1.);
    if(t<first)continue;
    float stepKm=(2.+t)*stride;
    vec3 pos=vec3(base+bearing*t,y0+d.y*t);
@@ -117,7 +128,7 @@ export const cloudSky=`
    float weather=opticalCover(pos.xy);
    float rho=massAt(pos,h,weather);
    if(rho<.006)continue;
-   float tau=.89*massAt(pos+light*.15,h+light.z*.15/thickness,weather)
+   float tau=lightRelief?2.42*massAt(pos+light*.39,h+light.z*.39/thickness,weather):.89*massAt(pos+light*.15,h+light.z*.15/thickness,weather)
             +1.53*massAt(pos+light*.51,h+light.z*.51/thickness,weather);
    float beer=exp(-tau*1.93)+.138*exp(-tau*.45);
    vec3 scatter=ambient*(.64+1.29*h)+ember*(.35+beer)
@@ -168,11 +179,14 @@ const film=`
   #include <colorspace_fragment>
  }`
 
+export function flightLightRelief(mode,inspect,saving){
+ return !inspect&&(mode==='speed'||(mode==='auto'&&saving===true))
+}
 export function passageLight(layer,un){
  const {r,scene,sun,sky}=layer
  const moon=new T.Vector3(),target=sun.target
  const air=volume()
- Object.assign(un,{airVolume:{value:air},lunarDir:{value:moon},lunarPower:{value:0}})
+ Object.assign(un,{lightRelief:{value:false},airVolume:{value:air},lunarDir:{value:moon},lunarPower:{value:0}})
  const hdr=r.extensions.has('EXT_color_buffer_float')?new T.WebGLRenderTarget(1,1,{
    type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
  }):null
@@ -210,7 +224,7 @@ export function passageLight(layer,un){
   }
   m.needsUpdate=true
  }
- let transmission=1
+ let transmission=1,dome=null
  // After the shared mixer has posed the wings, before Three builds its
  // shadow list. Preserve the existing low-flight ground footprint callback.
  const before=scene.onBeforeRender
@@ -227,28 +241,49 @@ export function passageLight(layer,un){
   sun.updateMatrixWorld();target.updateMatrixWorld()
   if(lunar)sun.color.setRGB(.42,.70,1.)
   else sun.color.setRGB(1.,.96-.45*warmth,.86-.68*warmth)
-  sun.intensity=(lunar?3.03*blue:3.76*direct)*transmission
+  // Match the terrain's lunar radiance scale rather than giving the Moon the
+  // irradiance of a second midday Sun. The world still owns phase and direction.
+  sun.intensity=(lunar ? .91*blue : 3.76*direct)*transmission
   shadow.autoUpdate=sun.intensity>.003
-  sky.color.setRGB(.27+.35*day,.44+.34*day,.875+.125*day)
-  sky.groundColor.setRGB(.13+.29*day,.20+.17*day,.36-.055*day)
-  sky.intensity=.83+.58*day+.29*un.twilight.value
-  if(layer.rim){
-   layer.rim.color.setRGB(.83,.56,.42)
-   layer.rim.intensity=.49*un.twilight.value
-  }
+  const mix=dome?.blend??0,twilight=un.twilight.value
+  const studio=.83+.58*day+.29*twilight
+  // FlightLayer already evaluated the world LUT at the bird, including ground
+  // bounce and dusk chroma. Keep it in twilight; don't overwrite midnight with
+  // a constant blue studio hemisphere. Preserve the authored daytime response.
+  const fallback=dome?1:Math.max(.004,day+.09*twilight)
+  const incoming=sky.intensity*mix,authored=studio*(1-mix)*fallback
+  sky.color.multiplyScalar(incoming)
+  sky.color.r+=authored*(.27+.35*day)
+  sky.color.g+=authored*(.44+.34*day)
+  sky.color.b+=authored*(.875+.125*day)
+  sky.groundColor.multiplyScalar(incoming)
+  sky.groundColor.r+=authored*(.13+.29*day)
+  sky.groundColor.g+=authored*(.20+.17*day)
+  sky.groundColor.b+=authored*(.36-.055*day)
+  sky.intensity=1
+  if(layer.rim)layer.rim.intensity=0 // one celestial key, no invented night rim
   scene.traverse(feathers)
  }
  return {
-  begin(p,heading,w,h,direct){
-   transmission=direct
+  begin(p,heading,w,h,direct,subjectDome=null,saving=false){
+   const relief=flightLightRelief(p.displayMode,p.inspectFrame,saving)
+   if(un.lightRelief.value!==relief){
+    un.lightRelief.value=relief
+    // The strength and direction of the celestial key are unchanged. Match
+    // the local bird shadow resolution to the relief tier's native pixels.
+    if(shadow.map){shadow.map.dispose();shadow.map=null}
+    shadow.mapSize.set(relief?384:768,relief?384:768)
+    if(relief&&hdr)hdr.dispose()
+   }
+   transmission=direct;dome=subjectDome
    moonAt(p,heading,moon)
    const phase=(1-moon.dot(un.sun.value))*.5
    un.lunarPower.value=T.MathUtils.smoothstep(moon.y,-.012,.105)*phase*
        (1-T.MathUtils.smoothstep(un.sun.value.y,-.16,-.006))
-   if(hdr){hdr.setSize(w,h);r.setRenderTarget(hdr)}
+   if(hdr&&!relief){hdr.setSize(w,h);r.setRenderTarget(hdr)}else r.setRenderTarget(null)
   },
   finish(){
-   if(!hdr)return
+   if(!hdr||un.lightRelief.value)return
    r.setRenderTarget(null);r.render(quad,camera)
   },
   dispose(){

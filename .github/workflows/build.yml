@@ -160,6 +160,8 @@ jobs:
             experience/web/local-ground.mjs
             experience/web/survey-ground.mjs
             experience/web/*-ground.bin.gz
+            experience/web/riisa-*-1m.bin.gz
+            experience/web/tatra-cover-2021.bin.gz
             experience/web/tree-sites.mjs
             experience/web/wood-roof-mask.mjs
             experience/web/trunk-space.mjs
