@@ -12,7 +12,7 @@ import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProf
 export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativeLesson=false}){
  const $=id=>document.getElementById(id),box=$('journey');let screen=$('passageCanvas')
  // A handoff belongs to the last drawn public bird on this route and at this time.
- const handoff={route:null,stamp:null,height:null}
+ const handoff={route:null,stamp:null,height:null,pending:null}
  const game=flockGame(box),credits=$('passageCredits').textContent
  let alpine=false,valley=false,playingGame=false,habitat=null
  let view=screen
@@ -43,7 +43,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  function releaseDrag(){const id=drag?.id;drag=null;if(id!=null&&screen.hasPointerCapture(id))screen.releasePointerCapture(id)}
  function freelook(){return held.has('AltLeft')||held.has('AltRight')}
  function clearKeys(){if(freelook()){unhold('AltLeft');unhold('AltRight')}held.clear()}
- function clearHeld(){clearKeys();releaseDrag();for(const {key,ids} of pads.values()){for(const id of ids)if(key.hasPointerCapture(id))key.releasePointerCapture(id);ids.clear()}freeAz=freePitch=priorAim=null}
+ function clearHeld(){handoff.pending=null;clearKeys();releaseDrag();for(const {key,ids} of pads.values()){for(const id of ids)if(key.hasPointerCapture(id))key.releasePointerCapture(id);ids.clear()}freeAz=freePitch=priorAim=null}
  function unhold(code){const was=freelook();held.delete(code);if(was&&!freelook()){if(pilot&&freeAz!==null){look.restore(freeAz,freePitch,rig.camera.range);driveAim=priorAim}freeAz=freePitch=null}}
  const look=sight(),reticle=$('flightReticle')
  for(const key of $('manualPad').querySelectorAll('button')){
@@ -55,15 +55,22 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   }
   key.onpointerup=key.onpointercancel=key.onlostpointercapture=e=>ids.delete(e.pointerId)
  }
- function takeControl(on){
-  clearHeld()
+ function takeControl(on,drawn=false){
+  if(!drawn)clearHeld()
   if(on){
    if(pilot)return
    const p=route.at(ms)
    if(!p||ms===end||view!==screen||!demo)return
+   // A scrub can change the time before its queued public lesson frame obtains the local terrain height.
+   // Finish that frame first: no extra seek render inside a key event and no invented 1 km altitude.
+   if(!playingGame&&!drawn&&(handoff.route!==route||handoff.stamp!==Math.round(ms))){
+    handoff.pending={route,stamp:Math.round(ms)};redraw();return
+   }
    // A new challenge starts from its own route even if another scene was just on screen.
    const shown=!playingGame&&handoff.route===route&&handoff.stamp===Math.round(ms)?handoff.height:null
-   pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:20,altitude:shown??flightProfile(points,ms)??1000}
+   const altitude=shown??flightProfile(points,ms)??(playingGame?1000:null)
+   if(!Number.isFinite(altitude))return
+   pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:20,altitude}
    wild=createWildFlock(pilot);flockView=null;look.clear();driveAim=null
    touring=false
    scaleMap(true)
@@ -77,7 +84,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   lowKey.hidden=!!pilot||!demo||alpine||view!==screen
   if(render&&intro.hidden){view.focus();redraw()}
  }
- manual.onclick=()=>takeControl(!pilot)
+ manual.onclick=()=>takeControl(!pilot&&!handoff.pending)
  box.addEventListener('keyup',e=>unhold(e.code))
  window.addEventListener('blur',clearHeld)
  document.addEventListener('visibilitychange',clearHeld)
@@ -277,6 +284,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  function draw(now){
   if(!intro.hidden||recovering||!render)return
   const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
+  const asked=handoff.pending?.route===route&&handoff.pending?.stamp===Math.round(ms)
+  if(asked)step.travel=step.seconds=0
   const simDt=pilot?Math.min(.25,step.seconds):step.seconds
   descent+=((low?1:0)-descent)*(1-Math.exp(-step.seconds*1.5))
   if(pilot){
@@ -369,6 +378,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   slider.value=ms-start
   $('passageTime').textContent=new Date(ms).toISOString().slice(5,19).replace('T',' ')+' UTC'
   if(backendNotice){status.textContent=backendNotice;backendNotice=''}
+  if(asked){
+   handoff.pending=null
+   if(handoff.route===route&&handoff.stamp===stamp){takeControl(true,true);if(pilot)return}
+  }
   if(running||moving)frame=requestAnimationFrame(draw)
  }
  function redraw(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw)}
@@ -486,7 +499,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   const firstFlight=demo&&view===screen&&e.target===screen&&running&&!manual.hidden&&ms<end
   if(key==='KeyK'||(key==='Space'&&!pilot&&!firstFlight)){if(e.target!==view&&e.target.closest('button,a,[role=button]'))return;act(()=>toggle.click());return}
   if(key==='KeyG'&&!manual.hidden&&ms!==end){act(()=>manual.click());return}
-  if((pilot||!manual.hidden)&&ms!==end&&walking){act(()=>{autoSound(e);if(!pilot)takeControl(true);if(pilot){assistId=null;look.release();if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(key)){
+  if((pilot||!manual.hidden)&&ms!==end&&walking){act(()=>{autoSound(e);if(!pilot&&!handoff.pending)takeControl(true);if(pilot||handoff.pending){assistId=null;look.release();if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(key)){
     // A yaw key cancels mouse steering, not a bird-relative shoulder shot selected with C.
     driveAim=null;if(look.manual)rig.aim(0,rig.camera.pitch,rig.camera.range);look.clear()
    }held.add(key)}});return}

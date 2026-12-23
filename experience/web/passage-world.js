@@ -1576,6 +1576,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  }
 
  // Optional modern, author-attributed fixture: no request from the ordinary route, private history or unsupported site.
+ let thicket=null,thicketBusy=false,thicketDead=false,thicketRetry=0,thicketAbort=null,thicketIdle=0;
  let walk=null,walkBusy=false,walkRetryAt=0,walkDead=false
  const baseLot=(u,v)=>survey.water(u,v)?80:village.objectAt(u,v,nearby.objectAt)
  const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
@@ -1990,6 +1991,24 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   else if(walkHere&&!walkBusy&&!walkDead&&performance.now()>=walkRetryAt&&(!globalThis.maps||globalThis.maps.riisaGround)){
    walkBusy=true;import('./riisa-boardwalk.mjs').then(m=>{if(!walkDead){walk=m.riisaWalk(T,surface,sampleFloor,birdReceiver);mapReady()}}).catch(()=>{walkRetryAt=performance.now()+30000}).finally(()=>{walkBusy=false})
   }
+  // Fixed modern study only. This layer illustrates low shrubs, not individual survey finds.
+  const brushHere=publicTeaching&&!alpine&&!valleyActive&&clearance<68&&canopy?.active&&un.studyBlend.value>.999&&un.publicEncoding.value.z>.999&&canvas.dataset.groundSurvey==='riisa-dtm5'&&p.weather?.source==='teaching-simulation'&&canopy.code(un.origin.value.x,un.origin.value.y)>0;
+  if(!brushHere&&thicketAbort){thicketAbort.abort();thicketAbort=null}
+  if(brushHere)thicketIdle=0;else if(thicket){if(!thicketIdle)thicketIdle=performance.now();else if(performance.now()-thicketIdle>8000){thicket.dispose();thicket=null;delete canvas.dataset.thicket}}
+  if(thicket){
+   const n=thicket.update(15+18*un.origin.value.x,51+9*un.origin.value.y,clearance,heading+look,w/h,brushHere,terrainRevision+':'+canopyRevision+':'+Boolean(walk?.plantClear),p.displayMode==='speed'||saving,pitch,roll);
+   if(n)canvas.dataset.thicket=String(n);else if(canvas.dataset.thicket)delete canvas.dataset.thicket;
+  }else if(brushHere&&!thicketBusy&&!thicketDead&&performance.now()>thicketRetry&&(!globalThis.maps||globalThis.maps.forestThicket)&&
+    [[0,0],[25,0],[-25,0],[0,25],[0,-25],[26,26],[-26,26],[26,-26],[-26,-26]].some(([x,y])=>{const u=un.origin.value.x+x/(18*58150),v=un.origin.value.y+y/(9*111195);return canopy.code(u,v)>1&&studyAt(u,v)===10})){
+   const c=new AbortController();thicketAbort=c;thicketBusy=true;import('./passage-thicket.js').then(async m=>{if(c.signal.aborted)return;const field=await m.readBrushField(c.signal);if(!thicketDead&&!c.signal.aborted){thicket=m.forestThicket(T,surface,un,{canvas,floor:sampleFloor,soil:(u,v,r)=>{
+     if(canopy.code(u,v)<2||studyAt(u,v)!==10||publicCover(u,v)!==10||survey.water(u,v)||street.roots?.(u,v)||village.roofAt(u,v,sampleFloor)!=null)return false;
+     const lon=15+u*18,lat=51+v*9,rad=Math.min(3.4,r*1.46+.18);
+     if(lon>24.97823&&lon<25.01302&&lat>58.48663&&lat<58.50036&&!walk?.plantClear?.(lon,lat,rad))return false;
+     const du=rad/(18*58150),dv=rad/(9*111195);
+     return [[u-du,v],[u+du,v],[u,v-dv],[u,v+dv]].every(([a,b])=>studyAt(a,b)===10&&publicCover(a,b)===10&&!survey.water(a,b));
+
+    }},field);mapReady()}}).catch(()=>{if(!c.signal.aborted)thicketRetry=performance.now()+30000}).finally(()=>{if(thicketAbort===c)thicketAbort=null;thicketBusy=false});
+  }
   if(canopyLight&&publicTeaching&&!alpine&&p.displayMode!=='speed'&&(!saving||p.displayMode!=='auto'||p.inspectFrame)&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999)canopyLight.update(un.origin.value.x,un.origin.value.y,clearance,p.sun,weather,terrainRevision+":"+canopyRevision);
   if(alpine||valleyActive)canvas.dataset.houses='0'
   else{
@@ -2034,6 +2053,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(visitors){if(+canvas.dataset.wetlandBirds!==visitors)canvas.dataset.wetlandBirds=String(visitors)}
   else if(canvas.dataset.wetlandBirds)delete canvas.dataset.wetlandBirds
   const birdSun=cloudDirectRatio(weather,un.eye.value);
+  if(thicket&&brushHere)thicket.lighting(subjectDome,birdSun);
   const env=weather&&subjectDome.ready&&layer.acceptsDomeLight?subjectDome:null;
   if(env){
    env.blend=1-T.MathUtils.smoothstep(up,.045,.24);
@@ -2062,7 +2082,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,
   dispose(){
-  disposed=true;walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();trees.disposePines?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;thicketDead=true;thicketAbort?.abort();thicket?.dispose();walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();trees.disposePines?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

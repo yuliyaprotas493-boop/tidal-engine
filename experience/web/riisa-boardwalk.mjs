@@ -46,9 +46,24 @@ export function walkGeometry(T,floor,x0,y0,near){
  }
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ind);return {g,count}
 }
+// Horizontal extent of the mapped wooden surface only. Used by optional visual
+// growth as a conservative clearance mask, not as a new navigation obstacle.
+let plantBins=null;
+export function walkPlantClear(lon,lat,radius){
+ if(!plantBins){plantBins=new Map();for(const {pts,accessible} of plan){
+  for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],w=accessible?.60:.50,seg=[a,b,w];
+   for(let j=Math.floor((Math.min(a.y,b.y)-4)/24);j<=Math.floor((Math.max(a.y,b.y)+4)/24);j++)for(let k=Math.floor((Math.min(a.x,b.x)-4)/24);k<=Math.floor((Math.max(a.x,b.x)+4)/24);k++){let key=k+':'+j,bin=plantBins.get(key);if(!bin)plantBins.set(key,bin=[]);bin.push(seg)}
+  }
+ }}
+ const x=(lon-lon0)*E,y=(lat-lat0)*N;
+ for(const [a,b,w] of plantBins.get(Math.floor(x/24)+':'+Math.floor(y/24))||[]){
+  const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1)));
+  if((x-a.x-t*dx)**2+(y-a.y-t*dy)**2<(w+radius)**2)return false;
+ }return true;
+}
 export function riisaWalk(T,surface,floor,birdReceiver){
  let mesh=null,lastX=NaN,lastY=NaN,lastMode=false;let terrain=null,lastFine=null;
- return {update(p,agl,ready,revision,fine=true){
+ return {plantClear:walkPlantClear,update(p,agl,ready,revision,fine=true){
    const x=(p.lon-lon0)*E,y=(p.lat-lat0)*N;
    const relevant=ready&&x> -200&&x<1815&&y> -210&&y<1310&&agl<76&&p.weather?.source==='teaching-simulation';
    if(!relevant){if(mesh)mesh.visible=false;return 0}

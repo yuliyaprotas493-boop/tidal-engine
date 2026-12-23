@@ -26,7 +26,7 @@ def name(path):
 terrain_args=[a.removeprefix('--terrain=') for a in sys.argv[3:] if a.startswith('--terrain=')]
 if terrain_args and (not public or len(terrain_args)!=1 or terrain_args[0] not in ('riisa','koeru','tatra')):
     raise SystemExit('--terrain=riisa, --terrain=koeru or --terrain=tatra requires a public teaching pack')
-if public and terrain_args==['riisa']:files.append(web/'riisa-boardwalk.mjs')
+if public and terrain_args==['riisa']:files.extend([web/'riisa-boardwalk.mjs',web/'passage-thicket.js'])
 canopy_detail='--detail-canopy' in sys.argv[3:]
 if canopy_detail and not(public and terrain_args==['riisa']):raise SystemExit('--detail-canopy requires --demo --terrain=riisa')
 if canopy_detail:files.append(web/'field-shape.mjs')
@@ -79,6 +79,7 @@ if terrain_args:
         maps['sitePhoto']=site_photo(web,k,public)  # small chart and progressive preview
         maps['siteLand']=site_land_material(web,k,public)  # exact chosen site's full land response
     if public and k=='riisa':
+        maps['forestThicket']=uri((web/'riisa-thicket.bin.gz').read_bytes(),'application/gzip')
         for patch in ('pool','bend'):
             maps[patch+'Relief']=uri((web/('riisa-'+patch+'-1m.bin.gz')).read_bytes(),'application/gzip')
     if public and k=='tatra':maps['tatraHabitat']=uri((web/'tatra-cover-2021.bin.gz').read_bytes(),'application/gzip')
