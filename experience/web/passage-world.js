@@ -1154,10 +1154,11 @@ function escortMesh(scene,un,detail){
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
  const nearPoint=new T.Vector3()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{observerMist:un.observerMist,flockIrradiance:un.flockIrradiance,nearFade:{value:fades},calibrated,slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
+  side:T.DoubleSide,uniforms:{observerMist:un.observerMist,flockIrradiance:un.flockIrradiance,...(un.actorRidge?{actorRidge:un.actorRidge}:{}),nearFade:{value:fades},calibrated,slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
   vertexShader:`
    attribute float slotId,tone;
    varying float mateFade; uniform float nearFade[7];
+   ${un.actorRidge?'uniform float actorRidge[7]; varying float terrainBeam;':''}
    uniform vec4 slots[7];
    uniform float angle,bank;
    uniform bool worldFrame,calibrated;
@@ -1166,6 +1167,7 @@ function escortMesh(scene,un,detail){
    varying float ink;
    void main(){
     mateFade=nearFade[int(slotId)];
+    ${un.actorRidge?'terrainBeam=actorRidge[int(slotId)];':''}
     if(mateFade>=.99999){ink=0.;gl_Position=vec4(2.,2.,2.,1.);return;}
     vec4 s=slots[int(slotId)];
     vec3 v=position;
@@ -1193,9 +1195,10 @@ function escortMesh(scene,un,detail){
   fragmentShader:`
    uniform vec4 observerMist;uniform float daylight,twilight,flockIrradiance;
    varying float ink,mateFade;
+   ${un.actorRidge?'varying float terrainBeam;':''}
    void main(){
     if(mateFade>0.&&${companionDither}<mateFade)discard;
-    vec3 color=ink*flockIrradiance*(vec3(.028,.039,.055)+twilight*.026+daylight*.18);
+    vec3 color=ink*flockIrradiance*(vec3(.028,.039,.055)+twilight*.026+daylight*.18${un.actorRidge?'*mix(.36,1.,terrainBeam)':''});
     float path=observerMist.a/gl_FragCoord.w;
     gl_FragColor=vec4(mix(observerMist.rgb,color,exp(-path*path)),1.);
     #include <colorspace_fragment>
@@ -1492,7 +1495,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const gooseShadow=poseShadow(T,un,layer,mask,canvas);
  un.rootBedRect={value:new T.Vector4()};un.rootBedPhase={value:new T.Vector2()};un.rootBedPower={value:0,canShareLandmarks:true};
- const optics=passageLight(layer,un)
+ const optics=passageLight(layer,un,publicTeaching&&alpine?{support:(u,v)=>survey.coversFloor?.(u,v),floor:sampleFloor}:null);
+ if(optics.ridge)un.actorRidge={value:optics.ridge.slots};
  const landSheet=landReference(T,un,layer.r,canvas,publicTeaching&&!alpine,mapReady,()=>rootFloor?.release())
  un.landmarks={value:mask};un.landmarkReady={value:0}
  let siteMap=null,siteRequested=false,seenAt=-Infinity,epoch=0,retry=0
@@ -1959,6 +1963,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
   if(p.manual)p.wildFlock?.rebaseHeight?.(p.altitude)
+  optics.ridge?.stage(p.weather?.source==='teaching-simulation'&&un.publicEncoding.value.z>.999,birdU,birdV,subjectHeight,source,un.scaleUV.value.x,un.scaleUV.value.y,p.wildFlock);
   escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt,chase,weather)
   canvas.dataset.escort=p.wildFlock||p.escort?'7':'0'
   canvas.dataset.wind=wind.label
@@ -2063,7 +2068,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    env.scale=9*(.72+.28*birdSun);
    un.flockIrradiance.value=1+env.blend*(Math.min(1,env.scale*env.y/1.25)-1);
   }else un.flockIrradiance.value=1;
-  gooseShadow.stage(publicTeaching&&p.manual,p.clearance,birdSun);
+  gooseShadow.stage(publicTeaching&&p.manual,p.clearance,birdSun*(optics.ridge?.weights[0].value??1));
   optics.begin(p,heading,w,h,birdSun,env,saving)
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,skyDome:env,flightPose:p.manual?p:null,sunTransmission:birdSun,follow,roll,side:p.side,rangeScale:p.range,chase})
   optics.finish()

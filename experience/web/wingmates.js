@@ -86,7 +86,7 @@ export function nearWingmates(layer,bytes,dither){
   const {geo,part}=resources,root=copyRig(asset.scene),old=[]
   root.traverse(o=>{if(o.isSkinnedMesh)old.push(o)})
   const fade={value:1},mat=plumage(part,fade,dither),s=old[0],mesh=new T.SkinnedMesh(geo,mat)
-  mesh.bind(s.skeleton,s.bindMatrix);mesh.bindMode=s.bindMode;mesh.frustumCulled=false
+  mesh.userData.tidalCompanionId=id;mesh.bind(s.skeleton,s.bindMatrix);mesh.bindMode=s.bindMode;mesh.frustumCulled=false
   mesh.position.copy(s.position);mesh.quaternion.copy(s.quaternion);mesh.scale.copy(s.scale);s.parent.add(mesh)
   for(const o of old)o.removeFromParent()
   const spatial=new T.Group();spatial.add(root);layer.scene.add(spatial)

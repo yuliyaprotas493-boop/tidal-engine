@@ -185,7 +185,36 @@ const film=`
 export function flightLightRelief(mode,inspect,saving){
  return !inspect&&(mode==='speed'||(mode==='auto'&&saving===true))
 }
-export function passageLight(layer,un){
+// Public alpine direct beam only. Same eight distances and softness as terrain;
+// evaluate at each airborne receiver's actual altitude, not at a grass root.
+// Camera heading/range/pitch never enter this profile.
+export function airborneRidge(support,floor){
+ const weights=Array.from({length:8},()=>({value:1,u:NaN,v:NaN,e:NaN,n:NaN,limit:new Float64Array(8)}));
+ const slots=new Float32Array(7).fill(1),radii=Float64Array.from({length:8},(_,i)=>67*(i+1)*(i+1));
+ function sample(o,u,v,z,e,n,up,sx,sy){
+  if(!support(u,v)||!Number.isFinite(z)){o.u=NaN;return 1}
+  if(!Number.isFinite(o.u)||Math.abs((u-o.u)/sx)+Math.abs((v-o.v)/sy)>.001||
+    Math.abs(e-o.e)+Math.abs(n-o.n)>.00015||Math.abs(up-o.up)>.0001){
+   o.u=u;o.v=v;o.e=e;o.n=n;o.up=up;
+   for(let i=0;i<8;i++){const r=radii[i],x=u+.001*r*e*sx,y=v+.001*r*n*sy;
+    o.limit[i]=support(x,y)?floor(x,y)-r*up:-Infinity}
+  }
+  let beam=1;
+  for(let i=0;i<8&&beam>0;i++){const t=Math.max(0,Math.min(1,.5+(z+7-o.limit[i])/(2*(6+.017*radii[i]))));beam=Math.min(beam,t*t*(3-2*t))}
+  return beam
+ }
+ let live=false;
+ return {weights,slots,stage(on,u,v,z,sun,sx,sy,wild){
+  if(!on||!sun||sun.up<=.002){if(live){for(const w of weights){w.value=1;w.u=NaN}slots.fill(1);live=false}return}
+  live=true;const t=Math.max(0,Math.min(1,(sun.up-.002)/.043)),day=t*t*(3-2*t),h=Math.sqrt(Math.max(0,1-sun.up*sun.up)),e=h*Math.sin(sun.az),n=h*Math.cos(sun.az);
+  weights[0].value=1-day*(1-sample(weights[0],u,v,z,e,n,sun.up,sx,sy));
+  for(let i=0;i<7;i++){const q=wild?.slots?.[i],w=weights[i+1];w.value=q&&q.id===i?
+   sample(w,u+.001*q.east*sx,v+.001*q.north*sy,z+q.up,e,n,sun.up,sx,sy):1;w.value=1-day*(1-w.value);slots[i]=w.value}
+ }}
+}
+
+export function passageLight(layer,un,ground=null){
+ const ridge=ground?airborneRidge(ground.support,ground.floor):null;
  const {r,scene,sun,sky}=layer
  const moon=new T.Vector3(),target=sun.target
  const air=volume()
@@ -246,6 +275,23 @@ export function passageLight(layer,un){
   }
   m.needsUpdate=true
  }
+ const ridgeMaterials=new WeakSet();
+ function alpineFeathers(o){
+  if(!o.isSkinnedMesh||seen.has(o))return;
+  feathers(o);const m=o.material;
+  if(!m?.isMeshStandardMaterial||ridgeMaterials.has(m))return;
+  const id=o.userData.tidalCompanionId;let w=Number.isInteger(id)?ridge.weights[id+1]:null;
+  if(!w){const root=layer.flock?.members[0]?.root;for(let p=o;p;p=p.parent)if(p===root){w=ridge.weights[0];break}}
+  if(!w)return;
+  ridgeMaterials.add(m);const previous=m.onBeforeCompile,key=m.customProgramCacheKey();
+  m.onBeforeCompile=function(shader,renderer){
+   previous.call(this,shader,renderer);shader.uniforms.tidalRidge=w;
+   const call='getDirectionalLightInfo( directionalLight, directLight );';
+   const lights=T.ShaderChunk.lights_fragment_begin.replace(call,call+' directLight.color*=tidalRidge;');
+   shader.fragmentShader='uniform float tidalRidge;\n'+shader.fragmentShader.replace('#include <lights_fragment_begin>',lights)
+  };
+  m.customProgramCacheKey=()=>key+'|tidal-airborne-ridge';m.needsUpdate=true
+ }
  let transmission=1,dome=null
  // After the shared mixer has posed the wings, before Three builds its
  // shadow list. Preserve the existing low-flight ground footprint callback.
@@ -284,9 +330,10 @@ export function passageLight(layer,un){
   sky.groundColor.b+=authored*(.36-.055*day)
   sky.intensity=1
   if(layer.rim)layer.rim.intensity=0 // one celestial key, no invented night rim
-  scene.traverse(feathers)
+  scene.traverse(ridge?alpineFeathers:feathers)
  }
  return {
+  ridge,
   begin(p,heading,w,h,direct,subjectDome=null,saving=false){
    if(lost)return
    const relief=flightLightRelief(p.displayMode,p.inspectFrame,saving)
