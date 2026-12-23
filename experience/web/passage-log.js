@@ -167,9 +167,9 @@ export function fieldAlbum(menu,tools,requestFrame,revisit){
   URL.revokeObjectURL(x.url);refresh()
  }
  take.onclick=()=>{if(take.disabled)return;requested=true;requestFrame()}
- return {take,get requested(){return requested},
+ return {take,photoReceipt:true,decline(message){requested=false;take.textContent=message;setTimeout(()=>{if(take.textContent===message)refresh()},1400)},get requested(){return requested},
   newTrip(){generation++;requested=false;refresh()},
-  record(canvas,ms,kind,viewpoint){
+  record(canvas,ms,kind,viewpoint,onSaved){
    requested=false
    if(!canvas){take.textContent='无定位，未留影';return}
    if(encoding||records.length>=6)return
@@ -187,7 +187,7 @@ export function fieldAlbum(menu,tools,requestFrame,revisit){
      encoding=false
      if(!blob){refresh();take.textContent='留影失败，可重试';return}
      const x={ms,kind,note,trip,viewpoint,url:URL.createObjectURL(blob)}
-     records.push(x);list.add(new Option(note));list.selectedIndex=records.length-1;refresh()
+     records.push(x);list.add(new Option(note));list.selectedIndex=records.length-1;refresh();if(trip===generation)onSaved?.()
     },'image/jpeg',.84)
    }catch{encoding=false;refresh();take.textContent='留影失败，可重试'}
   }}

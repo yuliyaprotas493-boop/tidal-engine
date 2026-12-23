@@ -227,6 +227,8 @@
  "experience/web/passage-flyway.mjs",
  "experience/web/passage-land.js",
  "experience/web/passage-light.js",
+ "experience/web/habitat-scout.mjs",
+ "experience/web/riisa-field-guide.mjs",
  "experience/web/passage-log.js",
  "experience/web/passage-orthophoto.js",
  "experience/web/passage-rain.js",

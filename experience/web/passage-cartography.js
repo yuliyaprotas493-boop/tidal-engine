@@ -9,7 +9,7 @@ export function chartProjection(lon,lat,mpp,w,h){
  const sx=Math.max(.05,Math.cos(lat*rad))*M/mpp,sy=M/mpp
  return {screen:(x,y)=>[(x-lon)*sx+w/2,(lat-y)*sy+h/2],geo:(x,y)=>[lon+(x-w/2)/sx,lat-(y-h/2)/sy],sx,sy}
 }
-export function createChart(el,points,route,src,{mountain=false,publicDetail=false,inset=false,onChange}={}){
+export function createChart(el,points,route,src,{mountain=false,publicDetail=false,inset=false,onChange,expedition}={}){
  const {width,height,codes}=src,[west,south,east,north]=mountain?[18.8,48.4,21.2,50.2]:[15,51,33,60]
  const g=el.getContext('2d'),bg=document.createElement('canvas'),ctx=bg.getContext('2d'),ras=document.createElement('canvas'),rc=ras.getContext('2d')
  const xs=points.map(p=>p.lon),ys=points.map(p=>p.lat),middle=[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2]
@@ -48,7 +48,7 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
  function projection(){return chartProjection(lon,lat,mpp,widthCss,heightCss)}
  function zoom(f,x=widthCss/2,y=heightCss/2){if(!dims())return;const old=projection().geo(x,y);mpp*=f;limits();const newer=projection().geo(x,y);lon+=old[0]-newer[0];lat+=old[1]-newer[1];limits();mode='explore';near=mpp<fitScale*.93;dirty=true;redraw();onChange?.(near)}
  function pan(dx,dy){if(!widthCss)return;const pr=projection();lon-=dx/pr.sx;lat+=dy/pr.sy;limits(false);mode='explore';dirty=true;redraw()}
- function focus(on=true){if(!dims())return;mode=on?'follow':'overview';near=on;lon=on&&last?last.lon:middle[0];lat=on&&last?last.lat:middle[1];mpp=on?Math.min(fitScale,14000/heightCss):fitScale;limits();dirty=true;redraw();onChange?.(near)}
+ function focus(on=true){if(!dims())return;mode=on?'follow':'overview';near=on;lon=on&&last?last.lon:middle[0];lat=on&&last?last.lat:middle[1];mpp=on?Math.min(fitScale,(expedition?.()?700:14000)/heightCss):fitScale;limits();dirty=true;redraw();onChange?.(near)}
  // One fixed, local public extract. Never send the viewport (or track) to WFS / a tile provider.
  async function loadTopo(){
   if(topo||loadingTopo||failedTopo||closed||!detailEnabled)return
@@ -203,9 +203,15 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
    for(let x0=Math.ceil(w/step)*step;x0<e;x0+=step){const [x]=pr.screen(x0,lat);if(x>39&&x<W-50){const t=x0.toFixed(dec)+'°E';g.strokeText(t,x+2,13);g.fillText(t,x+2,13)}}
    g.restore()
   }
-  line(trace,pr,'#142027',3);line(trace,pr,'#f6edcf',1.6,[4,4]);line(trace,pr,'#fdc760',2.5,[],ms,position?.manual?null:position)
+  const trip=publicDetail?expedition?.():null
+  if(!trip){line(trace,pr,'#142027',3);line(trace,pr,'#f6edcf',1.6,[4,4]);line(trace,pr,'#fdc760',2.5,[],ms,position?.manual?null:position)
   g.fillStyle='#f2eddc';g.strokeStyle='#263d43';g.lineWidth=1
-  for(const pt of points){const [x,y]=pr.screen(pt.lon,pt.lat);if(x<0||x>W||y<0||y>H)continue;g.beginPath();g.arc(x,y,2.3,0,7);g.fill();g.stroke()}
+  for(const pt of points){const [x,y]=pr.screen(pt.lon,pt.lat);if(x<0||x>W||y<0||y>H)continue;g.beginPath();g.arc(x,y,2.3,0,7);g.fill();g.stroke()}}
+  if(trip?.trail.length){g.save();g.beginPath();for(const [i,q] of trip.trail.entries()){const [x,y]=pr.screen(q.lon,q.lat);if(i)g.lineTo(x,y);else g.moveTo(x,y)}g.strokeStyle='#243b37';g.lineWidth=4;g.stroke();g.strokeStyle='#ffd57f';g.lineWidth=2;g.stroke();g.restore()}
+  const mark=trip?.target
+  if(mark){const [x,y]=pr.screen(mark.lon,mark.lat);if(x>=0&&x<W&&y>=0&&y<H){
+   g.save();g.strokeStyle='#123237';g.fillStyle='#bcffdb';g.lineWidth=3;g.beginPath();g.arc(x,y,Math.max(5,mark.radiusM/mpp),0,Math.PI*2);g.stroke();g.strokeStyle='#bcffdb';g.lineWidth=1.4;g.stroke();g.font='600 12px system-ui';g.strokeStyle='#123237';g.lineWidth=3;const tx=clamp(x+7,3,W-70);g.strokeText(mark.label,tx,y-7);g.fillText(mark.label,tx,y-7);g.restore()
+  }}
   if(position){const [x,y]=pr.screen(position.lon,position.lat);g.save();g.translate(x,y);g.rotate(position.yaw);g.beginPath();g.moveTo(0,-8);g.lineTo(5.5,6);g.lineTo(0,3);g.lineTo(-5.5,6);g.closePath();g.fillStyle='#ffcb64';g.strokeStyle='#122c38';g.lineWidth=2;g.fill();g.stroke();g.restore()}
   const n=nice(mpp*W*.14),l=n/mpp;g.fillStyle='#112533db';g.fillRect(4,H-23,l+14,19);g.fillRect(4,4,34,18);g.fillStyle='#fff6dc';g.font='600 '+cs+'px system-ui';g.fillText('北 ↑',8,17);g.fillText(n>=1000?(n/1000)+' km':n+' m',9,H-10);g.fillRect(9,H-7,l,1.5)
   el.dataset.metersPerCssPixel=mpp.toFixed(3);el.dataset.chartCenter=lat.toFixed(5)+','+lon.toFixed(5);el.dataset.chartMode=mode;const source=(fineVisible?'WorldCover 2021 · 里萨原生10米级地类（非航片）':currentDetail?'WorldCover 2021 · 区域细分地类':mountain?'地形高程分区示意':'WorldCover 2021 · 区域概览地类')+(regionalInk?' + Natural Earth 1:1000万':'')+(photoInk?' + 官方正射影像（约5米；非2014）':'')+(roadInk?' + OpenStreetMap 区域道路 / 河湖':'')+(showTopo?' + ETAK 局部测绘地物':'')+(highContours?' + 100米等高线':'')+(!photoInk&&!showTopo&&mpp<80?' · 无街巷级或卫星细图':'')
