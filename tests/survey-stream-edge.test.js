@@ -36,3 +36,52 @@ test('warm sheet stays active on reversal; first leaving the outer guard release
   const pr=surveyGround(T,{},canvas,false);pr.update(lo,la,true);assert.equal(calls.length,1);pr.dispose();api.dispose()
  }finally{globalThis.fetch=old}
 })
+
+test('a restored survey surface keeps exact CPU data and sheds only its lost-generation GPU lifetime',()=>{
+ const seen=[],Tex=class{constructor(data){this.data=data;this.releases=0;seen.push(this)}
+  dispose(){this.releases++}}
+ const s=sheets[0],n=s.W*s.H,dem=new Uint8Array(2*n).fill(23),tail=new Uint8Array(),c=new EventTarget();c.dataset={}
+ const un={},world=surveyGround({...T,DataTexture:Tex},un,c,true,()=>{},{key:s.key,dem,tail})
+ const tx=un.publicDEM.value,stub=seen[0]
+ assert.equal(tx.data,dem);assert.equal(tx.releases,0)
+ tx.needsUpdate=stub.needsUpdate=false;c.dispatchEvent(new Event('webglcontextlost'))
+ assert.equal(tx.data,dem);assert.equal(un.publicDEM.value,tx);assert.equal(tx.needsUpdate,true)
+ assert.equal(tx.releases,1);assert.equal(stub.releases,1);assert.equal(stub.needsUpdate,true)
+ // The geodata streaming contract is unchanged; after real exit both new-generation
+ // owners still get their normal teardown. No listener survives a disposed world.
+ world.update(30,53,true);assert.equal(tx.releases,2);assert.equal(un.publicDEM.value,stub)
+ world.dispose();const released=seen.map(t=>t.releases)
+ c.dispatchEvent(new Event('webglcontextlost'));assert.deepEqual(seen.map(t=>t.releases),released)
+})
+
+test('loss preserves native study bytes; teardown unregisters the owner', async()=>{
+ const {riisaStudyCover,RIISA}=await import('../experience/web/study-cover.mjs')
+ const Tex=class{constructor(data){this.image={data};this.releases=0}dispose(){this.releases++}}
+ const c=new EventTarget(),raw=new Uint8Array(RIISA.width*RIISA.height).fill(40)
+ const api=riisaStudyCover({...T,DataTexture:Tex},true,()=>{},raw,c)
+ const field=api.uniforms.studyCover,atlas=field.value
+ c.dispatchEvent(new Event('webglcontextlost'))
+ assert.equal(field.value,atlas);assert.equal(atlas.image.data,raw);assert.equal(atlas.releases,1)
+ assert.equal(api.sample(24.97,58.49),40)
+ api.update(30,53,25,.1);assert.equal(atlas.releases,2)
+ const stub=field.value
+ api.dispose();const n=stub.releases;c.dispatchEvent(new Event('webglcontextlost'))
+ assert.equal(stub.releases,n);assert.equal(atlas.releases,2)
+})
+
+test('loss retains the orthophoto bitmap, real exit closes it once, shared terrain fallback stays foreign', async()=>{
+ const {landReference}=await import('../experience/web/passage-land.js')
+ const savedMap=globalThis.maps,decode=globalThis.createImageBitmap
+ const c=new EventTarget();c.dataset={};const img={closed:0,close(){this.closed++}},empty={dispose(){throw Error('foreign fallback')}}
+ const Tex=class{constructor(image){this.image=image;this.releases=0}dispose(){this.releases++}}
+ const u={cover:{value:empty}};let done;const ready=new Promise(r=>{done=r})
+ try{
+  globalThis.createImageBitmap=async()=>img
+  globalThis.maps={siteLand:{site:'riisa',webp:'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADMDOJaQAA3AA/v89WAAAAA=='}}
+  const api=landReference({...T,Texture:Tex},u,{capabilities:{maxTextureSize:4096,getMaxAnisotropy:()=>1}},c,true,done,()=>{})
+  api.update(24.97,58.49,true);await ready;const tx=u.fieldOptics.value
+  c.dispatchEvent(new Event('webglcontextlost'));assert.equal(tx.releases,1);assert.equal(tx.image,img);assert.equal(img.closed,0);assert.equal(u.fieldOptics.value,tx)
+  api.update(30,53,true);assert.equal(tx.releases,2);assert.equal(img.closed,1);assert.equal(u.fieldOptics.value,empty)
+  api.dispose();c.dispatchEvent(new Event('webglcontextlost'));assert.equal(img.closed,1);assert.equal(tx.releases,2)
+ }finally{if(savedMap===undefined)delete globalThis.maps;else globalThis.maps=savedMap;if(decode===undefined)delete globalThis.createImageBitmap;else globalThis.createImageBitmap=decode}
+})

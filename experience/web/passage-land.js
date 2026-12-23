@@ -31,6 +31,10 @@ export function landReference(T,un,r,canvas,allowed,ready,releaseBed){
  const maxSide=Math.min(r.capabilities.maxTextureSize,
   (globalThis.navigator?.deviceMemory||8)<4?1536:4096)
  let selected=null,ctl=null,started=0,retryAfter=0,coveredKoeru
+ // Keep the decoded public ImageBitmap alive across GPU loss; close it only on
+ // geographic release. The shared regional fallback is not owned by this layer.
+ function invalidateGPU(){const tex=un.fieldOptics.value;if(tex!==empty){tex.dispose();tex.needsUpdate=true}}
+ if(active)canvas.addEventListener?.('webglcontextlost',invalidateGPU)
  function detach(){
   const tex=un.fieldOptics.value
   if(tex!==empty){tex.image.close?.();tex.dispose();un.fieldOptics.value=empty}
@@ -96,7 +100,7 @@ export function landReference(T,un,r,canvas,allowed,ready,releaseBed){
   }
   if(un.landGrade.value)un.opticalReady.value=still?1:Math.max(un.opticalReady.value,Math.min(1,(performance.now()-started)/740))
  }
- return {update,dispose:clear}
+ return {update,dispose(){if(active)canvas.removeEventListener?.('webglcontextlost',invalidateGPU);clear()}}
 }
 
 // Keep the original red noise channel byte-for-byte. The second channel is

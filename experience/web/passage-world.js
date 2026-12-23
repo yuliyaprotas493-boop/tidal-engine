@@ -1452,7 +1452,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  grainMap.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy())
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
  const mapReady=()=>canvas.dispatchEvent(new Event('tidal-survey-ready'));
- const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady,cpu?.classes);
+ const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady,cpu?.classes,canvas);
  const canopy=publicTeaching&&!alpine?standSurvey(true,mapReady,undefined,undefined,cpu?.stand):null
  const studyAt=(u,v)=>study.sample(15+18*u,51+9*v);
  const mappedCover=(u,v)=>studyAt(u,v)||nearby.objectAt(u,v);
@@ -1562,6 +1562,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   return Math.max(broadFloor(w,s,e,n),high+(village.hasRoofs()?125:0))
  }
 
+ // Optional modern, author-attributed fixture: no request from the ordinary route, private history or unsupported site.
+ let walk=null,walkBusy=false,walkRetryAt=0,walkDead=false
  const baseLot=(u,v)=>survey.water(u,v)?80:village.objectAt(u,v,nearby.objectAt)
  const rain=publicTeaching?localRain(T,layer.scene,un):()=>{}
  const detail=lazyWingmates(layer,wingStart),escort=escortMesh(layer.scene,un,detail)
@@ -1968,6 +1970,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }
   canopyLight?.release();
   village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,source===p.sun?p:{...p,sun:source});
+  const walkHere=publicTeaching&&!alpine&&p.weather?.source==='teaching-simulation'&&p.lat>58.48665&&p.lat<58.50034&&p.lon>24.97827&&p.lon<25.01294&&un.eyeAGL.value<76&&un.publicEncoding.value.z>.999&&canvas.dataset.groundSurvey==='riisa-dtm5'
+  if(walk){const parts=walk.update(p,un.eyeAGL.value,walkHere,terrainRevision,p.displayMode!=='speed'&&(p.displayMode==='detail'||p.displayMode==='large'||!saving||p.inspectFrame===true));canvas.dataset.boardwalk=parts?'etak-wood': ''}
+  else if(walkHere&&!walkBusy&&!walkDead&&performance.now()>=walkRetryAt&&(!globalThis.maps||globalThis.maps.riisaGround)){
+   walkBusy=true;import('./riisa-boardwalk.mjs').then(m=>{if(!walkDead){walk=m.riisaWalk(T,surface,sampleFloor,birdReceiver);mapReady()}}).catch(()=>{walkRetryAt=performance.now()+30000}).finally(()=>{walkBusy=false})
+  }
   if(canopyLight&&publicTeaching&&!alpine&&p.displayMode!=='speed'&&(!saving||p.displayMode!=='auto'||p.inspectFrame)&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999)canopyLight.update(un.origin.value.x,un.origin.value.y,clearance,p.sun,weather,terrainRevision+":"+canopyRevision);
   if(alpine||valleyActive)canvas.dataset.houses='0'
   else{
@@ -2039,7 +2046,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,
   dispose(){
-  disposed=true;alpCover.dispose();trees.disposeWind?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
