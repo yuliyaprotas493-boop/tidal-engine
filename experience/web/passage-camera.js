@@ -5,7 +5,7 @@ export function makeChaseArm(T){
  const a=T?new T.Vector3():{x:0,y:0,z:0,set(x,y,z){this.x=x;this.y=y;this.z=z;return this}};
  const eye={east:0,up:0,north:0},q=new Float64Array(4)
  const want={east:0,up:0,north:0},origin={east:0,up:0,north:0},tmp={east:0,up:0,north:0}
- const frame={anchor:a,eye,headingCos:1,headingSin:0,range:0,clipped:false,occluded:false,valid:true}
+ const frame={anchor:a,eye,rotation:q,aspect:1,headingCos:1,headingSin:0,range:0,clipped:false,occluded:false,valid:true}
  let length=null
  const rad=.19
  return {reset(){length=null},step({heading,pitch=0,look=0,roll=0,rangeScale=1,aspect,dt=.016},sweep){
@@ -14,7 +14,7 @@ export function makeChaseArm(T){
   if(!Number.isFinite(aspect)||aspect<=0)aspect=1
   if(!Number.isFinite(dt))dt=0
   const range=.83*5.6*rangeScale*Math.max(1,1.24/aspect),azC=Math.cos(heading),azS=Math.sin(heading)
-  frame.headingCos=azC;frame.headingSin=azS
+  frame.aspect=aspect;frame.headingCos=azC;frame.headingSin=azS
   cameraQuaternion(q,pitch,look,roll)
   // Rotate (0,-0.058r,-r). This is the same YXZ transform as the original chase rig.
   const y=-range*.058,z=-range,[xq,yq,zq,wq]=q

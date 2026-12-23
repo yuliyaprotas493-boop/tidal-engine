@@ -46,15 +46,18 @@ export function sight(){
   }
  }
 }
-export function pilotStep(p,held,seconds,alpine,assist,driveAim=null,lookAround=false){
+export function pilotStep(p,held,seconds,alpine,assist,driveAim=null,lookAround=false,requestRest=null){
  const pressed=(...codes)=>codes.some(c=>held.has(c))?1:0
  const turn=pressed('KeyD','ArrowRight')-pressed('KeyA','ArrowLeft'),lift=pressed('Space','KeyE','ArrowUp')-pressed('ShiftLeft','ShiftRight','KeyQ','ArrowDown')
  const throttle=pressed('KeyW')-pressed('KeyS'),[west,east,south,north]=alpine?[18.82,21.18,48.42,50.18]:[15.02,32.98,51.02,59.98]
  const controls={turn,lift,throttle,assist,lookAround,viewPitch:driveAim?.pitch,viewHeading:driveAim?.heading}
+ // The ordinary controller has no dependency on landing assets. Ask once per display sample,
+ // only when an unassisted slow bird actually brakes low (or is already in its ground cycle).
+ const ground=(p.stopover||throttle<-.5&&!turn&&!lift&&p.clearance>=2&&p.clearance<=14&&p.speed>=5&&p.speed<=19&&p.vz>=-4.5)?requestRest?.(p):null
  p.edge=false
  for(let rem=Math.min(.32,Math.max(0,seconds));rem>1e-9;rem-=1/60){
   const dt=Math.min(1/60,rem)
-  advanceFlight(p,controls,dt)
+  if(!ground?.(p,controls,dt))advanceFlight(p,controls,dt)
   const arc=p.speed*dt/111195,lat=p.lat+Math.cos(p.yaw)*arc,lon=p.lon+Math.sin(p.yaw)*arc/Math.cos(p.lat*Math.PI/180)
   p.lat=clamp(lat,south,north);p.lon=clamp(lon,west,east);p.edge||=lat!==p.lat||lon!==p.lon
  }
