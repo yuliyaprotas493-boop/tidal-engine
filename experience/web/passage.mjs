@@ -339,7 +339,10 @@ export function meadowRoute(){
 export function meadowShot(t){
  const ease=x=>{x=clamp(x);return x*x*(3-2*x)}
  const rise=ease((t-.045)/.42),turn=ease((t-.31)/.69)
- return [-.034+.124*rise-.235*turn,.053-.079*rise+.052*turn,1.19+.25*rise-.32*turn]
+ // Only this authored public shot: open beside the trunk, facing the cirque.
+ // Preserve all coordinates and rejoin the original lens by 10.5 s of 75.
+ const open=1-ease(t/.14)
+ return [-.034+.124*rise-.235*turn+.20*open,.053-.079*rise+.052*turn-.035*open,1.19+.25*rise-.32*turn-.40*open]
 }
 
 export function tatraRoute(){

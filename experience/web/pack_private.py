@@ -17,7 +17,7 @@ if not public:
 def uri(content,kind):
     return 'data:'+kind+';base64,'+b64encode(content).decode()
 
-files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','survey-ground.mjs','passage-skylight.js','passage-light.js','passage-land.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','study-cover.mjs','stand-survey.mjs','study-habitat.mjs','local-ground.mjs']]
+files=[web/n for n in ['passage-ui.js','passage-camera.js','passage-eye-sweep.mjs','eye-broadphase.mjs','passage-world.js','passage-ravine.mjs','survey-ground.mjs','passage-skylight.js','passage-light.js','passage-land.js','passage-weather.mjs','passage-rain.js','wingmates.js','passage-settlement.js','passage-streets.js','passage-roofs.mjs','passage-woodland.js','tree-sites.mjs','trunk-space.mjs','forest-pilot.mjs','wood-roof-mask.mjs','passage-log.js','passage-sound.js','passage-score.js','flight-dynamics.mjs','passage-cartography.js','passage-sea.js','passage.mjs','formation.mjs','wild-flock.mjs','pilot-input.mjs','study-cover.mjs','stand-survey.mjs','study-habitat.mjs','local-ground.mjs']]
 if public:files+=[web/'passage-flyway.mjs',web/'passage-flyway.js']
 files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
@@ -67,9 +67,15 @@ if with_music:
 maps={k:map_asset(k) for k in ('land','relief','surface','tatra')}
 # Optional single survey for portable teaching; never in a private package.
 if terrain_args:
-    from offline_images import site_photo
+    from offline_images import site_photo,site_land_material
     k=terrain_args[0];maps[k+'Ground']=uri((web/(k+'-ground.bin.gz')).read_bytes(),'application/gzip')
-    if k!='tatra':maps['sitePhoto']=site_photo(web,k,public)
+    if k!='tatra':
+        maps['sitePhoto']=site_photo(web,k,public)  # small chart and progressive preview
+        maps['siteLand']=site_land_material(web,k,public)  # exact chosen site's full land response
+    if public and k=='riisa':
+        for patch in ('pool','bend'):
+            maps[patch+'Relief']=uri((web/('riisa-'+patch+'-1m.bin.gz')).read_bytes(),'application/gzip')
+    if public and k=='tatra':maps['tatraHabitat']=uri((web/'tatra-cover-2021.bin.gz').read_bytes(),'application/gzip')
     if public and k=='riisa':maps['rootBedMaterial']=uri((web/'riisa-forest-duff.webp').read_bytes(),'image/webp')
 if public:
     maps['meadowRaptor']=uri((web/'wildlife/rough-legged-hawk.glb.gz').read_bytes(),'application/gzip')
@@ -104,6 +110,8 @@ doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
 if public:doc+='<!-- '+(web/'vendor/fflate-LICENSE.txt').read_text()+' -->'
 if terrain_args and terrain_args[0]!='tatra':
     doc+='<meta name="dc.rights" content="Orthophoto: Republic of Estonia Land and Spatial Development Board (Maa- ja Ruumiamet), foto. Retrieved 2026-12-22; capture date unknown. https://geoportaal.maaruum.ee/opendata-licence">'
+if public and terrain_args==['tatra']:
+    doc+='<meta name="dc.rights" content="Tatra habitat (resampled class fractions): © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ ; https://doi.org/10.5281/zenodo.7254221">'
 if public:from offline_modules import portable_importmap
 doc+=(portable_importmap(imports) if public else '<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>')+ui
 if public:

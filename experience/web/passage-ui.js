@@ -5,7 +5,10 @@ import {sight,pilotStep} from './pilot-input.mjs'
 import {createWildFlock} from './wild-flock.mjs'
 import {flockGame} from './formation.mjs'
 import {voyageLog,mapView,fieldAlbum} from './passage-log.js'
-import {solar,passage,readPassage,fieldNotes,tatraRoute,meadowRoute,meadowShot,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
+import * as optionalPassage from './passage.mjs'
+const {meadowRoute,meadowShot}=optionalPassage
+const meadowReady=typeof meadowRoute==='function'&&typeof meadowShot==='function'
+import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativeLesson=false}){
  const $=id=>document.getElementById(id),box=$('journey');let screen=$('passageCanvas')
  const game=flockGame(box),credits=$('passageCredits').textContent
@@ -505,6 +508,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  if(!localFile){
   const valleyRun=document.createElement('button')
   valleyRun.id='meadowStart';valleyRun.textContent='雪山草甸 · 75 秒'
+  valleyRun.disabled=!meadowReady
+  if(!meadowReady)valleyRun.title='本页仍使用旧版航线，刷新后可进入雪山草甸。'
   valleyRun.onclick=()=>choose('meadow')
   $('tatraStart').after(' ',valleyRun)
  }
@@ -538,7 +543,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  box.showModal()
  const query=new URLSearchParams(location.search);
  const scene=query.get('habitat')
- choose(localFile?'tour':scene==='meadow'?'meadow':scene==='tatra'?'mountain':
+ choose(localFile?'tour':scene==='meadow'?(meadowReady?'meadow':'game'):scene==='tatra'?'mountain':
   scene==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
  function replaceDrawingSurface(){
   const prev=screen,next=prev.cloneNode(false)
@@ -625,7 +630,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(alpine){
 
     if(valley)$('passageID').textContent='雪山草甸 · 塔特拉山 · 模拟'
-    $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · 山地植被、积雪与飞行路线为模拟'
+    $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · ESA WorldCover 2021 地类参考；植被、雪况与航线为模拟'
    }else if(view===screen)$('passageCredits').textContent=credits
    if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
    if(habitat){$('passageID').textContent='里萨湿地 · 75秒公开教学 · 非实测';$('passageCredits').textContent='Soomaa · RMK Riisa / ESA WorldCover 2021 · 公开教学，非2014年实测。草地、湿地和水面按当前位置读取；鸟群和天气为模拟'}
