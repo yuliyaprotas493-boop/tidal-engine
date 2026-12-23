@@ -11,7 +11,7 @@ test('north-up source centres and half-open edges',()=>{
 test('private, undeclared, distant, and high start never contact a source',async()=>{
  let calls=0
  for(const [flag,lon,lat,h] of [[false,25,58.5,40],['true',25,58.5,40],[true,24,58.5,40],[true,25,58.5,3900],[true,25,58.5,NaN]]){
-  const b=studyLoader(flag,async()=>{calls++;return new Uint8Array(n)},()=>{});b.update(lon,lat,h,.1);await spin();b.dispose()
+  const b=studyLoader(flag,async()=>{calls++;return new Uint8Array(n)},()=>{});b.update(lon,lat,h,.1);await spin();assert.equal(b.classes,null);b.dispose()
  }
  assert.equal(calls,0)
 })
@@ -21,10 +21,10 @@ test('prefetch, single request, atomic publish and release, no stale decode',asy
  const b=studyLoader(true,s=>{signal=s;return new Promise(r=>finish=r)},x=>writes.push(x))
  for(let i=0;i<20;i++)b.update(24.91,58.5,100,.02)
  await spin();assert.ok(signal);assert.equal(b.sample(25,58.5),0);finish(raw);await spin()
- assert.equal(writes.length,0);assert.equal(b.sample(25,58.5),0)
- assert.ok(b.update(25,58.5,100,.1)>0);assert.deepEqual(writes,[raw]);assert.equal(b.sample(25,58.5),90)
+ assert.equal(writes.length,0);assert.equal(b.sample(25,58.5),0);assert.equal(b.classes,null)
+ assert.ok(b.update(25,58.5,100,.1)>0);assert.deepEqual(writes,[raw]);assert.equal(b.sample(25,58.5),90);assert.equal(b.classes,raw)
  assert.equal(b.sample(s.east,58.5),0)
- b.update(25,58.5,3500,.1);assert.equal(writes.length,1);b.update(25,58.5,4500,.1);assert.deepEqual(writes,[raw,null])
+ b.update(25,58.5,3500,.1);assert.equal(writes.length,1);b.update(25,58.5,4500,.1);assert.deepEqual(writes,[raw,null]);assert.equal(b.classes,null)
  b.update(25,58.5,100,.1);await spin();b.update(14,58.5,100,.1);assert.ok(signal.aborted);finish(raw);await spin()
  assert.equal(b.sample(25,58.5),0);assert.equal(writes.length,2);b.dispose()
 })

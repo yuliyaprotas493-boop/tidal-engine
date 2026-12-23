@@ -13,9 +13,14 @@ async function readTerrain(spec){
  return {raw,z,bank,tail:buf.slice(2*n)};
 }
 async function readMaterial(){
- const mi=await createImageBitmap(await(await local('./surface.png')).blob(),{colorSpaceConversion:'none'});
+ const decode=async url=>{
+  const image=await createImageBitmap(await(await local(url)).blob(),{colorSpaceConversion:'none'});
+  if(image.width!==1536||image.height!==1536){image.close();throw Error('Unexpected material atlas dimensions')}
+  return image
+ };
+ // The default renderer uses this same lossless atlas. Keep the original for older releases/decoders.
+ const mi=await decode('./surface.webp').catch(()=>decode('./surface.png'));
  try{
-  if(mi.width!==1536||mi.height!==1536)throw Error('Unexpected material atlas dimensions');
   const mc=new OffscreenCanvas(mi.width,mi.height),ctx=mc.getContext('2d',{willReadFrequently:true});ctx.translate(0,mi.height);ctx.scale(1,-1);ctx.drawImage(mi,0,0);
   const data=new Uint8Array(ctx.getImageData(0,0,mc.width,mc.height).data.buffer);mc.width=mc.height=1;return data;
  }finally{mi.close()}
