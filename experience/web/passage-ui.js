@@ -628,7 +628,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(alpine){
 
     if(valley)$('passageID').textContent='雪山草甸 · 塔特拉山 · 模拟'
-    $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · 山地植被、积雪与飞行路线为模拟'
+    $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · ESA WorldCover 2021 地类参考；植被、雪况与航线为模拟'
    }else if(view===screen)$('passageCredits').textContent=credits
    if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
    if(habitat){$('passageID').textContent='里萨湿地 · 75秒公开教学 · 非实测';$('passageCredits').textContent='Soomaa · RMK Riisa / ESA WorldCover 2021 · 公开教学，非2014年实测。草地、湿地和水面按当前位置读取；鸟群和天气为模拟'}

@@ -9,7 +9,8 @@ import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {settlements} from './passage-settlement.js'
 import {skyView} from './passage-skylight.js'
 import {skyLight,cloudSky,passageLight} from './passage-light.js'
-import {canopyChannel,landForms,landReference,understory} from './passage-land.js'
+import * as landModules from './passage-land.js'
+const {canopyChannel,landForms,landReference,understory}=landModules
 import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
@@ -260,6 +261,7 @@ float directBirdTransmission(vec3 v,float dist,float water,float groundSun){
 const alpineGround=`
 ${birdReceiver}
 ${landForms}
+uniform sampler2D tatraCover; uniform float tatraReady;uniform vec4 riverWaves;
 varying vec3 v;
 varying vec2 viewSlope;
 void main(){
@@ -285,6 +287,9 @@ void main(){
   slope=mix(slope,vec2(dot(en,vec2(heading.y,-heading.x)),-dot(en,heading)),amount);
  }
  vec3 n=normalize(vec3(slope.x,1.,slope.y));
+ vec2 classUV=(uv-vec2(.45,(49.085-48.4)/1.8))*vec2(2.4/.46,1.8/.27);
+ vec4 alpineClass=vec4(0.);
+ if(tatraReady>.5&&all(greaterThanEqual(classUV,vec2(0.)))&&all(lessThan(classUV,vec2(1.))))alpineClass=texture2D(tatraCover,classUV);
  float coarse=noise(p*1.8);
  float footprint=length(fwidth(p));
  float rock=texture2D(materials,p*.33).g;
@@ -328,6 +333,7 @@ void main(){
  stone*=mix(.81+.37*rock,.64+.89*breaks-.32*shale,cliffs);
  float debris=smoothstep(1.575,1.95,level+.17*(breaks-.5));
  base=mix(base,stone,max(cliffs,debris));
+ base=mix(base,stone,alpineClass.b);
  base*=fineSoil(p,footprint,0.);
  // Break the snow line by inclination and wind-scoured spurs. Gullies
  // collect snow below the nominal altitude; sheer faces shed their load.
@@ -350,7 +356,7 @@ void main(){
  vec2 wall=vec2(dot(facet,vec2(heading.y,-heading.x)),-dot(facet,heading));
  n=normalize(n+geoWeight*vec3(wall.x,.17*(shale-.54),wall.y)*.92);
  vec3 ice=mix(vec3(.62,.728,.88),vec3(1.01,1.018,1.046),smoothstep(.11,.72,drift+.21*rock));
- base=mix(base,ice*(.93+.12*rock),snow);
+ base=mix(base,ice*(.93+.12*rock),max(snow,alpineClass.a));
  vec2 light=world(vec2(sun.x,-sun.z))*scaleUV;
  float shade=1.;
  for(int i=1;i<=8;i++){
@@ -389,6 +395,21 @@ void main(){
  vec3 col=base*(.79+.36*rock)*(skyBounce+direct*diffuse);
  col+=rim*vec3(.074,.047,.021)*shade*daylight*(.3+.7*snow);
  col+=base*vec3(.16,.31,.62)*lunarPower*max(0.,dot(n,lunarDir));
+ // Lake optical material, not bathymetry: real terrain elevation and collision stay unchanged.
+ if(alpineClass.g>.001){
+  // Shared teaching wind and visual wave phase: spectra stay world-locked on a turn.
+  vec2 axis=vec2(.92387953,-.38268343),crossAxis=vec2(-axis.y,axis.x);
+  vec2 phase=1000.*vec2(dot(p,axis)*4.35,dot(p,crossAxis)*6.90);
+  vec2 keep=1.-smoothstep(vec2(.65),vec2(2.90),fwidth(phase));
+  vec2 gradient=(cos(phase)*riverWaves.xz+sin(phase)*riverWaves.yw)*keep*.45;
+  vec2 slope=axis*gradient.x+crossAxis*gradient.y;
+  vec3 wn=normalize(vec3(dot(slope,vec2(heading.y,-heading.x)),1.,-dot(slope,heading)));
+  vec3 refl=reflect(ray,wn);refl.y=max(.002,refl.y);refl=normalize(refl);
+  float f=.021+.979*pow(1.-max(0.,dot(-ray,wn)),5.);
+  vec3 lake=mix(vec3(.006,.026,.033)*(.12+.70*daylight),skyBase(refl)+airglow(refl),f);
+  float glint=pow(max(0.,dot(refl,sun)),270.)*shade*daylight;
+  lake+=vec3(.81,.64,.38)*glint*.58;col=mix(col,lake,alpineClass.g);
+ }
  col*=directBirdTransmission(v,dist,0.,shade);
  float foothill=1.-smoothstep(.88,2.28,height);
  float fog=(1.-exp(-dist*.046))*foothill;
@@ -1264,6 +1285,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const updateContact=contactShadows(marks,alpine)
  const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
+ // A still-open or cached pre-WorldCover module has no alpine reader. Keep
+ // its base valley playable without drawing unverified optional grass.
+ un.tatraCover={value:un.biomes.value};un.tatraReady={value:0}
+ const alpCover=landModules.alpineCover?.(T,un,canvas,alpine&&publicTeaching,mapReady)||
+   {sample:()=>0,update(){},dispose(){}}
  const survey=surveyGround(T,un,canvas,publicTeaching,mapReady,cpu,alpine)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
@@ -1421,17 +1447,19 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- const turf=publicTeaching?understory(T,surface,un,alpine):null
+ const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const k=studyAt(u,v)||nearby.sample(u,v);return k===30||k===90}
+ const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)):null
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
+ const mountainOpen=(u,v)=>{const k=alpCover.sample(u,v);return ((k>>>8)&15)>=13?80:(k>>>12)>=13?30:((k>>>4)&15)>=13?60:(k&15)>=13?70:0}
  const publicCover=(u,v)=>survey.water(u,v)?80:mappedCover(u,v)
  // Only suppress the grove if the source has verified *every* root cell as open.
  // This is a visual/collision filter, never a replacement for the published land-class HUD.
  const groveCover=(u,v)=>canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
  let canopyRevision=0
  let terrainRevision=''
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?(canvas.dataset.bankDetail?publicCover:studyAt):null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
-    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&groveCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>alpine?(un.tatraReady.value?mountainOpen:null):study.uniforms.studyBlend.value>.0?(canvas.dataset.bankDetail?publicCover:studyAt):null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
+    cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (alpine?mountainOpen(u,v):groveCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
  // A previous cached woodland module can still draw every tree: only omit
  // the optional sunlight pass, rather than rejecting the entire module graph.
@@ -1541,7 +1569,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
   rootFloor?.release();
-  survey.update(p.lon,p.lat,p.inspectFrame===true,p.manual?p.altitude:p.habitatCamera?72+sampleFloor((p.lon-15)/18,(p.lat-51)/9):NaN);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);landSheet.update(p.lon,p.lat,p.inspectFrame===true);street.update(p)
+  survey.update(p.lon,p.lat,p.inspectFrame===true,p.manual?p.altitude:p.habitatCamera?72+sampleFloor((p.lon-15)/18,(p.lat-51)/9):NaN);const groundRevision=survey.revision+(alpine?':hab'+un.tatraReady.value:'');if(terrainRevision!==groundRevision){terrainRevision=groundRevision;trees.field.clear()}requestSite(p.lon,p.lat);landSheet.update(p.lon,p.lat,p.inspectFrame===true);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density
@@ -1685,7 +1713,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
-  turf?.(dt,weather)
+  alpCover.update(p.lon,p.lat);turf?.(dt,weather)
   localCloud(weather,day);
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
@@ -1699,7 +1727,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(publicTeaching&&!alpine)nearby.update(u,v,dt)
   if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt,p.inspectFrame===true)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
-   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:groveCover,alpine)
+   un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?(un.tatraReady.value?mountainOpen:null):groveCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
   const rootFloorReady=publicTeaching&&!alpine&&(p.displayMode==='detail'||p.displayMode==='large')&&clearance<27&&canopy?.active&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999;
   const woodWeather=!steady&&publicTeaching&&!alpine&&(p.displayMode==='detail'||p.displayMode==='large')?weather:null;
@@ -1777,7 +1805,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;trees.disposeWind?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;alpCover.dispose();trees.disposeWind?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

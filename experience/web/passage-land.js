@@ -191,7 +191,8 @@ export const landForms=`
 // ground frame. Each tuft is separate three-dimensional geometry. The grid
 // snaps to earth coordinates, not to camera pixels; no object list grows as
 // the bird travels. Non-alpine wetlands only use the herbaceous variation.
-export function understory(T,surface,un,alpine){
+export function understory(T,surface,un,alpine,herbage,revision){
+ if(typeof herbage!=='function'||typeof revision!=='function')return ()=>{} // previous cached caller has no land mask
  const geom=new T.InstancedBufferGeometry(),vertices=[],traits=[]
  let seed=12187
  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
@@ -217,10 +218,9 @@ export function understory(T,surface,un,alpine){
  geom.instanceCount=0
  const side=166,step=.49
  const offsets=new Float32Array(side*side*2)
- for(let j=0;j<side;j++)for(let i=0;i<side;i++){
-  const k=(j*side+i)*2;offsets[k]=i-side/2;offsets[k+1]=j-side/2
- }
- geom.setAttribute('plot',new T.InstancedBufferAttribute(offsets,2))
+ const tiles=new T.InstancedBufferAttribute(offsets,2).setUsage(T.DynamicDrawUsage)
+ geom.setAttribute('plot',tiles)
+ let saved='',visible=0
  un.grassPhase={value:new T.Vector3()};un.grassFlow={value:new T.Vector2()}
  const vertex=`
   attribute vec2 plot;
@@ -246,16 +246,7 @@ export function understory(T,surface,un,alpine){
    float cluster=textureLod(materials,uv*.51,0.).g;
    float vigor=.44+.73*cluster+.57*seed.g;
    float cover=(1.-smoothstep(27.,54.,dist))*(1.-smoothstep(29.,54.,eyeAGL));
-   ${alpine?`
-   cover*=1.-smoothstep(1620.,1850.,ground);
-   cover*=1.-smoothstep(.48,.91,textureLod(biomes,st,0.).r);
-   `:`
-   // Outside the mountains, draw only on mapped herbaceous land.
-   vec2 coord=(st-detailBounds.xy)*detailBounds.zw;
-   vec4 zone=textureLod(detailMap,coord,0.);
-   cover*=tileBlend(st)*(1.-smoothstep(.06,.26,zone.r+zone.g+zone.b));
-   cover*=smoothstep(.15,.20,zone.a)*(1.-smoothstep(.51,.62,zone.a));
-   if(any(lessThan(coord,vec2(0.)))||any(greaterThan(coord,vec2(1.))))cover=0.;
+   ${alpine?'cover*=1.-smoothstep(1620.,1850.,ground);':`
    float certainty;vec2 shore=surveyAt(st,certainty);cover*=1.-certainty*smoothstep(.44,.50,shore.g);
    `}
    float group=textureLod(grainMap,texUV+vec2(.196,.453),0.).r;
@@ -295,7 +286,56 @@ export function understory(T,surface,un,alpine){
   const phase=un.grassPhase.value
   phase.x=un.origin.value.x*(alpine?174000:1120000)/step%512
   phase.y=un.origin.value.y*(alpine?200000:1000000)/step%512
+  // Keep the authored density and jitter; submit only plausible roots and the visible sector.
+  // Integer coordinates are always world locked; conservative reject has a 4m margin.
+  const dx=alpine?174000:1120000,dy=alpine?200000:1000000,hx=un.heading.value.x,hy=un.heading.value.y
+  const x=un.origin.value.x*dx/step,y=un.origin.value.y*dy/step,cx=Math.floor(x+hx*32),cy=Math.floor(y+hy*32)
+  const arc=Math.round(Math.atan2(hx,hy)*64/Math.PI)
+  const key=cx+','+cy+','+arc+','+revision()
+  if(key!==saved){
+   const ex=1000/(dx*un.scaleUV.value.x),ny=1000/(dy*un.scaleUV.value.y);let at=0
+   for(let j=-side/2;j<side/2;j++)for(let i=-side/2;i<side/2;i++){
+    const rx=cx+i+.5,ry=cy+j+.5,e=(rx-x)*step*ex,n=(ry-y)*step*ny
+    const f=e*hx+n*hy
+    if(f< -4||Math.abs(e*hy-n*hx)>f*1.26+5||e*e+n*n>57*57||!herbage(rx*step/dx,ry*step/dy))continue
+    offsets[at++]=i;offsets[at++]=j
+   }
+   visible=at/2;saved=key;if(at){tiles.clearUpdateRanges();tiles.addUpdateRange(0,at);tiles.needsUpdate=true}
+  }
+  geom.instanceCount=visible
   phase.z+=Math.min(.1,dt)
   un.grassFlow.value.set(weather.windEastMps,weather.windNorthMps).multiplyScalar(.012).clampLength(0,.115)
  }
+}
+
+// ESA WorldCover v200 (2021); fixed public Tatra field. 25m area mixtures,
+// not surveyed shore depths, current snow or a historical bird observation.
+export function alpineCover(T,un,canvas,enabled,redraw){
+ const W=1344,H=1200,rawBytes=2*W*H,geo=[19.88,49.085,20.34,49.355]
+ un.tatraCover={value:un.biomes.value};un.tatraReady={value:0}
+ let raw=null,texture=null,pending=null,retry=0,closed=false
+ function inside(x,y,pad=0){return x>=geo[0]-pad&&x<geo[2]+pad&&y>=geo[1]-pad&&y<geo[3]+pad}
+ function sample(u,v){
+  const x=18.8+2.4*u,y=48.4+1.8*v
+  if(!raw||!inside(x,y))return 0
+  return raw[Math.floor((y-geo[1])/(geo[3]-geo[1])*H)*W+Math.floor((x-geo[0])/(geo[2]-geo[0])*W)]
+ }
+ function update(x,y){
+  if(!enabled||closed||raw||pending||!inside(x,y,.18)||performance.now()<retry)return
+  const packed=globalThis.maps,url=packed?.tatraHabitat
+  if(packed&&!url)return
+  const ctl=pending=new AbortController;canvas.dataset.alpineCover='loading'
+  ;(async()=>{
+   const r=await fetch(url||new URL('tatra-cover-2021.bin.gz',import.meta.url),{signal:ctl.signal,credentials:'omit',referrerPolicy:'no-referrer'})
+   if(!r.ok||!r.body)throw Error('No Tatra habitat')
+   const buf=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+   if(buf.byteLength!==rawBytes||Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),v=>v.toString(16).padStart(2,'0')).join('')!=='20e65bdbb271c3a2bacb6278ae1618f690db6662699d47db7395141c8e1b7f55')throw Error('Invalid Tatra habitat')
+   if(closed||ctl.signal.aborted)return
+   raw=new Uint16Array(buf)
+   texture=new T.DataTexture(raw,W,H,T.RGBAFormat,T.UnsignedShort4444Type)
+   texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;texture.generateMipmaps=true;texture.needsUpdate=true
+   un.tatraCover.value=texture;un.tatraReady.value=1;canvas.dataset.alpineCover='esa-2021';redraw()
+  })().catch(()=>{if(!closed)canvas.dataset.alpineCover='regional-fallback';retry=performance.now()+30000}).finally(()=>{if(pending===ctl)pending=null})
+ }
+ return {update,sample,dispose(){closed=true;pending?.abort();raw=null;texture?.dispose()}}
 }

@@ -26,21 +26,25 @@ function volume(){
  let seed=71403
  for(const [cells,gain] of [[8,157],[16,68],[32,30]]){
   const m=cells-1,step=n/cells
-  const field=Float32Array.from({length:cells**3},()=>{
+  const size=cells**3,field=new Float32Array(size),row=new Float64Array(cells+1)
+  for(let i=0;i<size;i++){
    seed=(Math.imul(1664525,seed)+1013904223)>>>0
-   return seed/4294967296*gain
-  })
+   field[i]=seed/4294967296*gain
+  }
   const ease=Array.from({length:step},(_,j)=>{const a=j/step;return a*a*(3-2*a)})
   let offset=0
   for(let z=0;z<n;z++)for(let y=0;y<n;y++){
    const j=y/step|0,k=z/step|0,b=ease[y%step],c=ease[z%step]
    const u=(k*cells+j)*cells,v=(k*cells+((j+1)&m))*cells
    const w=(((k+1)&m)*cells+j)*cells,t=(((k+1)&m)*cells+((j+1)&m))*cells
-   for(let x=0;x<n;x++){
-    const i=x/step|0,r=(i+1)&m,a=ease[x%step]
-    const l=(field[u+i]*(1-b)+field[v+i]*b)*(1-c)+(field[w+i]*(1-b)+field[t+i]*b)*c
-    const h=(field[u+r]*(1-b)+field[v+r]*b)*(1-c)+(field[w+r]*(1-b)+field[t+r]*b)*c
-    bytes[offset++]+=l+(h-l)*a
+   // Both ends of a coarse X cell are the same for each fine X in this
+   // row. Keep them in double precision to preserve all quantised bytes.
+   for(let i=0;i<cells;i++)
+    row[i]=(field[u+i]*(1-b)+field[v+i]*b)*(1-c)+(field[w+i]*(1-b)+field[t+i]*b)*c
+   row[cells]=row[0]
+   for(let i=0;i<cells;i++){
+    const l=row[i],delta=row[i+1]-l
+    for(let x=0;x<step;x++)bytes[offset++]+=l+delta*ease[x]
    }
   }
  }
