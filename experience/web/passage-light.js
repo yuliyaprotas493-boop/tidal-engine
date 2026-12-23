@@ -83,12 +83,13 @@ export const cloudSky=`
  uniform highp sampler3D airVolume;
  uniform bool lightRelief;
  float massAt(vec3 pos,float h,float weather){
-  vec3 q=pos*vec3(.081,.081,.156);
+  vec3 q=pos*vec3(.081,.081,.156)*mix(vec3(1.),vec3(1.45,1.45,1.72),valleyOn);
   float large=textureLod(airVolume,q,0.).r;
   float fine=textureLod(airVolume,q*3.34+vec3(.11,.31,.23),0.).r;
   float base=smoothstep(.0,.26,h)*(1.-smoothstep(.38,1.,h));
   float amount=mix(.53,weatherAir.x,weatherAir.w);
   float field=.36*weather+.50*large+.14*fine+.257*(amount-.54);
+  field+=valleyOn*(.068*(weather-.5)+.027);
   return smoothstep(.493,.691,field-.44*(1.-base));
  }
  vec4 scatterLayer(vec3 d,vec2 bearing,vec3 haze,vec3 key){
@@ -104,11 +105,13 @@ export const cloudSky=`
   // shallow viewing angles turn the deck into stripes during a banking turn.
   // Full quality retains the authored 34 curved shells. In relief, integrate
   // only between the actual cloud entry/exit, not the empty air in front.
-  float firstLog=lightRelief?log(1.+first*.5):0.;
+  // Spend the valley ray budget inside the occupied cloud slab. At a
+  // grazing angle a march starting at the eye missed entire cloud edges.
+  float firstLog=(lightRelief||valleyOn>.5)?log(1.+first*.5):0.;
   float stride=(log(1.+last*.5)-firstLog)/(lightRelief?5.:34.);
   // The relief samples already span the occupied interval. Keep its
   // midpoint stable rather than producing a screen-door pattern in dark clouds.
-  float offset=lightRelief?.5:.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float offset=(lightRelief||valleyOn>.5)?.5:.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float viewLight=max(dot(d,key),0.);
   float phase=.35*pow(viewLight,5.)+1.42*pow(viewLight,28.)+2.24*pow(viewLight,128.);
   float daylightKey=smoothstep(-.057,.085,sun.y);

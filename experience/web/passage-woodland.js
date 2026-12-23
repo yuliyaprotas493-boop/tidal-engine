@@ -87,6 +87,11 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   if(detailCover.a>.1)edge=mix(edge,detailCover,tileBlend(st));
   ${inputs.habitatShader?'nativeGrove(st,edge);':''}
   float extent=smoothstep(.24,.87,edge.r)*(1.-smoothstep(.08,.38,edge.g));
+  if(valleyOn>.5){
+   // Sites have already been culled against river banks and clearings.
+   // Taper tree height at the upper limit, not at historical field edges.
+   extent=mix(extent,(.67+.25*seed)*(1.-smoothstep(920.,1370.,altitude)),ravine(st).y);
+  }
   extent*=1.-smoothstep(.62+.68*density,1.12+1.45*density,length(offset));
   if(vertical>600.)extent*=1.-smoothstep(1270.,1480.,altitude+stand*72.);
   float span=(20.+stand*14.+seed*22.)*extent;
@@ -120,6 +125,14 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   tileUV=(vec2(mod(tile,12.),9.-floor(tile/12.))*64.+uv*63.+vec2(.5,192.5))/vec2(768.,834.);
   canopyDetail=vec3(cube.x+.37*cube.y,cube.z+.52*cube.y,inflate);
   float exposure=.82+.27*stand+.17*rnd(key+7.);
+  if(valleyOn>.5){
+   // Anchor the downhill edge of the far stand to the slope. Keep the
+   // individual near tree positions used by the flight sweep unchanged.
+   vec2 foot=st+rel*.001*scaleUV;
+   float bed=groundHeight(foot,nw*.001);
+   altitude+=clamp(bed-altitude,-.65*tall,.65*tall)*(1.-cube.y);
+   altitude-=min(tall*.24,1.5+2.*length(offset));
+  }
   float shadow=1.;
   if(vertical>600.){
    vec2 reach=world(vec2(sun.x,-sun.z))*scaleUV;
@@ -136,6 +149,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   colourScale=exposure*(.65+.42*cube.y)*light*mix(vec3(.14,.225,.33),vec3(1.12,1.,.96)*shadow,daylight);
   colourScale+=vec3(.11,.24,.43)*lunarPower*cube.y;
   ${cloudLight('exposure*(.65+.42*cube.y)')}
+  if(valleyOn>.5)colourScale*=vec3(.73,1.13,.92)*(.68+.46*cube.y);
   vec3 eyeRay=vec3(p.x,altitude-eye-1.+tall*cube.y,-p.y);
   canopyAir=woodlandAir(eyeRay);
   gl_Position=projectionMatrix*viewMatrix*vec4(eyeRay,1.);
