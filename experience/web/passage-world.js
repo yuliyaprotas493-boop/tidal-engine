@@ -1675,7 +1675,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  }`,alpine?alpineGround:ground,-2)
  const dryValley=valleyActive?valleyTerrain.dryRavineRoots?.(valleyFrame,grain):null
  const grassAt=(u,v)=>{if(alpine){const k=alpCover.sample(u,v);if(un.tatraReady.value&&un.meadowMonth.value>=0){const fine=landModules.meadowGrass?.(u,v,k);if(fine!=null)return fine}return (k>>>12)>=9;}const native=studyAt(u,v),k=native||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:1):0}
- const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)+':'+(street.rootRevision||0),()=>survey.bogRoots):null
+ const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)+':'+(street.rootRevision||0),()=>survey.bogRoots,alpine?(u,v)=>survey.sample(u,v,0):null,cloudDirectRatio):null
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
  const mountainOpen=(u,v)=>{const k=alpCover.sample(u,v);return ((k>>>8)&15)>=13?80:(k>>>12)>=13?30:((k>>>4)&15)>=13?60:(k&15)>=13?70:0}

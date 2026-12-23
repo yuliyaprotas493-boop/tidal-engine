@@ -301,9 +301,12 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  // occupy different XYZ positions; there is no tree-sized surface at the eye.
  const nearStem=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4)
  nearStem.setUsage(T.DynamicDrawUsage)
- const profile=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4),coverArc=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4)
+ // Horizon sectors in the atlas follow the entire stand, not the independent
+ // rotation of its illustrated twig geometry. Preserve private/cached renderers.
+ const standBasis=!!inputs.canopy,tangentSize=standBasis?4:2;
+ const profile=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4),coverArc=new T.InstancedBufferAttribute(standBasis?new Uint8Array(26*64*4):new Float32Array(26*64*4),4,standBasis)
  profile.setUsage(T.DynamicDrawUsage);coverArc.setUsage(T.DynamicDrawUsage)
- const bedSlope=new T.InstancedBufferAttribute(new Float32Array(26*64*2),2);bedSlope.setUsage(T.DynamicDrawUsage);
+ const bedSlope=new T.InstancedBufferAttribute(new Float32Array(26*64*tangentSize),tangentSize);bedSlope.setUsage(T.DynamicDrawUsage);
  const slopeCache=new WeakMap();const dims=[],cameraPlanes=new Float64Array(16)
  function youngWood(){
   const geo=new T.InstancedBufferGeometry(), data=woodlandTemplate(),{shape,normal,part,indices:I}=data
@@ -320,7 +323,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  ${canopyPass}
  varying vec4 canopyAir;
  attribute vec3 pinePos,birchPos;attribute vec4 partData,grove,profile,stemArc;
- attribute vec2 groundTangent,nSpruce,nPine,nBirch;varying vec3 woodNormal;varying vec4 botanical;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
+ attribute ${standBasis?'vec4':'vec2'} groundTangent;attribute vec2 nSpruce,nPine,nBirch;varying vec3 woodNormal;varying vec4 botanical;varying vec3 barkSpace;varying vec2 tileUV;varying vec3 colourScale;
  void main(){
   int sp=int(grove.w);vec3 q=sp==0?position:sp==1?pinePos:birchPos;
   float weak=rnd(vec2(profile.w*31.63+partData.w,profile.w*51.2+partData.w*.31));
@@ -328,7 +331,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   float rw=profile.x,hw=profile.y,cs=cos(profile.z),sn=sin(profile.z);
   vec2 local=rw*vec2(cs*q.x-sn*q.z,sn*q.x+cs*q.z);
   bool root=partData.z< -1.5;
-  if(root)q.y=(.30+q.y*rw+dot(groundTangent,local))/hw;
+  if(root)q.y=(.30+q.y*rw+dot(groundTangent.xy,local))/hw;
   vec2 n=sp==0?nSpruce:sp==1?nPine:nBirch;
   vec3 normal=vec3(n,1.-abs(n.x)-abs(n.y));if(normal.z<0.)normal.xy=(1.-abs(normal.yx))*mix(vec2(-1),vec2(1),step(vec2(0),normal.xy));
   vec2 nn=vec2(cs*normal.x-sn*normal.z,sn*normal.x+cs*normal.z);
@@ -356,7 +359,8 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   tileUV=(vec2(float(sp*4)+twigTile,0.)*64.+partData.xy*63.+.5)/vec2(768.,834.);
   barkSpace=vec3(q.x*rw,q.y*hw,q.z*rw);
   botanical=vec4(root?-2.-partData.x:partData.z,float(sp)*.5,clamp(q.y,0.,1.),profile.w);
-  vec2 solar=world(vec2(sun.x,-sun.z)),sd=normalize(vec2(cs*solar.x+sn*solar.y,-sn*solar.x+cs*solar.y)+vec2(.0001));
+  vec2 basis=${standBasis?'groundTangent.zw':'vec2(cs,sn)'},solar=world(vec2(sun.x,-sun.z));
+  vec2 sd=normalize(vec2(dot(solar,basis),dot(solar,vec2(-basis.y,basis.x)))+vec2(.0001));
   vec4 w=max(vec4(sd,-sd),0.);w*=w;
   float hor=dot(stemArc,w)*1.570796+.44*(.60-q.y);
   float opened=smoothstep(-.17,.23,asin(clamp(sun.y,-1.,1.))-hor),ambient=1.-.34*dot(stemArc,vec4(.25))*(1.-q.y);
@@ -499,7 +503,9 @@ if(sp>.78){
    // terrain cache. The source is the same ground the bird/camera use.
    let slope=slopeCache.get(s);if(!slope){
     const du=Math.abs(sx)*.001,dv=Math.abs(sy)*.001;
-    slope=[.5*(inputs.floor(s.u+du,s.v)-inputs.floor(s.u-du,s.v)),.5*(inputs.floor(s.u,s.v+dv)-inputs.floor(s.u,s.v-dv)),s.id.slice(0,s.id.indexOf(':'))];slopeCache.set(s,slope);
+    slope=[.5*(inputs.floor(s.u+du,s.v)-inputs.floor(s.u-du,s.v)),.5*(inputs.floor(s.u,s.v+dv)-inputs.floor(s.u,s.v-dv)),s.id.slice(0,s.id.indexOf(':'))];
+    if(standBasis){const a=s.standAngle??s.phase;slope.push(Math.cos(a),Math.sin(a))}
+    slopeCache.set(s,slope);
    }
    const slot=localSlots.get(slope[2])
    if(slot!==undefined){
@@ -507,11 +513,12 @@ if(sp>.78){
     // the roof/habitat exclusions, and all other stems. No texture/buffer/draw is added.
     if(s.k<13)near.array[4*slot+2]|=1<<s.k;else pattern.array[4*slot]|=1<<(s.k-13+3)
    }
-   bedSlope.array[2*stems]=slope[0];bedSlope.array[2*stems+1]=slope[1];
+   const row=tangentSize*stems;bedSlope.array[row]=slope[0];bedSlope.array[row+1]=slope[1];
+   if(standBasis){bedSlope.array[row+2]=slope[3];bedSlope.array[row+3]=slope[4]}
    nearStem.setXYZW(stems,x,s.g,z,s.sp);profile.setXYZW(stems,s.R,s.H,s.phase,s.colour);coverArc.setXYZW(stems,...s.arc);stems++
   }
   debris?.end();
-  closeGeom.instanceCount=stems;upload(bedSlope,2*stems);upload(nearStem,4*stems);upload(profile,4*stems);upload(coverArc,4*stems);upload(pattern,4*used);
+  closeGeom.instanceCount=stems;upload(bedSlope,tangentSize*stems);upload(nearStem,4*stems);upload(profile,4*stems);upload(coverArc,4*stems);upload(pattern,4*used);
   farGeometry.instanceCount=far;nearGeometry.instanceCount=used
   upload(positions,2*far);upload(near,4*used)
   return used
