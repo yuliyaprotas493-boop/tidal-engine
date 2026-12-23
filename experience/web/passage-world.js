@@ -1,3 +1,4 @@
+import {regionalCoverSource} from './passage-log.js'
 import * as sceneWeather from './passage-weather.mjs'
 const {groundPathExtinction,cloudDirectRatio,riverWaveState}=sceneWeather
 import {localRain} from './passage-rain.js'
@@ -915,37 +916,39 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
- const surfaces=[alpine?'tatra':'relief','surface','woodland',...(alpine?[]:['land'])]
+ const surfaces=[alpine?'tatra':'relief','surface','woodland']
  // Load optional cartographic context *after* WebGL2 exists. Never stall
  // land or high-altitude play if a shoreline module is absent or late.
  let seaReady=null,disposed=false
  const sea=alpine?null:import('./passage-sea.js').then(m=>seaReady=m,()=>null)
  const wingStart=publicTeaching&&cpu?.wingmateIndices?import('./wingmates.js').then(mod=>[mod,cpu.wingmateIndices]):publicTeaching&&startInFlock?wingmatePacket():null
- const [,maps]=await Promise.all([
+ const [,maps,regional]=await Promise.all([
   layer.load('white-fronted-goose',true,1,publicTeaching?cpu?.hero:null),
   Promise.all(surfaces.map(s=>loader.loadAsync(new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href))),
+  alpine?null:(cpu?.regional??regionalCoverSource()),
  ]).catch(error=>{
   // 正在解码的鸟由 clear() 的世代标记回收，失败后仍可用原画布重试。
   layer.clear();layer.r.dispose();throw error
  })
- const [dem,materials,woodland,baseMap]=maps
+ const [dem,materials,woodland]=maps
  // Both elevation PNGs encode height in red. Alpine slopes are on biomes.ba,
  // not on this texture. Keep native resolution and every elevation mip.
  dem.format=T.RedFormat
- const land=baseMap??dem
- const {width,height}=land.image
+ const {width,height}=regional??dem.image
  materials.wrapS=materials.wrapT=T.RepeatWrapping
  materials.anisotropy=2
 
  const raster=document.createElement('canvas')
- raster.width=land.image.width;raster.height=land.image.height
- const ctx=raster.getContext('2d',{willReadFrequently:true});ctx.drawImage(land.image,0,0)
+ const ctx=raster.getContext('2d',{willReadFrequently:true})
  layer.camera.far=90000
- // 保留分类原值供手记查表。独立通道做缩小过滤，避免把不同类别的编号取平均。
- // 这张离散底图只用来初始化分类；高山模式的 DEM 仍是活跃着色器纹理。
- if(baseMap){baseMap.dispose();baseMap.image=null}
- const pixels=ctx.getImageData(0,0,raster.width,raster.height).data
- const codes=new Uint8Array(raster.width*raster.height)
+ // Preserve alpine slopes in the original clamped RGBA image. Everywhere
+ // else the only four-channel allocation is the actual GPU optical raster.
+ const codes=regional?.codes??new Uint8Array(width*height)
+ let pixels
+ if(alpine){
+  raster.width=width;raster.height=height;ctx.drawImage(dem.image,0,0)
+  pixels=ctx.getImageData(0,0,width,height).data
+ }else pixels=new Uint8Array(width*height*4)
  const wet=new Uint8Array(codes.length)
  // 一次写完四个独立权重。查表和输出共享同样的字节序，不假定机器为小端。
  const ink=new Uint8Array(256*4)
@@ -962,15 +965,15 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }
   for(let i=0;i<codes.length;i++){pixels[i*4]=codes[i]===10?255:0;pixels[i*4+1]=0}
  }else for(let i=0;i<codes.length;i++){
-  const k=codes[i]=pixels[i*4]
+  const k=codes[i]
   wet[i]=k===90?255:k===0?0:64
   packed[i]=palette[k]
  }
  // 湿地与无覆盖区域使用单通道过滤，原分类仍供航迹查表。
- const mask=new T.DataTexture(wet,raster.width,raster.height,T.RedFormat)
+ const mask=new T.DataTexture(wet,width,height,T.RedFormat)
  mask.flipY=true;mask.generateMipmaps=true;mask.needsUpdate=true
  mask.magFilter=T.LinearFilter;mask.minFilter=T.LinearMipmapLinearFilter
- const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),raster.width,raster.height)
+ const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),width,height)
  biomes.flipY=true;biomes.generateMipmaps=true;biomes.needsUpdate=true
  biomes.magFilter=T.LinearFilter;biomes.minFilter=T.LinearMipmapLinearFilter
  // Display colours only: codes remains the original classification for route
