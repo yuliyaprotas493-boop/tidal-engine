@@ -12,5 +12,5 @@ test('mismatched building geometry, shifted planting palette and malformed masks
 })
 test('public regional mask is optional and never embedded or requested for private sessions',()=>{
  const pack=fs.readFileSync(resolve(web,'pack_private.py'),'utf8'),settle=fs.readFileSync(resolve(web,'passage-settlement.js'),'utf8'),world=fs.readFileSync(resolve(web,'passage-world.js'),'utf8')
- assert.match(pack,/if public:[\s\S]{0,500}maps\['woodRoof'\]/);assert.match(settle,/if\(!enabled\|\|disposed\)return/);assert.match(world,/settlements\([^\n]+publicTeaching&&!alpine\)/)
+ assert.match(pack,/if public:[\s\S]{0,500}maps\['woodRoof'\]/);assert.match(settle,/if\(!enabled\|\|disposed\)return/);assert.match(world,/settlements\([^\n]+publicTeaching&&!alpine&&!valleyActive\)/)
 })

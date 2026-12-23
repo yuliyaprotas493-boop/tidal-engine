@@ -71,7 +71,7 @@ jobs:
           python3 experience/atlas/tools/test_bounce.py
           python3 experience/atlas/tools/verify.py
 
-      - name: Report default / Riisa / Koeru offline bytes with both scores (20 MB reference, not a cap)
+      - name: Report default / Riisa / Koeru / Tatra offline bytes with both scores (20 MB reference, not a cap)
         env:
           COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
@@ -141,6 +141,7 @@ jobs:
             experience/web/geo-pilot-pkg/passage_geo_pilot_bg.wasm
             experience/web/passage*.js
             experience/web/passage.mjs
+            experience/web/passage-ravine.mjs
             experience/web/formation.mjs
             experience/web/wild-flock.mjs
             experience/web/wingmate-pose.mjs

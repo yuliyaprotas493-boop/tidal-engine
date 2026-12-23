@@ -31,8 +31,9 @@ test('local roof collision is barycentric, respects base DEM and does not lift e
 test('private modes do not issue location-dependent WorldCover or public teaching geometry requests',()=>{
  const s=readFileSync(new URL('passage-world.js',web),'utf8'),u=readFileSync(new URL('passage-ui.js',web),'utf8')
  assert.match(s,/if\(publicTeaching&&!alpine\)nearby\.update/)
- assert.match(s,/if\(!publicTeaching\|\|alpine\)return/)
- assert.match(s,/settlements\(layer.scene,un,common,canvas,publicTeaching&&!alpine\)/)
+ assert.match(s,/const valleyActive=publicTeaching&&startInFlock&&!alpine&&mountainFlight/)
+ assert.match(s,/function requestSite\(lon,lat\)\{\s*if\(!publicTeaching\|\|alpine\|\|valleyActive\)return/)
+ assert.match(s,/settlements\(layer.scene,un,common,canvas,publicTeaching&&!alpine&&!valleyActive\)/)
  assert.match(s,/publicTeaching&&startInFlock\?wingmatePacket\(\):null/)
- assert.match(u,/world&&demo!==!file/);assert.match(u,/makeWorld\(screen,alpine,demo,playingGame\)/)
+ assert.match(u,/world&&demo!==!file/);assert.match(u,/makeWorld\(screen,alpine,demo,playingGame,cpu,mountainFlight\)/)
 })
