@@ -11,6 +11,8 @@ const meadowReady=typeof meadowRoute==='function'&&typeof meadowShot==='function
 import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
 export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativeLesson=false}){
  const $=id=>document.getElementById(id),box=$('journey');let screen=$('passageCanvas')
+ // A handoff belongs to the last drawn public bird on this route and at this time.
+ const handoff={route:null,stamp:null,height:null}
  const game=flockGame(box),credits=$('passageCredits').textContent
  let alpine=false,valley=false,playingGame=false,habitat=null
  let view=screen
@@ -55,7 +57,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(pilot)return
    const p=route.at(ms)
    if(!p||ms===end||view!==screen||!demo)return
-   pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:20,altitude:Number(screen.dataset.eye)||flightProfile(points,ms)||1000}
+   // A new challenge starts from its own route even if another scene was just on screen.
+   const shown=!playingGame&&handoff.route===route&&handoff.stamp===Math.round(ms)?handoff.height:null
+   pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:20,altitude:shown??flightProfile(points,ms)??1000}
    wild=createWildFlock(pilot);flockView=null;look.clear();driveAim=null
    touring=false
    scaleMap(true)
@@ -316,6 +320,12 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    p.descent=descent;p.escort=!!pilot||companions;p.side=side;p.range=range
    p.displayMode=quality.value;p.inspectFrame=album.requested||(!running&&!moving&&!drag)
    let cover;try{cover=render(p,step.seconds,0,pitch,step.seconds)}catch(e){if(world?.kind==='native-riisa'){void restoreWebGL(String(e));return}throw e}
+   if(!pilot&&demo&&view===screen){
+    // A cached older renderer exposes only the rounded eye and its known chase-arm offset.
+    const h=p.renderEye?.birdHeightM??(Number(screen.dataset.eye)-p.renderEye?.eye?.up)
+    handoff.height=Number.isFinite(h)?h:null
+    handoff.route=route;handoff.stamp=stamp
+   }
    if(sound&&audible&&now-lastAcousticTime>=80){sound.scene(p,cover,demo&&view===screen);lastAcousticTime=now;soundGate()}
    const relief=view===screen&&quality.value==='auto'&&screen.dataset.pixelRelief==='1'
    if(relief!==shownRelief){shownRelief=relief;$('passageExit').textContent=relief?'飞行菜单 · 低帧保护':'飞行菜单'}
