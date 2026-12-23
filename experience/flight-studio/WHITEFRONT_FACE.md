@@ -15,3 +15,15 @@ python experience/flight-studio/refine_whitefront_face.py /tmp/goose-before.glb 
 ```
 
 The script rejects double application and in-place output. JPEG encoder versions may affect exact compressed bytes. The shipped GLB hash is recorded in the existing studio audit.
+
+## External nares: close-range relief
+
+A side view of the [photographed European adult](https://www.birdguides.com/articles/identification/greater-and-lesser-white-fronted-geese-photo-id-guide/) shows a narrow, oblique opening with a keratin lip. The old model read as a soft dot even under grazing light. This pass shapes the two existing nostril recesses inward and rolls their upper edges; it does not paint a shadow, punch through the whole bill or add geometry. The center sample moved 1.65 mm medially in model rest space, **not** a measurement of a live goose. See also [Cornell's identification photographs](https://www.allaboutbirds.org/guide/Greater_White-fronted_Goose/id).
+
+Of 1,204 binary views, only the existing bill positions and normals differ; 420 vertices move and 569 neighbouring normals are transported. The donor's 13,056 nondegenerate bill faces keep their winding. JSON, all seven images, UVs, indices, 62 joints, six animations, 73,140 triangles and the total 4,058,236 bytes are unchanged. No additional download, draw, texture or runtime dependency. This is a localized anatomical improvement, not a claim of measured FPS or a portrait of 3104.
+
+Offline reproduction (same studio NumPy/SciPy environment):
+```sh
+git show 1cba3e11835405b05f3131e0b310b604465b1270:experience/flight-studio/models/white-fronted-goose.glb > /tmp/whitefront-before-nares.glb
+python experience/flight-studio/refine_whitefront_nares.py /tmp/whitefront-before-nares.glb /tmp/whitefront-after-nares.glb
+```
