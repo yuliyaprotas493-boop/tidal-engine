@@ -462,7 +462,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   if(key==='KeyN'&&!air.hidden){act(()=>{if(e.shiftKey){unhold('ShiftLeft');unhold('ShiftRight');score.reset()}else score.next();if(!audible)air.click()});return}
   if(key==='KeyP'&&!tools.hidden){act(()=>album.take.click());return}
   if(key==='Space'&&e.target!==view&&e.target.closest('button,a,[role=button]'))return
-  if(key==='KeyK'||(key==='Space'&&!pilot)){if(e.target!==view&&e.target.closest('button,a,[role=button]'))return;act(()=>toggle.click());return}
+  // A live public 3D lesson accepts the same first flight key as an active challenge.
+  // K remains pause; Space retains playback semantics for charts, archives and stopped playback.
+  const firstFlight=demo&&view===screen&&e.target===screen&&running&&!manual.hidden&&ms<end
+  if(key==='KeyK'||(key==='Space'&&!pilot&&!firstFlight)){if(e.target!==view&&e.target.closest('button,a,[role=button]'))return;act(()=>toggle.click());return}
   if(key==='KeyG'&&!manual.hidden&&ms!==end){act(()=>manual.click());return}
   if((pilot||!manual.hidden)&&ms!==end&&walking){act(()=>{autoSound(e);if(!pilot)takeControl(true);if(pilot){assistId=null;look.release();if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(key)){driveAim=null;look.clear();rig.aim(0,rig.camera.pitch,rig.camera.range)}held.add(key)}});return}
   if(key==='KeyF'&&view===screen){act(()=>{

@@ -28,3 +28,12 @@ test('E/up/north camera API converts north to -Z, uses actual height and ignores
  const field={around:()=>[sample]},p={east:0,up:0,north:0},n={east:0,up:0,north:4},s={east:0,up:0,north:-4};
  let sweep=makeTreeSweep(bird,field,floor,false,true);assert(sweep(p,n,.19)<.51);assert.equal(sweep(p,s,.19),1);assert.equal(makeTreeSweep(bird,field,floor)(p,n,.19),1)
 })
+
+test('closed round cap selects the first approaching root, not the later exit',()=>{
+ const cap={a:[0,0,0],b:[0,0,0],ra:.1,rb:.5,id:'cap'},r=.25
+ const h=taperedContact([-2,0,0],[2,0,0],r,cap)
+ assert.equal(h.t,.3125);assert.deepEqual(h.normal,[-1,0,0]);assert.equal(h.depth,0)
+ assert.equal(taperedContact([-2,.75,0],[2,.75,0],r,cap),null)
+ assert.equal(taperedContact([.75,0,0],[1,0,0],r,cap),null)
+ assert.equal(taperedContact([.75,0,0],[0,0,0],r,cap).t,0)
+})
