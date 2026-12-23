@@ -124,7 +124,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  // the acoustic score, weather, recorded tracks, or the named field lessons.
  const lighting=document.createElement('button')
  const lightNames=['随航','斜阳示意','白昼示意']
- let lightMode=Math.max(0,['route','gold','day'].indexOf(new URLSearchParams(location.search).get('light')))
+ const sceneParams=new URLSearchParams(location.search)
+ const mountainFlight=sceneParams.get('terrain')!=='original'
+ let lightMode=Math.max(0,['route','gold','day'].indexOf(sceneParams.get('light')??(mountainFlight?'day':'route')))
  lighting.id='flightLight';lighting.type='button';lighting.hidden=true
  lighting.title='切换随航、斜阳和白昼光照。只改变画面，不改变航程时间和天气。'
  function lightLabel(){lighting.textContent='光照 · '+lightNames[lightMode]}
@@ -483,7 +485,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   const nextAlpine=mode==='mountain'||valley
   const nextGame=mode==='game'
   const mapOnly=!nextAlpine&&!nextGame&&$('mapOnly').checked
-  if((world?.kind==='native-riisa'&&(!habitat||file||mapOnly))||(world&&demo!==!file)||nextAlpine!==alpine||view!==screen||mapOnly){
+  if((world?.kind==='native-riisa'&&(!habitat||file||mapOnly))||(world&&demo!==!file)||(mountainFlight&&playingGame!==nextGame)||nextAlpine!==alpine||view!==screen||mapOnly){
    const native=world?.kind==='native-riisa';world?.dispose?.();world=null;if(native)replaceDrawingSurface();view=screen
   }
   $('mapAttribution').hidden=true;album.newTrip();render=null;takeControl(false);record=null
@@ -549,7 +551,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   const gl=firstGL===undefined?screen.getContext('webgl2',{alpha:true,antialias:false}):firstGL;firstGL=undefined
   if(!gl||gl.isContextLost())throw Error('WebGL2 不可用')
   const {makeWorld}=await import('./passage-world.js')
-  const w=cpu?await makeWorld(screen,alpine,demo,playingGame,cpu):await makeWorld(screen,alpine,demo,playingGame);screen.dataset.renderer='webgl2';return w
+  const w=await makeWorld(screen,alpine,demo,playingGame,cpu,mountainFlight);screen.dataset.renderer='webgl2';return w
  }
  async function restoreWebGL(reason){
   if(recovering||world?.kind!=='native-riisa')return

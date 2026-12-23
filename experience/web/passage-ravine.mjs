@@ -1,0 +1,53 @@
+// Illustrative flock challenge only. Fix the drainage axis at launch, not to
+// subsequent camera turns. Distances in km; elevation in metres.
+const {sin,abs,max,hypot}=Math
+function smooth(a,b,x){
+ const t=Math.min(1,max(0,(x-a)/(b-a)))
+ return t*t*(3-2*t)
+}
+export function ravine(frame,u,v){
+ const e=(u-frame.x)*1120,n=(v-frame.y)*1000
+ const x=e*frame.w-n*frame.z,y=e*frame.z+n*frame.w
+ const weight=1-smooth(19,27,hypot(x,y))
+ if(!weight)return null
+ const bank=bankAt(x,y)
+ const a=x+.31*sin(y*1.7+x)+.14*sin(y*3.6-x*2)
+ const folds=abs(sin(2.1*a+.7*y)+.33*sin(4.8*a-2*y)+.14*sin(x*10+y*7))
+ const mass=510+188*sin(a*1.24+y*.76)+134*sin(y*1.85-a)-175*folds
+ const rise=max(0,bank-.048)
+ const height=65+smooth(0,.15,rise)*9+smooth(0,1.95,rise)*max(85,mass)
+    +smooth(1.8,6,rise)*(490+260*sin(.86*y+a*.83)-194*folds)
+ return {height,weight,bank}
+}
+export const ravineShader=`
+uniform vec4 valleyFrame;
+uniform float valleyOn;
+vec3 ravine(vec2 st){
+ if(valleyOn<.5)return vec3(0.,0.,1.);
+ vec2 en=(st-valleyFrame.xy)*vec2(1120.,1000.);
+ float x=dot(en,vec2(valleyFrame.w,-valleyFrame.z)),y=dot(en,valleyFrame.zw);
+ float weight=1.-smoothstep(19.,27.,length(en));
+ if(weight<=0.)return vec3(0.,0.,1.);
+ float dx=x-.45*sin(y*1.31-.35)-.55*sin(y*.48+.08)-.08*sin(y*3.2);
+ float bank=abs(dx)-(.119+.036*sin(y*2.1)+.017*sin(y*4.7));
+ float a=x+.31*sin(y*1.7+x)+.14*sin(y*3.6-x*2.);
+ float folds=abs(sin(2.1*a+.7*y)+.33*sin(4.8*a-2.*y)+.14*sin(x*10.+y*7.));
+ float mass=510.+188.*sin(a*1.24+y*.76)+134.*sin(y*1.85-a)-175.*folds;
+ float rise=max(0.,bank-.048);
+ float h=65.+smoothstep(0.,.15,rise)*9.+smoothstep(0.,1.95,rise)*max(85.,mass)
+    +smoothstep(1.8,6.,rise)*(490.+260.*sin(.86*y+a*.83)-194.*folds);
+ return vec3(h,weight,bank);
+}
+`
+
+function bankAt(x,y){
+ const dx=x-.45*sin(y*1.31-.35)-.55*sin(y*.48+.08)-.08*sin(y*3.2)
+ const bank=abs(dx)-(.119+.036*sin(y*2.1)+.017*sin(y*4.7))
+ return bank
+}
+// Avoid sampling ridge octaves for every woodland candidate.
+export function onChannel(frame,u,v){
+ const e=(u-frame.x)*1120,n=(v-frame.y)*1000
+ const x=e*frame.w-n*frame.z,y=e*frame.z+n*frame.w
+ return abs(x)<1.5&&abs(y)<23&&bankAt(x,y)<.063
+}

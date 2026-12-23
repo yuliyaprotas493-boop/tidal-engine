@@ -1,3 +1,4 @@
+import {ravine,ravineShader,onChannel} from './passage-ravine.mjs'
 import {regionalCoverSource} from './passage-log.js'
 import * as sceneWeather from './passage-weather.mjs'
 const {groundPathExtinction,cloudDirectRatio,riverWaveState}=sceneWeather
@@ -52,6 +53,7 @@ function lazyWingmates(layer,early){
 }
 const common=`
 ${surveyShader}
+${ravineShader}
 uniform vec2 origin,scaleUV,heading,roadPhase;
 uniform vec4 detailBounds,detailWeights;
 uniform vec2 tileGrid;
@@ -103,13 +105,14 @@ vec3 domeAt(vec3 dir,float elev){
 ${skyLight}
 vec3 horizon(vec3 dir){return domeAt(dir,0.)+afterglow(dir);}
 float clouds(vec2 p){
- vec2 uv=mat2(.013,-.002,.003,.011)*p;
+ vec2 uv=mat2(.013,-.002,.003,.011)*p*(1.+2.1*valleyOn);
  return texture2D(materials,uv).b*.79+texture2D(materials,uv*2.39+.21).b*.21;
 }
 vec2 groundKm(vec2 st){return st*(vertical>600.?vec2(174.,200.):vec2(1120.,1000.));}
 // 使用同一高程与曲率校正，避免林冠悬在远景地表之上。
 float groundHeight(vec2 st,vec2 offset){
- return surveyedGround(st,texture2D(relief,st).r*vertical)-dot(offset,offset)*.07848;
+ vec3 valley=ravine(st);
+ return mix(surveyedGround(st,texture2D(relief,st).r*vertical),valley.x,valley.y)-dot(offset,offset)*.07848;
 }
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
 vec3 airglow(vec3 d){return vec3(.0017,.003,.005)*exp(-21.*abs(d.y+.01))*(1.-daylight);}
@@ -220,6 +223,7 @@ void main(){
  col+=(stars*vec3(.66,.79,1.)+moonlight(d))*(1.-veil*.69);
  col+=solarTint*sunFrame.w*(1.-veil*.74)*(24.*(1.-smoothstep(.0038,.00545,angular))
      +2.34*exp(-angular*48.)+.48*exp(-angular*10.));
+ col=mix(col,vec3(.026,.218,.719)+vec3(.36,.37,.22)*exp(-h*6.),valleyOn*daylight*.73*(1.-smoothstep(.88,1.,facing)));
  vec4 bank=scatterLayer(d,bearing,horizon(d),key);
  col=bank.rgb+bank.a*col;
  float rain=clamp(weatherAir.z/4.8,0.,1.)*weatherAir.w;
@@ -450,7 +454,7 @@ const points=[[2,5730],[1,3779],[2,5905],[1,3294],[2,6205],[1,3459],[2,6405],[1,
 }
 
 const ground=`
-varying vec3 measuredSlope;
+varying vec3 measuredSlope; varying float ridgeShade;
 uniform vec4 riverWaves;
 ${birdReceiver}
 ${landForms}
@@ -521,6 +525,13 @@ void main(){
  float forest=smoothstep(.13,.91,layers.r);
  float coast=layers.g+.14*(fine-.5)+.14*(coarse-.5);
  float water=mix(smoothstep(.32,.66,coast),mappedWet,bankWeight);
+ vec3 valley=ravine(uv0);
+ float edgeKm=clamp(footprintKm*.42,.003,.08);
+ float shoreDistance=valley.z+.016*(fine-.5)+.028*(coarse-.5);
+ float stream=1.-smoothstep(-edgeKm,edgeKm,shoreDistance);
+ water=mix(water,stream,valley.y);
+ layers.g=mix(layers.g,stream,valley.y);
+ wet*=1.-valley.y;
  float town=smoothstep(.19,.94,layers.b);
  float base=0.,hollow=0.,ridge=0.,shade=1.,textureFine=.5,grove=.5;
  vec3 c=vec3(0.);
@@ -711,6 +722,7 @@ void main(){
  ridge=smoothstep(.004,.059,base-nearH);
  // 从连续高程场恢复坡向，近处避免三角网格硬折面。
  vec3 reliefPoint=vec3(v.x,mix(base*510.,publicEncoding.x+measured.r*publicEncoding.y,measuredWeight)*.001,v.z);
+ reliefPoint.y=mix(reliefPoint.y,valley.x*.001,valley.y);
  // Relief normals include the visual cut/fill of the verge and a subtle
  // crown response. Metre-scale relief never edits the flight height sampler.
  reliefPoint.y+=roadProfile+(1.-water)*forest*landBand(.020,footprintKm)*
@@ -719,13 +731,14 @@ void main(){
  if(normal.y<0.)normal=-normal;
  if(measuredSlope.z>.001){
   vec3 nm=normalize(vec3(measuredSlope.x,measuredSlope.z,measuredSlope.y));
-  normal=normalize(mix(normal,nm,measuredWeight*measuredSlope.z*(1.-smoothstep(.43,1.1,dist))));
+  normal=normalize(mix(normal,nm,(1.-valley.y)*measuredWeight*measuredSlope.z*(1.-smoothstep(.43,1.1,dist))));
  }
 
  // Never remove diffuse skylight when a bank intercepts the direct beam.
  float skyShadow=cloudLoss(p,reliefPoint.y,sun);
  float moonShadow=lunarPower>.002?cloudLoss(p,reliefPoint.y,lunarDir):0.;
- shade=1.-.54*skyShadow;
+ skyShadow=mix(skyShadow,smoothstep(.06,.91,skyShadow),valley.y);
+ shade=1.-(.54+.18*valley.y)*skyShadow;
  vec3 directional=mix(vec3(1.57,.746,.263),vec3(1.08,1.025,.94),smoothstep(.01,.36,sun.y));
  light=mix(light,directional,daylight*.67);
  light+=vec3(.122,.278,.604)*lunarPower*(1.-.82*moonShadow)*(.23+.74*max(0.,dot(normal,lunarDir)));
@@ -795,10 +808,23 @@ void main(){
  c+=vec3(1.,.45,.13)*(lamps*.18+windows*.83+road*(.046+.14*district))*town*(1.-daylight);
  }
  }
+ if(valley.y>0.){
+  float crowns=texture2D(materials,p*.21+shore*.022).g;
+  float foliage=.23*coarse+.21*noise(p*5.1)+.15*fine+.16*noise(p*78.)+.25*crowns;
+  vec3 woods=mix(vec3(.012,.042,.024),vec3(.167,.274,.062),smoothstep(.22,.78,foliage));
+  float crag=smoothstep(.28,.53,1.-normal.y+.23*(coarse-.5)+.12*(fine-.5));
+  vec3 stone=mix(vec3(.076,.072,.053),vec3(.32,.312,.262),foliage);
+  vec3 terrain=mix(woods,stone,crag);
+  terrain=mix(terrain,stone*1.3,1.-smoothstep(.002,.032,shoreDistance));
+  float facing=max(0.,dot(normal,sun));
+  vec3 direct=directional*daylight*facing*(1.-.88*skyShadow)*(1.-.92*ridgeShade);
+  vec3 ambient=vec3(.088,.14,.285)*daylight*(.6+.4*normal.y)+light*.105;
+  c=mix(c,terrain*(ambient+direct*1.78)*(.65+.67*crowns)*reliefLight,valley.y);
+ }
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
  float waveLod=clamp(log2(max(1.,footprintKm*90.)),0.,5.);
- if(layers.g>.17||wet>.001){
+ if(layers.g>.17||wet>.001||water>.001){
   vec2 ripple=vec2(textureLod(grainMap,(p*vec2(52.,113.)+wind*3.)/512.,waveLod).r,textureLod(grainMap,(p*vec2(89.,37.)-wind*2.)/512.,waveLod).r)-.5;
   vec2 slopes=vec2(.015*bend.x+.032*ripple.x,.016*bend.y+.035*ripple.y);
   if(bankWeight>.01&&mappedWet>.01&&dist<.40){
@@ -901,6 +927,8 @@ void main(){
   vec3 reeds=mix(vec3(.06,.054,.029),vec3(.24,.196,.09),textureFine)*light;
   c=mix(c,reeds,bank*(.38+.48*fine));
   lake+=vec3(.028,.035,.029)*bank*(.24+fine)*shade;
+  vec3 channel=mix(vec3(.009,.104,.132),vec3(.049,.26,.222),smoothstep(-.135,.0,shoreDistance));
+  lake=mix(lake,mix(channel*light*shade,reflection,.17+.73*fresnel),valley.y);
   c=mix(c,lake,water);
   // 积水与草甸交错，避免把一整格湿地画成水塘。
   float pools=smoothstep(.35,.75,.48*textureFine+.36*grove+.16*coarse);
@@ -946,7 +974,8 @@ void main(){
  lowAir+=vec3(.037,.089,.164)*lunarGlow;
  float path=1.-exp(-min(17.,depth)*.085);
  c+=vec3(.065,.105,.186)*lunarGlow*path*(.13+.87*mistPocket);
- vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket));
+ lowAir=mix(lowAir,vec3(.27,.48,.78),.42*daylight*valley.y);
+ vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket-.045*valley.y*depth));
  // No second sky lookup before the far blend; downward rays reuse the horizon.
  if(dist>35.)panorama=mix(panorama,d.y<=0.?lowAir:skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
  gl_FragColor=vec4(inCloudPass?cloudLight+cloudT*panorama:throughDeck(d,dist,panorama),1.);
@@ -1085,7 +1114,8 @@ function escortMesh(scene,un,detail){
  }
 }
 
-export async function makeWorld(canvas,alpine=false,publicTeaching=false,startInFlock=false,cpu=null){
+export async function makeWorld(canvas,alpine=false,publicTeaching=false,startInFlock=false,cpu=null,mountainFlight=false){
+ const valleyActive=publicTeaching&&startInFlock&&!alpine&&mountainFlight
  // 航图回退只需要地表分类；先取得真正要用的上下文，避免先下载整套三维地形。
  const layer=new FlightLayer(canvas,false)
  const loader=new T.TextureLoader()
@@ -1199,7 +1229,16 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const fx=x-x0,fy=y-y0
   return ((a[i]+(a[j]-a[i])*fx)*(1-fy)+(a[i+k]+(a[j+k]-a[i+k])*fx)*fy)*(alpine?11:2)
  }
- const sampleFloor=(u,v)=>survey.sample(u,v,regionalFloor(u,v))
+ const valleyFrame=new T.Vector4(),valleyWind=new T.Vector2()
+ let valleyReady=false
+ if(!valleyActive)delete canvas.dataset.landform
+ const valleyAt=(u,v)=>valleyReady?ravine(valleyFrame,u,v):null
+ function sampleFloor(u,v){
+  const r=valleyAt(u,v)
+  if(r?.weight===1)return r.height
+  const h=survey.sample(u,v,regionalFloor(u,v))
+  return r?h+(r.height-h)*r.weight:h
+ }
  const grain=new Uint8Array(512*512)
  let seed=3104
  for(let j=0;j<grain.length;j++){
@@ -1225,6 +1264,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const updateContact=contactShadows(marks,alpine)
  const un={...study.uniforms,contact:{value:contact},contactOrigin:{value:contactOrigin},lowPass:{value:0},detailWeights:{value:nearby.weights},tileGrid:{value:nearby.tileGrid},detailBounds:{value:nearby.bounds},detailMap:{value:nearby.texture},woodland:{value:woodland},materials:{value:materials},grainMap:{value:grainMap},biomes:{value:biomes},cover:{value:mask},relief:{value:dem}}
  for(const key of ['origin','scaleUV','heading','optics','wind','roadPhase'])un[key]={value:new T.Vector2()}
+ un.valleyOn={value:0};un.valleyFrame={value:valleyFrame}
  const survey=surveyGround(T,un,canvas,publicTeaching,mapReady,cpu,alpine)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
@@ -1238,7 +1278,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  un.landmarks={value:mask};un.landmarkReady={value:0}
  let siteMap=null,siteRequested=false,seenAt=-Infinity,epoch=0,retry=0
  function requestSite(lon,lat){
-  if(!publicTeaching||alpine)return
+  if(!publicTeaching||alpine||valleyActive)return
   const now=performance.now()
   if(lon<25.79||lon>26.13||lat<58.88||lat>59.09){
    if(now-seenAt>45000&&(siteRequested||siteMap)){
@@ -1300,7 +1340,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const subjectDome={ready:false},updateDome=skyView(skyPixels,publicTeaching?subjectDome:null)
  un.siteRoad={value:contact};un.roadRect={value:new T.Vector4()};
  const street=roadDetail(T,un,canvas,publicTeaching&&!alpine);
- const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
+ const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine&&!valleyActive)
  // Reuse the very same public roof geometry and terrain raster as the rendered scene.
  const extent=alpine?[18.8,48.4,2.4,1.8]:[15,51,18,9]
  const solidAt=(lon,lat)=>{
@@ -1309,6 +1349,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  }
  const broadFloor=terrainRoofBound({alpine,width:dem.image.width,height:dem.image.height,sampleFloor:regionalFloor,roofCeiling:village.roofCeiling})
  solidAt.upperBound=(w,s,e,n)=>{
+  if(valleyActive)return 2000 // crest + roof; use narrow-phase tests
   const high=survey.ceiling(w,s,e,n);
   // Public roof vertices encode at most 125 m above their anchor. The old cached
   // regional broad bound remains conservative during the heightfield crossfade.
@@ -1342,11 +1383,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     solarBearing=world(vec2(sun.x,-sun.z));
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
- const floorGeometry=new T.PlaneGeometry(1,1,alpine?256:96,alpine?368:132);
+ const floorGeometry=new T.PlaneGeometry(1,1,alpine?256:valleyActive?206:96,alpine?368:valleyActive?278:132);
  let surveyGrid=false;
  surface(floorGeometry,`
  varying vec3 v;
- ${alpine?'':'varying vec3 measuredSlope;'}
+ ${alpine?'':'varying vec3 measuredSlope; varying float ridgeShade;'}
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
@@ -1365,6 +1406,16 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    h+=high*(clamp(residual*.38,-.031,.034)+.057*micro);
   }`:''}
   ${alpine?'':`measuredSlope=vec3(0.);
+   ridgeShade=0.;
+   if(valleyOn>.5&&sun.y>.02&&r<21.){
+    vec2 beam=world(vec2(sun.x,-sun.z))*scaleUV;
+    for(int j=1;j<=5;j++){
+     float t=.107*float(j*j);
+     vec3 above=ravine(st+t*beam);
+     float rise=above.x*.001-h-t*sun.y;
+     ridgeShade=max(ridgeShade,above.y*smoothstep(-.014,.023+.06*t,rise));
+    }
+   }
    // Sample over physical metres, not a single projected screen pixel.
    // Fixed baseline suppresses false contour steps in filtered UNORM data.
    vec2 gq=(st-publicRect.xy)*publicRect.zw;
@@ -1387,7 +1438,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const publicCover=(u,v)=>survey.water(u,v)?80:mappedCover(u,v)
  // Only suppress the grove if the source has verified *every* root cell as open.
  // This is a visual/collision filter, never a replacement for the published land-class HUD.
- const groveCover=(u,v)=>canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
+ const groveCover=(u,v)=>valleyReady&&onChannel(valleyFrame,u,v)?80:canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
  let canopyRevision=0
  let terrainRevision=''
  const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
@@ -1519,6 +1570,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const notice=saving&&p.displayMode==='auto'?'1':''
   if((canvas.dataset.pixelRelief||'')!==notice)canvas.dataset.pixelRelief=notice
   const u=alpine?(p.lon-18.8)/2.4:(p.lon-15)/18,v=alpine?(p.lat-48.4)/1.8:(p.lat-51)/9
+  if(valleyActive&&!valleyReady){
+   valleyReady=true
+   un.valleyOn.value=1
+   valleyFrame.set(u,v,Math.sin(p.yaw),Math.cos(p.yaw))
+   canvas.dataset.landform='river-valley'
+  }
   un.scaleUV.value.set(1/((alpine?266.868:2001.51)*Math.cos(p.lat*Math.PI/180)),1/(alpine?200.151:1000.755))
   const lateral=(p.pilot?.x??0)*.001
   un.origin.value.set(u+lateral*Math.cos(p.yaw)*un.scaleUV.value.x,v-lateral*Math.sin(p.yaw)*un.scaleUV.value.y)
@@ -1607,7 +1664,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   // Road detail is projected from the actual chase eye, not the immutable bird anchor.
   if(un.roadRect.value.z>0.)un.roadPhase.value.set((un.origin.value.x*1032114.182)%2048,(un.origin.value.y*1001880.)%2048);
   un.eye.value=subjectHeight+chase.eye.up
-  if(publicTeaching&&!alpine){
+  if(publicTeaching&&!alpine&&!valleyActive){
    // No high-resolution reallocation across the regional map, on private
    // flight, or before the actual public sheet is staged. Spatial hysteresis
    // avoids uploads every time a pilot hovers on the survey perimeter.
@@ -1632,8 +1689,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    if(riverWaveState&&un.publicEncoding.value.z>0.)riverWaveState(e,n,layer.flock.time+dt,un.riverWaves.value);
    wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
    wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';
-   un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
-   un.wxBaseM.value=weather.cloudBaseM;un.weatherAir.value.set(weather.cloudCover,weather.wetness,weather.rainMmH,1);
+   // The itinerary clock runs hundreds of times faster than manual flight.
+   // Advect the visible cloud field and its shadows together in pilot time.
+   if(valleyActive)un.wind.value.addScaledVector(valleyWind.set(e,n),-.006*Math.min(dt,.25))
+   else un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
+   un.wxBaseM.value=weather.cloudBaseM;un.weatherAir.value.set(valleyActive?weather.cloudCover*.78:weather.cloudCover,weather.wetness,weather.rainMmH,1);
    un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
@@ -1664,7 +1724,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   canopyLight?.release();
   village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,source===p.sun?p:{...p,sun:source});
   if(canopyLight&&publicTeaching&&!alpine&&p.displayMode!=='speed'&&(!saving||p.displayMode!=='auto'||p.inspectFrame)&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999)canopyLight.update(un.origin.value.x,un.origin.value.y,clearance,p.sun,weather,terrainRevision+":"+canopyRevision);
-  if(alpine)canvas.dataset.houses='0'
+  if(alpine||valleyActive)canvas.dataset.houses='0'
   else{
    houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
    houses.instanceCount=townLots(lots.array,codes,width,height,un.origin.value.x,un.origin.value.y,

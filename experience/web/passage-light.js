@@ -57,7 +57,7 @@ export const skyLight=`
  uniform vec3 lunarDir;
  uniform float lunarPower;
  float opticalCover(vec2 xy){
-  vec2 st=mat2(.013,-.002,.003,.011)*xy;
+  vec2 st=mat2(.013,-.002,.003,.011)*xy*(1.+2.1*valleyOn);
   float a=textureLod(materials,st,1.).b;
   float b=textureLod(materials,st*2.39+.21,1.).b;
   return .79*a+.21*b;
