@@ -167,6 +167,8 @@ jobs:
             experience/web/riisa-boardwalk.mjs
             experience/web/riisa-thicket.bin.gz
             experience/web/study-cover.mjs
+            experience/web/riisa-field-guide.mjs
+            experience/web/habitat-scout.mjs
             experience/web/stand-survey.mjs
             experience/web/riisa-canopy-2023.bin
             experience/web/local-ground.mjs

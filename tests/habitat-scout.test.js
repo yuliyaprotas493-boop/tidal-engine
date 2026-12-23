@@ -1,0 +1,20 @@
+const test=require('node:test'),assert=require('node:assert/strict')
+const mods=Promise.all(['habitat-scout','riisa-field-guide','study-cover'].map(m=>import('../experience/web/'+m+'.mjs')))
+test('a low manual flight, two confirmed shutters, then a distinct return: nothing fabricated by replay, pause, high altitude or wrong cells',async()=>{
+ const [{habitatScout,courseLeg},{RIISA_MARKS:[g,w,r]},{RIISA,studyCell}]=await mods,s=habitatScout()
+ const classes=new Uint8Array(RIISA.width*RIISA.height)
+ const ws=p=>({...p,yaw:0,clearance:19});const dwell=(p,d=.2,eligible=true,pitch=0)=>{for(let n=0;n<4;n++)s.step(ws(p),classes,d,eligible,pitch)}
+ const write=(p,k)=>{const i=studyCell(p.lon,p.lat);for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)classes[i+a*RIISA.width+b]=k}
+ write(g,30);write(w,90);write(r,30)
+ dwell(r);assert.equal(s.done,false)
+ dwell(g,0);assert.equal(s.photo(),null);dwell(g,.2,false);assert.equal(s.photo(),null)
+ dwell(g,.2,true,.7);assert.equal(s.photo(),null)
+ for(let i=0;i<4;i++)s.step({...ws(g),clearance:46},classes,.24,true,-.25)
+ assert.equal(s.photo(),null);write(g,90);dwell(g);assert.equal(s.photo(),null)
+ write(g,30);dwell(g);const ticket=s.photo();assert.equal(ticket.id,'grass');assert.equal(s.count,0);assert.equal(s.save(ticket),true);assert.equal(s.save(ticket),false)
+ dwell(g);assert.equal(s.photo(),null);assert.equal(s.target.id,'mire');dwell(r);assert.equal(s.done,false)
+ dwell(w);assert.equal(s.save(s.photo()),true);assert.equal(s.target.id,'return')
+ for(let i=0;i<4;i++)s.step({...ws(r),clearance:40},classes,.25,true,0)
+ assert.equal(s.done,false);dwell(r);assert.equal(s.done,true);assert.equal(s.target,null)
+ const t=courseLeg({lon:g.lon,lat:g.lat,yaw:0},r);assert.ok(t.meters>200&&t.bearing>135&&t.bearing<225)
+})

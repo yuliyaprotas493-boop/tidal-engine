@@ -15,6 +15,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  const handoff={route:null,stamp:null,height:null,pending:null}
  const game=flockGame(box),credits=$('passageCredits').textContent
  let alpine=false,valley=false,playingGame=false,habitat=null
+ let scoutWanted=false,scout=null
  let view=screen
  let demo=false,points,log
  let notes=[],running=false,render=null,route,ms,start,end,frame=0,drag,loading=false
@@ -80,7 +81,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   box.classList.toggle('manual',!!pilot)
   manual.textContent=pilot?'返回教学回放 G':'自由飞 G'
   manual.setAttribute('aria-pressed',String(!!pilot))
-  readout.hidden=!pilot
+  readout.hidden=!pilot;readout.classList.toggle('scout-readout',!!scout&&!!pilot)
   lowKey.hidden=!!pilot||!demo||alpine||view!==screen
   if(render&&intro.hidden){view.focus();redraw()}
  }
@@ -185,7 +186,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   })
  }
  function updateCaption(p){
-  const text=(pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失')+' ｜ '+$('insetPlot').dataset.mapSource+(view===screen&&screen.dataset.landform==='river-valley'?' ｜ 原地理底图，非生成河谷':'')
+  const text=(scout&&pilot?scout.guide(pilot):pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失')+' ｜ '+$('insetPlot').dataset.mapSource+(view===screen&&screen.dataset.landform==='river-valley'?' ｜ 原地理底图，非生成河谷':'')
   if($('insetText').textContent!==text)$('insetText').textContent=text
  }
  function releaseMap(){paintMap?.dispose();mapPending=paintMap=null;$('insetAttribution').hidden=true}
@@ -207,7 +208,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    const source=world
    if(!source){$('insetText').textContent='等待飞行画面恢复后绘制航图…';return}
    if(!mapPending){const token=mapPending={};$('insetText').textContent='正在绘制航图…'
-    import('./passage-cartography.js').then(({createChart})=>mapPending===token?createChart(el,points,route,source,{mountain:alpine,publicDetail:demo&&!localFile,onChange:scaleMap,inset:true}):null).then(chart=>{
+    import('./passage-cartography.js').then(({createChart})=>mapPending===token?createChart(el,points,route,source,{mountain:alpine,publicDetail:demo&&!localFile,onChange:scaleMap,inset:true,expedition:()=>scout}):null).then(chart=>{
      if(!chart)return
      if(mapPending!==token){chart.dispose();return}
      paintMap=chart;mapPending=null;const pos=pilot||route.at(ms);if(map.hidden)return
@@ -353,19 +354,24 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     screen.dataset.flockRole=flockView.role
     screen.dataset.flockTarget=look.target??'';screen.dataset.followAssist=assistId??''
    }else{delete screen.dataset.flockRole;delete screen.dataset.flockTarget}
+   if(scout&&pilot)scout.step(p,world?.studyClasses,simDt,demo&&view===screen,pitch)
    if(album.requested){
+    const trip=scout,proof=trip?.photo()
+    if(trip&&!trip.done&&(!proof||!map.hidden||!help.hidden)){album.decline('还未对准观察地 · 可重试')}else{
     const kind=(p.sceneHabitat?"生成河谷 · 手飞模拟":pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
     // 只恢复观察模式；游戏进度与体力不可被照片倒带。
-    album.record(view,stamp,kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions})
+    album.record(view,pilot?p.ms:stamp,proof?'里萨寻径 · '+proof.label+' · 游戏留影（非实拍）':kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions},proof?()=>{if(trip===scout){trip.save(proof);redraw()}}:null)
+    }
    }
    if(pilot){
     if(p.avoid||Number.isFinite(p.terrainSpeed))recoverGround(pilot,p.avoid?p.altitude:null,p.terrainSpeed)
     pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
     readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
+    if(scout){readout.textContent=(album.take.disabled&&album.take.textContent==='手记已满'&&!scout.done?'手记已满 · 到飞行菜单删除一张再留影':scout.guide(p))+' · 净空'+Math.round(p.clearance)+'米';screen.dataset.scout=String(scout.count)+(scout.done?'/complete':'');screen.dataset.shutterReady=scout.photo()?.id||''}
     if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米'+(p.sceneHabitat?' · '+cover:''))
     screen.dataset.motion=[pilot.airspeed,pilot.vz,pilot.flightPitch,pilot.glideBlend].map(x=>Number(x??0).toFixed(3)).join(',')
     screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
-   }else delete screen.dataset.flight
+   }else {delete screen.dataset.flight;if(scout)scout.step(null,null,0,false,0)}
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    if(panel){
     const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
@@ -521,7 +527,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   reticle.hidden=false;score.gate(false);score.reset();assistId=null
   sound?.gate(false);lastAcousticTime=-Infinity
   unlock()
-  habitat=!file&&['riisa-clear','riisa-shower'].includes(mode)?mode:null
+  scoutWanted=mode==='riisa-scout'&&!file&&!localFile;scout=null;delete screen.dataset.scout;delete screen.dataset.shutterReady
+  habitat=scoutWanted?'riisa-clear':!file&&['riisa-clear','riisa-shower'].includes(mode)?mode:null
   valley=mode==='meadow'&&!file
   const nextAlpine=mode==='mountain'||valley
   const nextGame=mode==='game'
@@ -556,6 +563,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   for(const [key,desc] of [['riisa-clear','晴朗'],['riisa-shower','横风过雨']]){
    const button=document.createElement('button');button.type='button';button.textContent=desc+' · 75 秒';button.dataset.habitat=key;button.onclick=()=>choose(key);lesson.append(button)
   }
+  if((!['file:','data:','blob:'].includes(location.protocol)||globalThis.maps?.riisaGround)){
+   const b=document.createElement('button');b.type='button';b.id='riisaScout';b.textContent='里萨寻径 · 低飞采风';b.onclick=()=>choose('riisa-scout');lesson.prepend(b,' ')
+  }
   lesson.style.margin='8px 0';flightMenu.querySelector('small').after(lesson)
  }
  $('gameStart').onclick=()=>choose('game')
@@ -582,7 +592,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  const query=new URLSearchParams(location.search);
  const scene=query.get('habitat')
  choose(localFile?'tour':scene==='meadow'?(meadowReady?'meadow':'game'):scene==='tatra'?'mountain':
-  scene==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
+  scene==='riisa-scout'?'riisa-scout':scene==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
  function replaceDrawingSurface(){
   const prev=screen,next=prev.cloneNode(false)
   for(const k of Object.keys(next.dataset))delete next.dataset[k]
@@ -624,6 +634,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    status.textContent='正在本机核验定位…'
    demo=!file
    record=demo?null:await readPassage(file,parseTrack)
+   if(scoutWanted){if($('mapOnly').checked)throw Error('寻径需要三维手飞。取消轻量航图模式后重试。')
+    try{const mod=await import('./habitat-scout.mjs');if(!album.photoReceipt)throw Error();scout=mod.habitatScout()}catch{throw Error('寻径组件未载入。请刷新后重试，或选原来的教学航线。')}
+   }
    const arr=habitat?riisaLesson(habitat==='riisa-shower'):valley?meadowRoute():alpine?tatraRoute():demo?teachingRoute():record.arr
    points=arr
    $('passageID').textContent=demo?'教学模拟 · 非实测':'白额雁　/　3104'
@@ -641,6 +654,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
      if(!world)world=await openWebGL()
     }catch(error){console.warn('三维不可用，切换航图',error.message)}
    }
+   if(scoutWanted&&!world)throw Error('当前没有可用的三维画面。可选轻量航图浏览，但不记录寻径进度。')
    if(playingGame&&!world)playingGame=false
    if(alpine&&!world){
     alpine=touring=false
@@ -659,7 +673,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     game.reset();box.classList.add('piloting')
 
    }
-   manual.hidden=!demo||view!==screen||playingGame
+   manual.hidden=!demo||view!==screen||playingGame||!!scout
    lowKey.hidden=!demo||alpine||view!==screen
    air.hidden=!demo||view!==screen
    if(air.hidden){audible=false;air.textContent='声音关 · B';air.setAttribute('aria-pressed','false');soundGate()}
@@ -679,10 +693,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     shot.textContent=steady.matches?'第三人称':'自动跟飞'
     scenery(true)
    }
+   if(scout){$('passageID').textContent='里萨寻径 · 生境采风';$('passageCredits').textContent='低飞穿过草地和湿地，各按 P 留一张游戏照片，再飞回南侧草地。M 看目标，K 暂停。ESA WorldCover 2021，不是历史观察记录。'}
    render=world.render;notes=fieldNotes(route,start,end,world.coverAt)
    log=voyageLog(arr,route,notes,demo)
    $('passageIntro').hidden=true;$('passageControls').hidden=false;clean.hidden=false
-   screen.hidden=view!==screen;view.hidden=false;if(playingGame)takeControl(true);play(ms<end);view.focus();redraw()
+   screen.hidden=view!==screen;view.hidden=false;if(playingGame)takeControl(true);play(ms<end);view.focus();if(scout)takeControl(true);redraw()
   }catch(error){
    game.hide();box.classList.remove('piloting');screen.hidden=true
    intro.hidden=false;$('continueFlight').hidden=true
