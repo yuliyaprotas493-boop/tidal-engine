@@ -12,6 +12,10 @@ export function createWildFlock(start){
  const mlon=M*Math.max(.01,Math.cos(lat0*DEG)),s=Math.sin(yaw0),c=Math.cos(yaw0)
  const slots=Array.from({length:7},(_,id)=>({id,screenX:null,screenY:null,visible:false}))
  const snap={slots,target:slots[0],role:'solo',distance:Infinity,speedError:0,headingError:0,time:0}
+ // Two experienced virtual companions can relieve the player. IDs are individuals,
+ // not slots. This is a teaching game, not an observed 3104 leadership sequence.
+ const relay=snap.relay={point:0,count:0,phase:'idle'}
+ let heldPoint=0,offer=0,swing=0,escorting=false
  let time=0,join=0,leave=0,lead=0,unlead=0,member=false,leading=false,blend=0
  // A body rolls around its own longitudinal axis. Each follower responds
  // a little later; only a close predicted encounter may displace its own lane.
@@ -100,7 +104,7 @@ export function createWildFlock(start){
   // to adopt a sustained, gentle turn; a sharp peel-away is not a command.
   // Redirect the formation gradually on an un-climbable ridge. Probe alternative
   // bearings only if the forward climb envelope is exceeded, not on flat water.
-  const ref=slots[0],nav=typeof readGround==='function'
+  const ref=slots[relay.point],nav=typeof readGround==='function'
   if(nav&&time>=routeCheck){
    routeCheck=time+.4
    const x=ref.lon??lon0,y=ref.lat??lat0,z=ref.altitude??h0
@@ -140,11 +144,26 @@ export function createWildFlock(start){
   const sc=Math.sin(course),cc=Math.cos(course),ah=h0+.65*Math.sin(.38*time)
   // The former point bird gives up its slot progressively, not all at once.
   blend+=(Number(leading)-blend)*(-Math.expm1(-dt*1.4))
+  // Two birds trade neighbouring lanes on opposite arcs. Geometry and rendering
+  // already consume these same seven world positions. No camera/focus enters here.
+  let cs=1,sn=0,ds=0,dc=0
+  if(swing){
+   swing=Math.min(1,swing+dt/5)
+   const angle=Math.PI*swing*swing*(3-2*swing),rate=Math.PI*6*swing*(1-swing)/5
+   cs=Math.cos(angle);sn=Math.sin(angle);ds=rate*cs;dc=-rate*sn
+   if(swing===1){relay.point=1-relay.point;if(escorting)relay.count++;swing=0;cs=1;sn=ds=dc=0}
+  }
   let closest=slots[0]
   for(const q of slots){
-   const i=q.id,row=Math.ceil(i/2),sign=i%2?1:-1,t=time
-   const side=(i?sign*(row*3.05+blend*.6):-2.65*blend)+.15*Math.sin(.72*t+i*1.2)
-   const f=-row*4.05-blend*(i?1.65:2.2)+.12*Math.cos(.6*t+i)
+   const i=q.id,slot=i<2&&relay.point?1-i:i,row=Math.ceil(slot/2),sign=slot%2?1:-1,t=time
+   let side=(slot?sign*(row*3.05+blend*.6):-2.65*blend)+.15*Math.sin(.72*t+i*1.2)
+   let f=-row*4.05-blend*(slot?1.65:2.2)+.12*Math.cos(.6*t+i)
+   let lateralRate=0,alongRate=0
+   if(swing&&i<2){
+    const sign=slot?1:-1,x=(3.05+3.25*blend)*.5*sign,y=(-4.05+.55*blend)*.5*sign
+    side+=x*(cs-1)-y*sn;f+=x*sn+y*(cs-1)
+    lateralRate=x*dc-y*ds;alongRate=x*ds+y*dc
+   }
    const m=motion[i],bx=ax+side*cc+f*sc-px,bn=an-side*sc+f*cc-pn
    const reference=ah+.24*Math.sin(.89*t+i*1.1),g=terrain[i]
    if(nav){
@@ -190,10 +209,10 @@ export function createWildFlock(start){
    q.east=wx-px;q.north=wn-pn
    q.lat=lat0+wn/M;q.lon=lon0+wx/mlon
    const response=-Math.expm1(-dt/(.20+.15*row+.035*(i%2)))
-   m.yaw+=wrap(course+Math.atan2(m.v+b.v,travelSpeed)-m.yaw)*response
+   m.yaw+=wrap(course+Math.atan2(m.v+b.v+lateralRate,travelSpeed+alongRate)-m.yaw)*response
    m.bank+=(clamp(.035*Math.cos(.11*t)+(turnRate+avoidTurn)*1.8+(accel+clamp(8*(b.aim-b.x)-4.4*b.v,-8,8))/9.81,-.58,.58)-m.bank)*response
    q.heading=q.yaw=m.yaw+.011*Math.sin(.81*t+i)
-   q.bank=m.bank+.009*Math.sin(.54*t+i);q.speed=travelSpeed
+   q.bank=m.bank+.009*Math.sin(.54*t+i);q.speed=swing&&i<2?Math.hypot(travelSpeed+alongRate,lateralRate):travelSpeed
    q.distance=Math.hypot(q.east,q.north,q.up);q.bearing=Math.atan2(q.east,q.north)
    q.pitch=Math.atan2(q.up,Math.hypot(q.east,q.north))
    if(q.distance<closest.distance)closest=q
@@ -214,6 +233,19 @@ export function createWildFlock(start){
   unlead=lost?unlead+dt:0
   if(leading&&unlead>=.55)leading=false
   snap.role=leading?'leader':member?'member':near&&aligned?'approach':'solo'
+  if(swing&&!member)escorting=false
+  if(dt&&!swing){
+   // Unlock through sustained leading, not by pointing at a bird or passing it
+   // at diving speed. A gentle fall-back beside the new point is the handoff.
+   const clear=!(Number.isFinite(p.clearance)&&p.clearance<35)&&!avoidTurn&&!timber[0].near&&!timber[1].near
+   if(!member||!clear){heldPoint=offer=0}
+   else if(leading&&aligned){heldPoint+=dt;if(heldPoint>=2)offer=4}
+   else {heldPoint=0;offer=Math.max(0,offer-dt)}
+   if(offer&&!leading&&aligned&&forward<-.7&&forward> -11&&Math.abs(lateral)<7&&p.speed<travelSpeed-.45){
+    swing=Number.EPSILON;escorting=true;offer=heldPoint=0
+   }
+  }
+  relay.phase=swing?'exchange':offer?'offered':'idle'
   snap.target=Number.isInteger(trackedId)&&slots[trackedId]?slots[trackedId]:closest
   snap.distance=closest.distance;snap.speedError=speed;snap.headingError=angle;snap.time=time
   snap.baseCourse=baseCourse;snap.guiding=guides;snap.turnRate=turnRate;snap.course=course;snap.forward=forward;snap.lateral=lateral;snap.dt=dt
@@ -245,6 +277,7 @@ export function createWildFlock(start){
     for(const f of ['lat','altitude','speed'])interpolated[f]=prior[f]+(p[f]-prior[f])*k
     interpolated.lon=prior.lon+wrap((p.lon-prior.lon)*DEG)*k/DEG
     interpolated.yaw=prior.yaw+wrap(p.yaw-prior.yaw)*k;interpolated.vz=(prior.vz||0)+((p.vz||0)-(prior.vz||0))*k
+    interpolated.clearance=p.clearance
     step(j===parts?p:interpolated,dt/parts,id,ground,wood)
    }
    snap.dt=dt

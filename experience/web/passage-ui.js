@@ -366,7 +366,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(pilot){
     if(p.avoid||Number.isFinite(p.terrainSpeed))recoverGround(pilot,p.avoid?p.altitude:null,p.terrainSpeed)
     pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
-    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
+    const relay=!playingGame&&!scout&&p.clearance>=35&&(flockView?.role==='leader'||flockView?.role==='member')?flockView.relay:null
+    const team=relay?.phase==='exchange'?'同伴接领 · 保持侧后位':relay?.phase==='offered'?'领稳了 · 减速退到侧后':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?(relay?.count?'已归队 · 换领 '+relay.count+' 次':relay?'已归队 · 加速可领飞':'已自然归队'):null
+    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':team?team:assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
     if(scout){readout.textContent=(album.take.disabled&&album.take.textContent==='手记已满'&&!scout.done?'手记已满 · 到飞行菜单删除一张再留影':scout.guide(p))+' · 净空'+Math.round(p.clearance)+'米';screen.dataset.scout=String(scout.count)+(scout.done?'/complete':'');screen.dataset.shutterReady=scout.photo()?.id||''}
     if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米'+(p.sceneHabitat?' · '+cover:''))
     screen.dataset.motion=[pilot.airspeed,pilot.vz,pilot.flightPitch,pilot.glideBlend].map(x=>Number(x??0).toFixed(3)).join(',')
