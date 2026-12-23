@@ -30,6 +30,7 @@ export function createWildFlock(start){
  // The look-ahead follows a reachable, curved displacement rather than picking
  // an unobstructed end point and moving the bird into that lane in one frame.
  const timber=slots.map(()=>({x:0,v:0,aim:0,next:-1,hold:0}))
+ let windE=0,windN=0
  const zero={east:0,up:0,north:0},pt=(s,u,n)=>({east:s,up:u,north:n})
  function settle(o,target,h){
   o.v+=clamp(8*(target-o.x)-4.4*o.v,-8,8)*h;o.v=clamp(o.v,-4.2,4.2);o.x+=o.v*h
@@ -47,7 +48,7 @@ export function createWildFlock(start){
      const t=k*.31
      for(let n=0;n<3;n++){const h=.31/3;v=clamp(v+clamp(8*(target-x)-4.4*v,-8,8)*h,-4.2,4.2);x+=v*h}
      const r=t*cruise,s=x-o.x+.5*r*pathTurn*t
-     const b=pt(r*sc+(s+shift)*cc,rate*t+climbA*Math.min(.5*t*t,.7*t),r*cc-(s+shift)*sc)
+     const b=pt(r*sc+(s+shift)*cc+windE*t,rate*t+climbA*Math.min(.5*t*t,.7*t),r*cc-(s+shift)*sc+windN*t)
      const hit=check(a,b,radius);if(hit<1)return (k-1+hit)*.31
      a=b
     }
@@ -81,7 +82,7 @@ export function createWildFlock(start){
   return o.x
  }
  function gradient(read,lon,lat,z,yaw,probes,margin){
-  const dx=Math.sin(yaw)*cruise/mlon,dy=Math.cos(yaw)*cruise/M
+  const dx=(Math.sin(yaw)*cruise+windE)/mlon,dy=(Math.cos(yaw)*cruise+windN)/M
   let rate=-Infinity
   for(const t of probes){
    const ground=read(lon+dx*t,lat+dy*t)
@@ -94,6 +95,10 @@ export function createWildFlock(start){
   // Pause/background handling belongs to the flight clock. Never catch up a
   // suspended simulation by jumping the whole flock forward in one frame.
   const dt=clamp(Number.isFinite(seconds)?seconds:0,0,WILD_MAX_STEP)
+  windE=p.airMass?.windEastMps||0;windN=p.airMass?.windNorthMps||0
+  // Geometric allowance for drift between the staggered 0.24-s terrain queries;
+  // no change to calm-air approach heights. This is a game safety margin.
+  const airGuard=Math.min(2.8,.30*Math.hypot(windE,windN))
   time+=dt
   const px=wrap((p.lon-lon0)*DEG)/DEG*mlon, pn=(p.lat-lat0)*M
   const along=13.5+cruise*time
@@ -139,6 +144,7 @@ export function createWildFlock(start){
   const midCourse=baseline+priorLand+wrap(landTrim-priorLand)*.5+oldTrim+wrap(trim-oldTrim)*.5
   de+=travelSpeed*dt*(Math.sin(midCourse)-Math.sin(baseline))
   dn+=travelSpeed*dt*(Math.cos(midCourse)-Math.cos(baseline))
+  de+=windE*dt;dn+=windN*dt
   const ax=along*s+cross*c+de, an=along*c-cross*s+dn
   const course=baseCourse+trim
   const sc=Math.sin(course),cc=Math.cos(course),ah=h0+.65*Math.sin(.38*time)
@@ -169,10 +175,10 @@ export function createWildFlock(start){
    if(nav){
     // Probe each bird's own lane, including its lateral avoidance displacement.
     const lateral=m.off+timber[i].x,lon=lon0+(px+bx+lateral*cc)/mlon,lat=lat0+(pn+bn-lateral*sc)/M
-    if(!g.started){const h=readGround(lon,lat);if(Number.isFinite(h))g.extra=Math.max(0,h+7-reference);g.started=true}
+    if(!g.started){const h=readGround(lon,lat);if(Number.isFinite(h))g.extra=Math.max(0,h+7+airGuard-reference);g.started=true}
     if(time>=g.next){
      g.next=time+.24
-     const rate=gradient(readGround,lon,lat,reference+g.extra,course,probes,9)
+     const rate=gradient(readGround,lon,lat,reference+g.extra,course,probes,9+airGuard)
      // No valid ground: keep current terrain offset. No new data or invented
      // elevation; a surface returning later must again respect the climb limit.
      g.goal=rate===-Infinity?0:clamp(Math.max(-g.extra*.48,rate),-2.5,5.0)
@@ -277,14 +283,17 @@ export function createWildFlock(start){
     for(const f of ['lat','altitude','speed'])interpolated[f]=prior[f]+(p[f]-prior[f])*k
     interpolated.lon=prior.lon+wrap((p.lon-prior.lon)*DEG)*k/DEG
     interpolated.yaw=prior.yaw+wrap(p.yaw-prior.yaw)*k;interpolated.vz=(prior.vz||0)+((p.vz||0)-(prior.vz||0))*k
-    interpolated.clearance=p.clearance
+    interpolated.clearance=p.clearance;interpolated.airMass=p.airMass
     step(j===parts?p:interpolated,dt/parts,id,ground,wood)
    }
    snap.dt=dt
   }else step(p,dt,id,ground,wood)
+  // Report achieved horizontal travel AFTER map bounds/wood avoidance, not just the ideal vector sum.
+  if(p.airMass&&dt>0)snap.groundSpeed=Math.hypot(wrap((p.lon-prior.lon)*DEG)/DEG*M*Math.cos((prior.lat+p.lat)*.5*DEG),(p.lat-prior.lat)*M)/dt
+  else if(!p.airMass)snap.groundSpeed=null
   began=true
   prior.lon=p.lon;prior.lat=p.lat;prior.altitude=p.altitude;prior.yaw=p.yaw;prior.speed=p.speed;prior.vz=p.vz
   return snap
  }
- return {step:advance}
+ return {step:advance,airTransport:1}
 }

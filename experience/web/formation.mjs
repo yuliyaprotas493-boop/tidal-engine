@@ -111,6 +111,15 @@ export function flockGame(box){
      if(relay.count)$('flockStats').textContent+='　换领 '+relay.count+' 次'
      hud.dataset.relay=relay.phase
     }else delete hud.dataset.relay
+    // Gameplay telemetry: moving air changes the ground track, never lift or a made-up energy bar.
+    const air=p.airMass
+    if(air&&running&&!done&&Number.isFinite(wild.groundSpeed)){
+     const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw),e=air.windEastMps,n=air.windNorthMps
+     const tail=e*sn+n*cs,across=e*cs-n*sn
+     const sailing=p.glideBlend>.65&&p.vz<-.35&&!p.avoid
+     const flow=Math.hypot(e,n)<.5?'静风':Math.abs(across)>Math.abs(tail)?(across>0?'横风右漂':'横风左漂'):(tail>0?'顺风':'逆风')
+     $('flockStats').append('　'+(sailing?'滑翔 · ':'')+'模拟'+flow+'　地速 '+Math.round(wild.groundSpeed)+' / 空速 '+Math.round(p.airspeed??p.speed)+' 米/秒')
+    }
     hud.dataset.role=wild.role
    }else {delete hud.dataset.role;delete hud.dataset.relay}
    hud.dataset.aligned=String(s.aligned)

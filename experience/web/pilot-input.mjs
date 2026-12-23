@@ -54,11 +54,16 @@ export function pilotStep(p,held,seconds,alpine,assist,driveAim=null,lookAround=
  // The ordinary controller has no dependency on landing assets. Ask once per display sample,
  // only when an unassisted slow bird actually brakes low (or is already in its ground cycle).
  const ground=(p.stopover||throttle<-.5&&!turn&&!lift&&p.clearance>=2&&p.clearance<=14&&p.speed>=5&&p.speed<=19&&p.vz>=-4.5)?requestRest?.(p):null
+ const eastWind=p.airMass?.windEastMps||0,northWind=p.airMass?.windNorthMps||0
  p.edge=false
  for(let rem=Math.min(.32,Math.max(0,seconds));rem>1e-9;rem-=1/60){
   const dt=Math.min(1/60,rem)
   if(!ground?.(p,controls,dt))advanceFlight(p,controls,dt)
-  const arc=p.speed*dt/111195,lat=p.lat+Math.cos(p.yaw)*arc,lon=p.lon+Math.sin(p.yaw)*arc/Math.cos(p.lat*Math.PI/180)
+  const arc=p.speed*dt/111195,scale=Math.cos(p.lat*Math.PI/180)
+  const lat=p.lat+Math.cos(p.yaw)*arc+northWind*dt/111195,lon=p.lon+Math.sin(p.yaw)*arc/scale+eastWind*dt/(111195*scale)
   p.lat=clamp(lat,south,north);p.lon=clamp(lon,west,east);p.edge||=lat!==p.lat||lon!==p.lon
  }
 }
+
+// Mixed offline/cache builds must agree with the flock before enabling wind transport.
+pilotStep.airTransport=1
