@@ -190,9 +190,10 @@ export function passageLight(layer,un){
  const moon=new T.Vector3(),target=sun.target
  const air=volume()
  Object.assign(un,{lightRelief:{value:false},airVolume:{value:air},lunarDir:{value:moon},lunarPower:{value:0}})
- const hdr=r.extensions.has('EXT_color_buffer_float')?new T.WebGLRenderTarget(1,1,{
+ const makeTarget=()=>r.extensions.has('EXT_color_buffer_float')?new T.WebGLRenderTarget(1,1,{
    type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
  }):null
+ let hdr=makeTarget(),lost=false
  const camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
   uniforms:{radiance:{value:hdr?.texture},daytime:un.daylight},
@@ -207,14 +208,16 @@ export function passageLight(layer,un){
  r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap
  sun.castShadow=true;scene.add(target)
  // Retire the old renderer-generation attachments on loss, not later during
- // a physical resize or quality change. Keep the HDR target object: the film
- // samples its texture and Three reallocates the attachments on the next bind.
+ // the next physical resize or quality change. Frames can arrive between
+ // contextlost and contextrestored; never give those frames a dead target.
  function loseTargets(){
-  hdr?.dispose()
+  lost=true;hdr?.dispose();hdr=null;quad.material.uniforms.radiance.value=null
   shadow.dispose();shadow.map=shadow.mapPass=null;shadow.needsUpdate=true
   air.dispose();air.needsUpdate=true
  }
+ function restoreTargets(){if(!lost)return;hdr=makeTarget();quad.material.uniforms.radiance.value=hdr?.texture;lost=false}
  r.domElement?.addEventListener?.('webglcontextlost',loseTargets)
+ r.domElement?.addEventListener?.('webglcontextrestored',restoreTargets)
  const seen=new WeakSet()
  function feathers(o){
   if(!o.isSkinnedMesh||seen.has(o))return
@@ -278,6 +281,7 @@ export function passageLight(layer,un){
  }
  return {
   begin(p,heading,w,h,direct,subjectDome=null,saving=false){
+   if(lost)return
    const relief=flightLightRelief(p.displayMode,p.inspectFrame,saving)
    if(un.lightRelief.value!==relief){
     un.lightRelief.value=relief
@@ -300,6 +304,7 @@ export function passageLight(layer,un){
   },
   dispose(){
    r.domElement?.removeEventListener?.('webglcontextlost',loseTargets)
+   r.domElement?.removeEventListener?.('webglcontextrestored',restoreTargets)
    scene.onBeforeRender=before;scene.remove(target)
    shadow.dispose();air.dispose();hdr?.dispose();quad.geometry.dispose();quad.material.dispose()
   }
