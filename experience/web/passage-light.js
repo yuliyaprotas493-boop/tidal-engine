@@ -214,7 +214,7 @@ export function passageLight(layer,un){
   shadow.dispose();shadow.map=shadow.mapPass=null;shadow.needsUpdate=true
   air.dispose();air.needsUpdate=true
  }
- r.domElement.addEventListener('webglcontextlost',loseTargets)
+ r.domElement?.addEventListener?.('webglcontextlost',loseTargets)
  const seen=new WeakSet()
  function feathers(o){
   if(!o.isSkinnedMesh||seen.has(o))return
@@ -299,7 +299,7 @@ export function passageLight(layer,un){
    r.setRenderTarget(null);r.render(quad,camera)
   },
   dispose(){
-   r.domElement.removeEventListener('webglcontextlost',loseTargets)
+   r.domElement?.removeEventListener?.('webglcontextlost',loseTargets)
    scene.onBeforeRender=before;scene.remove(target)
    shadow.dispose();air.dispose();hdr?.dispose();quad.geometry.dispose();quad.material.dispose()
   }
