@@ -204,7 +204,7 @@ export const landForms=`
 // ground frame. Each tuft is separate three-dimensional geometry. The grid
 // snaps to earth coordinates, not to camera pixels; no object list grows as
 // the bird travels. Non-alpine wetlands only use the herbaceous variation.
-export function understory(T,surface,un,alpine,herbage,revision){
+export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
  if(typeof herbage!=='function'||typeof revision!=='function')return ()=>{} // previous cached caller has no land mask
  const geom=new T.InstancedBufferGeometry(),vertices=[],traits=[]
  let seed=12187
@@ -315,14 +315,26 @@ export function understory(T,surface,un,alpine,herbage,revision){
    vec3 xyz=vec3(dot(en,vec2(heading.y,-heading.x)),y,-dot(en,heading));
    gl_Position=projectionMatrix*viewMatrix*vec4(xyz,1.);
   }`
- surface(geom,vertex,`varying vec3 pigment;
+ const grassMesh=surface(geom,vertex,`varying vec3 pigment;
  void main(){
   gl_FragColor=vec4(pigment,1.);
   #include <colorspace_fragment>
  }`,-1)
+ let bog=null,wetCount=0,lastWindow=null
+ function localBlades(){
+  // Only the shared 9 herbaceous triangles. Do not submit the tall flowering
+  // stem or the 6 alpine petals at mapped bog margins. No second GPU program.
+  const g=new T.InstancedBufferGeometry(),p=new Float32Array(vertices.slice(0,27*3))
+  for(let k=0;k<p.length;k+=3){p[k]*=.88;if(p[k+1]>0)p[k+1]*=.70;p[k+2]*=.88}
+  g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('organ',new T.Float32BufferAttribute(traits.slice(0,27),1))
+  const xy=new Float32Array(offsets.length),attr=new T.InstancedBufferAttribute(xy,2).setUsage(T.DynamicDrawUsage)
+  g.setAttribute('plot',attr);g.instanceCount=0
+  const m=new T.Mesh(g,grassMesh.material);m.frustumCulled=false;m.renderOrder=grassMesh.renderOrder;grassMesh.add(m)
+  return {g,xy,attr,m}
+ }
  return (dt,weather)=>{
   geom.instanceCount=un.eyeAGL.value<55&&weather?side*side:0
-  if(!geom.instanceCount)return
+  if(!geom.instanceCount){if(bog)bog.m.visible=false;return}
   const phase=un.grassPhase.value
   phase.x=un.origin.value.x*(alpine?174000:1120000)/step%512
   phase.y=un.origin.value.y*(alpine?200000:1000000)/step%512
@@ -336,6 +348,7 @@ export function understory(T,surface,un,alpine,herbage,revision){
   // Mirror the shader's float32 floor at a period seam; CPU double precision can pick a neighbour.
   const f32=Math.fround,sx=Math.floor(f32(f32(phase.x)+f32(hx)*32)),sy=Math.floor(f32(f32(phase.y)+f32(hy)*32))
   const key=cx+','+cy+','+arc+','+band+','+(sx-(cx&511))+','+(sy-(cy&511))+','+revision()
+  const fringe=!alpine&&bogWindow?.();if(fringe!==lastWindow){lastWindow=fringe;saved=''}
   if(key!==saved){
    const ex=1000/(dx*un.scaleUV.value.x),ny=1000/(dy*un.scaleUV.value.y);let at=0
    const em=step*ex,nm=step*ny,x0=cx+.5-x
@@ -359,9 +372,23 @@ export function understory(T,surface,un,alpine,herbage,revision){
      offsets[at++]=i;offsets[at++]=j
     }
    }
+   wetCount=0
+   // No new query per tuft outside the three verified ponds. At the ponds,
+   // partition the existing, already culled clumps. No roots are invented.
+   if(fringe&&at){
+    let normal=0
+    for(let z=0;z<at;z+=2){
+     const i=offsets[z],j=offsets[z+1],u=(cx+i+.5)*step/dx,v=(cy+j+.5)*step/dy
+     if(fringe(u,v)){if(!bog)bog=localBlades();bog.xy[wetCount++]=i;bog.xy[wetCount++]=j}
+     else{offsets[normal++]=i;offsets[normal++]=j}
+    }
+    at=normal
+    if(wetCount){bog.attr.clearUpdateRanges();bog.attr.addUpdateRange(0,wetCount);bog.attr.needsUpdate=true}
+   }
    visible=at/2;saved=key;if(at){tiles.clearUpdateRanges();tiles.addUpdateRange(0,at);tiles.needsUpdate=true}
   }
   geom.instanceCount=visible
+  if(bog){bog.g.instanceCount=wetCount/2;bog.m.visible=wetCount>0}
   phase.z+=Math.min(.1,dt)
   un.grassFlow.value.set(weather.windEastMps,weather.windNorthMps).multiplyScalar(.012).clampLength(0,.115)
  }

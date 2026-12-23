@@ -175,7 +175,17 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null,al
    adopt(s,a,tail,false)
   })().catch(()=>{if(!ctrl.signal.aborted){retry=performance.now()+30000;canvas.dataset.groundSurvey='regional-fallback'}}).finally(()=>{if(abort===ctrl)pending=false})
  }
- return {update, get revision(){return active?active.s.key+':'+Math.floor(8*un.publicEncoding.value.z)+(sub?sub.p.key+Math.floor(8*fit.value.w):''):''},
+ // All three currently mapped standing-water shapes in the authenticated pool window are ETAK class 40; no flowing-water bounds intersect it.
+ // The signed byte covers +/-16 metres. Only a verified pool sheet may label
+ // the near-bank *growth form* (one 1m map cell, not a surveyed species).
+ function bogRoot(u,v){
+  if(sub?.p.key!=='pool'||fit.value.w<=.98)return false
+  const {p,rg}=sub,x=(u-p.x)*p.ix,y=(v-p.y)*p.iy
+  if(x<=.02||x>=.98||y<=.02||y>=.98)return false
+  const value=rg[2*(Math.floor(y*p.H)*p.W+Math.floor(x*p.W))+1]
+  return value>=64&&value<132 // ca. 8m dry to the mapped edge; original shader still excludes open water.
+ }
+ return {update,get bogRoots(){return sub?.p.key==='pool'&&fit.value.w>.98?bogRoot:null}, get revision(){return active?active.s.key+':'+Math.floor(8*un.publicEncoding.value.z)+(sub?sub.p.key+Math.floor(8*fit.value.w):''):''},
   roots(meta){if(alpine||!active||un.publicEncoding.value.z<.75)return null
    if(!active.tested){const mask=wetRootMask(active.tail,active.s.key,meta);active.tested=true;active.roots=mask?{mask}:null}
    return active.roots},
