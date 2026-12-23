@@ -247,7 +247,56 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
   #include <colorspace_fragment>
  }`
- surface(nearGeometry,'#define VOLUME 1\n'+individual,'#define VOLUME 1\n'+crownFragment,-1)
+ const middle=surface(nearGeometry,'#define VOLUME 1\n'+individual,'#define VOLUME 1\n'+crownFragment,-1);
+ const ordinaryMiddle=middle?.material;let scanning=null,scanned=null,meshMaterial=null,invalid=false,mask=null,rampTex=null,wasHigh=false,disposed=false;
+ const tracked=new Map(), featured=new Map();let lastSelection=0;function measuredPines(on,u,v,sx,sy,yaw,pitch,roll,aspect,agl,dry){
+  if(!ordinaryMiddle||!on||globalThis.maps&&!globalThis.maps.pineSeeds){if(wasHigh){featured.clear();lastSelection=0;scanned?.idle();middle.material=ordinaryMiddle;for(const a of scanned)a.g.instanceCount=0;wasHigh=false}return}
+  if(!scanned){if(scanning||invalid)return;
+    scanning=import('./field-shape.mjs').then(m=>m.loadShape(T,surface,ordinaryMiddle,weatherDecl,canopyPass,cloudLight)).then(a=>{
+     if(disposed){a.dispose();return}scanned=a;scanned.changed=()=>inputs.redrawBed?.();rampTex=new T.DataTexture(new Uint8Array(26*max),26,max,T.RedFormat,T.UnsignedByteType);rampTex.minFilter=rampTex.magFilter=T.NearestFilter;rampTex.needsUpdate=true;meshMaterial=new T.ShaderMaterial({uniforms:{...ordinaryMiddle.uniforms,crownFade:{value:rampTex}},side:ordinaryMiddle.side,depthWrite:true,
+      vertexShader:'attribute vec2 manualMask;uniform sampler2D crownFade;varying float legacyCut;\n'+ordinaryMiddle.vertexShader.replace('int blocked=stem<13?', 'legacyCut=0.;if(((int(stem<13?manualMask.x:manualMask.y)>>(stem%13))&1)!=0){legacyCut=texelFetch(crownFade,ivec2(stem,gl_InstanceID),0).r;if(legacyCut>=.999){gl_Position=vec4(2.,2.,2.,1.);return;}}int blocked=stem<13?'),
+      fragmentShader:'varying float legacyCut;\n'+ordinaryMiddle.fragmentShader.replace('vec4 x=texture2D(woodland,tileUV);','if(legacyCut>.0001){float code=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));if(code<legacyCut)discard;}vec4 x=texture2D(woodland,tileUV);')});inputs.redrawBed?.()
+    }).catch(e=>{invalid=true;console.error('Survey optical prototype',e)});return}
+  if(!mask||mask.count<near.count){mask=new T.InstancedBufferAttribute(new Float32Array(near.count*2),2).setUsage(T.DynamicDrawUsage);nearGeometry.setAttribute('manualMask',mask)}
+  mask.array.fill(0,0,2*nearGeometry.instanceCount);for(const a of scanned)a.count=0;
+  const lookup=new Map();for(let i=0;i<nearGeometry.instanceCount;i++)lookup.set(Math.floor(near.array[4*i]*31000)+','+Math.floor(near.array[4*i+1]*28000),i);
+  const eye=inputs.eye(), view=treeFrustum(yaw,pitch,roll,aspect,Math.tan(.33),cameraPlanes);
+  const ss=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)};let mixDirty=false;scanned.begin();const stems=field.around(u,v,96);const fy=Math.cos(yaw)*Math.cos(pitch),fx=Math.sin(yaw)*Math.cos(pitch),fz=Math.sin(pitch);
+  const now=performance.now(),delta=lastSelection?Math.max(0,Math.min(.3,(now-lastSelection)/230)):1;lastSelection=now;
+  const scored=[];for(const {s,x,z} of stems){if(s.sp!==1||inputs.canopy.code(s.u,s.v)<=1)continue;
+    const mid=s.g+.5*s.H-eye,range=Math.hypot(x,z,mid);if(range<29||range>88||!treeInView(view,x,mid,z,.39*s.H,.53*s.H))continue;
+    const angular=(s.colour>=.5?.315:.461)*s.H*Math.max(.85,Math.min(1.20,5.2*s.R/s.H))/range,lod=ss(.158,.170,angular)*ss(29.,34.,range)*(1.-ss(75.,88.,range))*(1.-ss(76.,86.,agl));if(lod<.001)continue;
+    const slot=lookup.get(s.id.slice(0,s.id.indexOf(':')));if(slot===undefined)continue;const dep=x*fx-z*fy+mid*fz;
+    const score=angular*angular*lod*(.5+.5*Math.max(0,dep/range))*(featured.has(s.id)?1.15:1);
+    scored.push({s,x,z,mid,range,lod,slot,dep,score})}
+  scored.sort((a,b)=>b.score-a.score);const wanted=new Set(scored.slice(0,2).map(o=>o.s.id)),visible=new Set(scored.map(o=>o.s.id));
+  for(const [id,value] of featured){if(!visible.has(id)){featured.delete(id);continue}const next=wanted.has(id)?Math.min(1,value+delta):Math.max(0,value-delta);if(next<=0)featured.delete(id);else featured.set(id,next)}
+  for(const o of scored){if(featured.size>=2)break;if(wanted.has(o.s.id)&&!featured.has(o.s.id))featured.set(o.s.id,1)}
+  let single=!!dry&&!!view,projections=[];const sh=Math.sin(yaw),ch=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch),sr=Math.sin(roll),cr=Math.cos(roll);
+  const drawing=scored.filter(o=>featured.has(o.s.id)).sort((a,b)=>b.dep-a.dep);for(const o of drawing){const {s,x,z,mid,range,slot}=o,lod=o.lod*featured.get(s.id);
+    const cs=Math.cos(s.phase),sn=Math.sin(s.phase),sw=s.H*Math.max(.85,Math.min(1.20,5.2*s.R/s.H));const ex=(-x*cs+z*sn)/sw,ez=(x*sn+z*cs)/sw,dy=(eye-s.g)/s.H-.5;
+    const az=(Math.atan2(ez,ex)/(.25*Math.PI)+8)%8,el=Math.max(0,Math.min(2,Math.atan2(dy,Math.hypot(ex,ez))/.5410521)),off=s.colour>=.5?24:0;
+    let st=tracked.get(s.id);if(!st){st={current:null,from:null,start:now-300,seen:now};tracked.set(s.id,st)}st.seen=now;
+    const old=st.current,ia=old==null?Math.round(az)%8:old%8,ie=old==null?Math.round(el):Math.floor((old-off)/8),da=((az-ia+12)%8)-4,de=el-ie;
+    const want=off+8*(Math.abs(de)>.58?Math.round(el):ie)+(Math.abs(da)>.58?(Math.round(az)%8):ia),part=[];
+    let A=old!==null?scanned.face(old):null,B=want===old?A:scanned.face(want);
+    if(B&&want!==old&&now-st.start>240){st.from=A?old:null;st.current=want;st.start=now;}
+    const progress=ss(0,230,now-st.start);
+    if(progress>=1)st.from=null;
+    if(st.from!==null){let F=scanned.face(st.from);if(F&&F.count<160)part.push([F,1-progress])}
+    if(st.current!==null){let C=scanned.face(st.current);if(C&&C.count<160)part.push([C,progress])}
+    let cur=0;for(const [a,weight] of part){const n=a.count,next=cur+lod*weight;a.attrs[0].setXYZW(n,x,s.g,z,s.phase);a.attrs[1].setXYZW(n,s.H,sw,s.colour,s.phase-.79*s.k-.65*s.colour);a.attrs[2].setXYZW(n,...s.arc);a.attrs[3].setXY(n,cur,next);a.count++;cur=next}
+    if(cur>0&&single){if(part.length!==1||cur<.999)single=false;else{const a=part[0][0],h=a.hull,r=[Infinity,-Infinity,Infinity,-Infinity,Infinity,-Infinity,a];for(let i=0;i<h.length;i+=3){const xx=x+(cs*h[i]-sn*h[i+2])*sw,yy=s.g-eye+h[i+1]*s.H,zz=z-(sn*h[i]+cs*h[i+2])*sw,d=xx*sh*cp+yy*sp-zz*ch*cp;if(d<.1){single=false;break}const e=(xx*(ch*cr-sh*sp*sr)+yy*cp*sr+zz*(sh*cr+ch*sp*sr))/d,n=(xx*(-ch*sr-sh*sp*cr)+yy*cp*cr+zz*(-sh*sr+ch*sp*cr))/d;r[0]=Math.min(r[0],e);r[1]=Math.max(r[1],e);r[2]=Math.min(r[2],n);r[3]=Math.max(r[3],n);r[4]=Math.min(r[4],d);r[5]=Math.max(r[5],d)}projections.push(r)}}
+    if(cur>0){mask.array[2*slot+(s.k>=13)]|=1<<(s.k%13);const index=slot*26+s.k,q=Math.round(cur*255);if(rampTex.image.data[index]!==q){rampTex.image.data[index]=q;mixDirty=true}}
+
+  }
+  for(const [id,v] of tracked)if(now-v.seen>3500)tracked.delete(id);if(mixDirty)rampTex.needsUpdate=true;upload(mask,2*nearGeometry.instanceCount);middle.material=meshMaterial;wasHigh=true;
+  // Never reorder crossing relief, the dual-face transition, precipitation or near-plane contacts.
+  if(single&&projections.length===2){const [a,b]=projections,overlap=a[1]+.003>b[0]&&b[1]+.003>a[0]&&a[3]+.003>b[2]&&b[3]+.003>a[2];if(overlap&&!(a[4]>b[5]+.05||b[4]>a[5]+.05))single=false}
+  for(const a of scanned){a.mesh.visible=!single;a.fringe.material.uniforms.opticsFringe.value=single?2:1;a.fringe.renderOrder=0;a.g.instanceCount=a.count;for(const t of a.attrs)upload(t,t.itemSize*a.count)}
+  if(single&&projections.length===2&&projections[0][6]!==projections[1][6]){const [a,b]=projections;(a[4]+a[5]>b[4]+b[5]?a:b)[6].fringe.renderOrder=-1}
+  if(globalThis.__crownReceipt&&typeof document!=='undefined')document.querySelector('canvas').dataset.crownOrder=String(single);scanned.finish();if(globalThis.__crownReceipt&&typeof document!=='undefined'){const d=document.querySelector('canvas').dataset;d.crownGeometry=scanned.filter(a=>a.count).map(a=>a.count+':'+a.tri).join(',');d.crownPending=String(scanned.pending);d.crownFaces=JSON.stringify(scanned.map(a=>[a.key,a.count]));}
+ }
  // One small, physical near canopy. Stems, boughs, and foliage sprays all
  // occupy different XYZ positions; there is no tree-sized surface at the eye.
  const nearStem=new T.InstancedBufferAttribute(new Float32Array(26*64*4),4)
@@ -457,7 +506,7 @@ if(sp>.78){
   upload(positions,2*far);upload(near,4*used)
   return used
  }
- return {positions,update,field,closeGeom,foliageWind,disposeWind,rootBed:inputs.canopy?(un=>makeRootBed(T,un,field,inputs)):null}
+ return {positions,update,measuredPines,disposePines(){disposed=true;scanned?.dispose();rampTex?.dispose();meshMaterial?.dispose()},field,closeGeom,foliageWind,disposeWind,rootBed:inputs.canopy?(un=>makeRootBed(T,un,field,inputs)):null}
 }
 
 // Cached ground irradiance from this forest's actual rendered stem sites and

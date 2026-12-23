@@ -468,6 +468,21 @@ fn depth_view(dev:&Device,w:u32,h:u32)->TextureView {
         })
         .create_view(&Default::default())
 }
+impl GroundPass {
+    fn add_map(&mut self, width: u32, height: u32, srgb: bool, src: bird::Source) -> Result<i32, JsValue> {
+        self.bird
+            .get_or_insert_with(|| {
+                bird::Bird::new(
+                    &self.dev,
+                    self.format,
+                    &self.module,
+                    &self.uniform,
+                    &self.sampler,
+                )
+            })
+            .image(&self.dev, &self.q, width, height, srgb, src)
+    }
+}
 #[wasm_bindgen]
 impl GroundPass {
     pub fn close(&self) { self.dev.destroy(); }
@@ -493,17 +508,10 @@ impl GroundPass {
         srgb: bool,
         rgba: &[u8],
     ) -> Result<i32, JsValue> {
-        self.bird
-            .get_or_insert_with(|| {
-                bird::Bird::new(
-                    &self.dev,
-                    self.format,
-                    &self.module,
-                    &self.uniform,
-                    &self.sampler,
-                )
-            })
-            .image(&self.dev, &self.q, width, height, srgb, rgba)
+        self.add_map(width, height, srgb, bird::Source::Bytes(rgba))
+    }
+    pub fn bird_upload(&mut self, width: u32, height: u32, srgb: bool, write: &js_sys::Function) -> Result<i32, JsValue> {
+        self.add_map(width, height, srgb, bird::Source::Writer(write))
     }
     pub fn bird_part(
         &mut self,

@@ -46,7 +46,12 @@ export async function loadHero(render,prepared){
   if(maps.has(t.image))return maps.get(t.image)
   const c=new OffscreenCanvas(t.image.width,t.image.height),ctx=c.getContext('2d',{willReadFrequently:true})
   if(t.flipY){ctx.translate(0,c.height);ctx.scale(1,-1)}ctx.drawImage(t.image,0,0)
-  const bytes=new Uint8Array(ctx.getImageData(0,0,c.width,c.height).data.buffer);const id=render.bird_map(c.width,c.height,srgb,bytes);c.width=c.height=1;maps.set(t.image,id);return id
+  const w=c.width,h=c.height,bytes=ctx.getImageData(0,0,w,h).data;c.width=c.height=1
+  // Keep the original GPU write and byte order without copying this decoded image through the WASM heap.
+  const id=typeof render.bird_upload==='function'?render.bird_upload(w,h,srgb,(queue,texture)=>{
+   queue.writeTexture({texture},bytes,{bytesPerRow:w*4},[w,h])
+  }):render.bird_map(w,h,srgb,new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength))
+  maps.set(t.image,id);return id
  }
  let tris=0;for(const g of source.primitives){const m=source.materials[g.material]
   if(m.alpha!=='OPAQUE'||m.metalness>0||!m.doubleSided||m.roughnessTexture||m.occlusionTexture||m.emissiveTexture)throw Error('Public subject changed: revalidate PBR inputs')

@@ -1961,6 +1961,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const woodWeather=!steady&&publicTeaching&&!alpine&&(p.displayMode==='detail'||p.displayMode==='large')?weather:null;
   const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h,rootFloorReady,!!woodWeather)
   // Simulation weather belongs to the public lesson. Time is unscaled visual seconds.
+  trees.measuredPines?.(publicTeaching&&!alpine&&canopy?.active&&(p.displayMode==='detail'||p.displayMode==='large')&&clearance<86&&canopy.code(un.origin.value.x,un.origin.value.y)>0,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,heading+look,pitch,roll,w/h,clearance,!weather?.rainMmH)
   trees.foliageWind?.(woodWeather,dt)
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
@@ -2047,7 +2048,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,
   dispose(){
-  disposed=true;walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();trees.disposePines?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

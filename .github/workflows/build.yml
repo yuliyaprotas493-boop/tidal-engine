@@ -173,6 +173,9 @@ jobs:
             experience/web/riisa-*-1m.bin.gz
             experience/web/tatra-cover-2021.bin.gz
             experience/web/tree-sites.mjs
+            experience/web/field-shape.mjs
+            experience/web/pine-project-worker.js
+            experience/web/seed-views/*
             experience/web/wood-roof-mask.mjs
             experience/web/trunk-space.mjs
             experience/web/forest-pilot.mjs
