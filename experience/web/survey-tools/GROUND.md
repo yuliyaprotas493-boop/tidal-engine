@@ -29,3 +29,12 @@ Fetch the [official 1:10,000 sheet index](https://geoportaal.maaruum.ee/docs/Ava
     node "$TOOLS/bake_wet_roots.mjs" "$OUTPUT"
 
 A live WFS may change since extraction; inspect changes rather than silently replacing a pinned source. The optional mask is rebuilt from the same project's already-shipped tree atlas. A change in that atlas invalidates the mask alignment and must be reviewed.
+
+## Two low-flight bank windows (public Riisa)
+The open bog pond and the river bend are fixed 256 × 256 cell windows (about 1 m per cell) within the 5 m survey. Source, licence, precise bounds, packed checksums and validation against the public GIS data are in `bank-sources.json`. R is bare-earth EH2000 height; G is the signed distance to a mapped water boundary, **not** measured water depth or a historical water level. The survey does not identify individual stems or animals.
+
+Each file is requested only during nearby, low public flight (the authored daylight habitat exercise or hand flight). Missing/corrupt bytes, an inaccessible hash checker, private replay and portable teaching packs without those files keep the 5 m or regional ground. The file names are fixed: no player position is sent to an external service. Only the explicitly requested Riisa portable pack embeds them. Coverage edges and the climb to the parent layer blend; terrain, ground-clearance, water classification and the trailing eye use the shared geographic samples. Native WebGPU presently uses the published 5 m sheet; no 1 m claim is made for it.
+
+To regenerate offline, supply the official 53852 1 m EH2000 GeoTIFF as `53852-full.tif` plus the two ETAK GeoJSON layers named in `bank-sources.json`, then run `python3 bake_banks.py <source-directory>` (GDAL, SciPy, NumPy). It writes only two small derived tiles and a receipt; do not publish the source raster or private tracks.
+
+In one public simulated crossing of about 72 m, the 1 m source rose 5.90 m under the bird. Subtracting the independently sampled official GeoTIFF from simulated altitude gave a minimum 6.72 m clearance (28 frames); the largest difference between the displayed ground and the source on this steep bank was 0.16 m. No hard lift occurred. This single run does not define global accuracy or water level.

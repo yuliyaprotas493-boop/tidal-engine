@@ -1222,7 +1222,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const groveCover=(u,v)=>canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
  let canopyRevision=0
  let terrainRevision=''
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?(canvas.dataset.bankDetail?publicCover:studyAt):null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
     cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&groveCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
  // A previous cached woodland module can still draw every tree: only omit
@@ -1329,7 +1329,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
   rootFloor?.release();
-  survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);sampleField(p.lon,p.lat,p.inspectFrame===true);street.update(p)
+  survey.update(p.lon,p.lat,p.inspectFrame===true,p.manual?p.altitude:p.habitatCamera?72+sampleFloor((p.lon-15)/18,(p.lat-51)/9):NaN);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);sampleField(p.lon,p.lat,p.inspectFrame===true);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density

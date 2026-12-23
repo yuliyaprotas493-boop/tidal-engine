@@ -70,6 +70,9 @@ if terrain_args:
     from offline_images import site_photo
     k=terrain_args[0];maps[k+'Ground']=uri((web/(k+'-ground.bin.gz')).read_bytes(),'application/gzip')
     maps['sitePhoto']=site_photo(web,k,public)
+    if public and k=='riisa':
+        for patch in ('pool','bend'):
+            maps[patch+'Relief']=uri((web/('riisa-'+patch+'-1m.bin.gz')).read_bytes(),'application/gzip')
     if public and k=='riisa':maps['rootBedMaterial']=uri((web/'riisa-forest-duff.webp').read_bytes(),'image/webp')
 if public:
     maps['meadowRaptor']=uri((web/'wildlife/rough-legged-hawk.glb.gz').read_bytes(),'application/gzip')
