@@ -56,6 +56,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   }
   key.onpointerup=key.onpointercancel=key.onlostpointercapture=e=>ids.delete(e.pointerId)
  }
+ // Both world-space solvers must understand EN wind; mixed cache generations stay in still air.
+ function setChallengeAir(w){
+  if(!demo||!playingGame||pilotStep.airTransport!==1||wild?.airTransport!==1)return
+  pilot.airMass=w?.source==='teaching-simulation'&&Number.isFinite(w.windEastMps)&&Number.isFinite(w.windNorthMps)?w:null
+ }
  function takeControl(on,drawn=false){
   if(!drawn)clearHeld()
   if(on){
@@ -73,6 +78,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(!Number.isFinite(altitude))return
    pilot={lat:p.lat,lon:p.lon,yaw:p.yaw,bank:0,elapsed:0,speed:20,altitude}
    wild=createWildFlock(pilot);flockView=null;look.clear();driveAim=null
+   if(playingGame&&demo&&pilotStep.airTransport===1&&wild.airTransport===1)setChallengeAir(teachingWeather(p.lat,p.lon,ms,p.sun?.up,true))
    touring=false
    scaleMap(true)
   }else{pilot=wild=flockView=null;look.clear();assistId=null}
@@ -284,7 +290,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  function play(on){if(on&&(recovering||world?.kind==='recovery-chart'))return;if(!on)unlock();clearHeld();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   if(!intro.hidden||recovering||!render)return
-  const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
+  const step=running&&!document.hidden?clock.read(now,playingGame&&pilot ? .25 : Infinity):{travel:0,seconds:0}
   const asked=handoff.pending?.route===route&&handoff.pending?.stamp===Math.round(ms)
   if(asked)step.travel=step.seconds=0
   const simDt=pilot?Math.min(.25,step.seconds):step.seconds
@@ -329,6 +335,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(habitat&&!pilot)p.habitatCamera=true
    if(valley&&!pilot)p.meadowCamera=true
    p.weather=teachingWeather(p.lat,p.lon,p.ms,p.sun?.up,demo)
+   // One locally uniform public challenge air mass, shared by all eight birds next tick.
+   // With mixed cached modules fly still air on BOTH sides rather than separating the player.
+   if(pilot&&playingGame)setChallengeAir(p.weather)
    if(demo&&view===screen)score.scene(p.sun?.up,!!pilot?['member','leader'].includes(flockView?.role):companions,((p.ms/3600000+p.lon/15)%24+24)%24)
    if(playingGame)game.paint(p,simDt,(ms-start)/(end-start),running)
    lighting.hidden=!(playingGame&&demo&&view===screen&&!localFile)

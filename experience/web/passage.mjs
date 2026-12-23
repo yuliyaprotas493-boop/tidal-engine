@@ -118,9 +118,13 @@ export function flightClock(rate){
    rate=value
   },
   reset(){last=null;travel=seconds=0},
-  read(now){
+  read(now,flightLimit=Infinity){
    advance(now)
-   const step={travel,seconds:Math.min(seconds,1)}
+   // A playable challenge must not finish while its pilot/companions are waiting for the GPU.
+   // Scale the already rate-weighted travel, including any mid-frame rate change. Unbounded
+   // callers keep exact wall-time playback for the scientific timeline and authored tours.
+   const handled=Math.min(seconds,flightLimit)
+   const step={travel:handled===seconds?travel:travel*(handled/seconds),seconds:Math.min(handled,1)}
    travel=seconds=0
    return step
   }
