@@ -39,20 +39,23 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
  const manual=$('manualFlight'),readout=$('manualStats'),held=new Set()
  let pilot=null,wild=null,flockView=null,lastBearing=0,assistId=null,freeAz=null,freePitch=null,priorAim=null,driveAim=null
+ const pads=new Map(),steering={has:code=>held.has(code)||!!pads.get(code)?.ids.size}
+ function releaseDrag(){const id=drag?.id;drag=null;if(id!=null&&screen.hasPointerCapture(id))screen.releasePointerCapture(id)}
  function freelook(){return held.has('AltLeft')||held.has('AltRight')}
- function clearHeld(){if(freelook()){unhold('AltLeft');unhold('AltRight')}held.clear();freeAz=freePitch=priorAim=null}
+ function clearHeld(){if(freelook()){unhold('AltLeft');unhold('AltRight')}held.clear();releaseDrag();for(const {key,ids} of pads.values()){for(const id of ids)if(key.hasPointerCapture(id))key.releasePointerCapture(id);ids.clear()}freeAz=freePitch=priorAim=null}
  function unhold(code){const was=freelook();held.delete(code);if(was&&!freelook()){if(pilot&&freeAz!==null){look.restore(freeAz,freePitch,rig.camera.range);driveAim=priorAim}freeAz=freePitch=null}}
  const look=sight(),reticle=$('flightReticle')
  for(const key of $('manualPad').querySelectorAll('button')){
+  const ids=new Set();pads.set(key.dataset.steer,{key,ids})
   key.onpointerdown=e=>{
    e.preventDefault()
    key.setPointerCapture(e.pointerId)
-   look.release();assistId=null;held.add(key.dataset.steer)
+   look.release();assistId=null;ids.add(e.pointerId)
   }
-  key.onpointerup=key.onpointercancel=key.onlostpointercapture=()=>held.delete(key.dataset.steer)
+  key.onpointerup=key.onpointercancel=key.onlostpointercapture=e=>ids.delete(e.pointerId)
  }
  function takeControl(on){
-  held.clear()
+  clearHeld()
   if(on){
    if(pilot)return
    const p=route.at(ms)
@@ -278,8 +281,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(assistId!==null&&assistId!==look.target)assistId=null
    const focus=assistId===null?null:flockView?.slots.find(o=>o.id===assistId)
    const nearForest=world?.moveForest&&Number.isFinite(pilot.clearance)&&pilot.clearance<74,prior=nearForest?{lat:pilot.lat,lon:pilot.lon,altitude:pilot.altitude}:null
-   pilotStep(pilot,held,simDt,alpine,flockView?.role==='leader'?null:focus,driveAim,freelook())
-   if(prior&&simDt>0){const turn=(held.has('KeyD')||held.has('ArrowRight')?1:0)-(held.has('KeyA')||held.has('ArrowLeft')?1:0),m=world.moveForest(prior,pilot,simDt,{publicFreeFlight:demo,turning:turn});if(m.avoid||m.contacts.length){recoverGround(pilot,null,m.pose.speed);pilot.lat=m.pose.lat;pilot.lon=m.pose.lon;pilot.altitude=m.pose.altitude;pilot.yaw=m.pose.yaw}}
+   pilotStep(pilot,steering,simDt,alpine,flockView?.role==='leader'?null:focus,driveAim,freelook())
+   if(prior&&simDt>0){const turn=(steering.has('KeyD')||steering.has('ArrowRight')?1:0)-(steering.has('KeyA')||steering.has('ArrowLeft')?1:0),m=world.moveForest(prior,pilot,simDt,{publicFreeFlight:demo,turning:turn});if(m.avoid||m.contacts.length){recoverGround(pilot,null,m.pose.speed);pilot.lat=m.pose.lat;pilot.lon=m.pose.lon;pilot.altitude=m.pose.altitude;pilot.yaw=m.pose.yaw}}
    flockView=wild.step(pilot,simDt,look.target,world?.flockGround,world?.flockTimber)
    // Challenge time has its own simulated itinerary; free flight never edits the research/teaching clock.
    if(playingGame)ms=Math.min(end,ms+step.travel)
@@ -411,7 +414,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   cameraTime=performance.now()
   if(!running)redraw()
  }
- let clickStart=null,wasDrag=false,wasLocked=false,releasedAt=-Infinity,releasingUI=false,captureAt=-Infinity
+ let wasDrag=false,wasLocked=false,releasedAt=-Infinity,releasingUI=false,captureAt=-Infinity
  function capture(){captureAt=performance.now();if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||!matchMedia('(pointer:fine)').matches)return;try{screen.requestPointerLock?.()?.catch?.(()=>{})}catch{}}
  function unlock(){if(document.pointerLockElement===screen){releasingUI=true;document.exitPointerLock?.()}}
  document.addEventListener('pointerlockchange',()=>{
@@ -432,20 +435,22 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   custom()
  }
  screen.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0||document.pointerLockElement===screen)return
-  screen.focus();drag={x:e.clientX,y:e.clientY};clickStart=drag;wasDrag=false
+  // The first contact on the canvas owns the view, even when a pad finger is primary.
+  if(drag||e.button!==0||document.pointerLockElement===screen)return
+  screen.focus();drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};wasDrag=false
   screen.setPointerCapture(e.pointerId)
  }
  screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{
-  if(e.isPrimary)drag=null
+  if(drag?.id===e.pointerId)drag=null
  }
  screen.onpointermove=e=>{
-  if(!e.isPrimary||!intro.hidden||!help.hidden||!map.hidden)return
-  const at={x:e.clientX,y:e.clientY}
+  if(!intro.hidden||!help.hidden||!map.hidden)return
   // A cursor warped to the centre on entry may report its entire previous screen offset as movement.
-  if(document.pointerLockElement===screen){if(performance.now()-captureAt<150&&(Math.abs(e.movementX)>screen.clientWidth*.1||Math.abs(e.movementY)>screen.clientHeight*.1))return;moveSight(e.movementX,e.movementY);return}
-  if(drag&&clickStart&&Math.hypot(at.x-clickStart.x,at.y-clickStart.y)>4)wasDrag=true
-  if(drag){moveSight(at.x-drag.x,at.y-drag.y);drag=at;return}
+  if(document.pointerLockElement===screen){if(e.pointerType!=='mouse')return;if(performance.now()-captureAt<150&&(Math.abs(e.movementX)>screen.clientWidth*.1||Math.abs(e.movementY)>screen.clientHeight*.1))return;moveSight(e.movementX,e.movementY);return}
+  if(drag?.id!==e.pointerId)return
+  const x=e.clientX,y=e.clientY
+  if(Math.hypot(x-drag.startX,y-drag.startY)>4)wasDrag=true
+  moveSight(x-drag.x,y-drag.y);drag.x=x;drag.y=y
   // An unlocked pointer is a UI cursor. Moving it to a button never tilts the horizon.
  }
  screen.onwheel=e=>{
