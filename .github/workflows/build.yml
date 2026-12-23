@@ -66,7 +66,8 @@ jobs:
         run: |
           set -euo pipefail
           node --test tests/*.test.js experience/web/survey-tools/test-riisa-stream.mjs
-          python3 -m pip install --quiet numpy pillow
+          python3 -m pip install --quiet numpy pillow scipy
+          python3 experience/web/survey-tools/verify_woodland_views.py
           python3 experience/web/verify_map_encodings.py
           python3 experience/web/check_tatra.py
           python3 experience/atlas/tools/test_bounce.py

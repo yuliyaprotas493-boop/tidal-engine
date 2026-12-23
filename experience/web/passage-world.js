@@ -27,7 +27,8 @@ import {standSurvey,STAND} from './stand-survey.mjs'
 import * as woodlandOptics from './passage-woodland.js'
 const {drawWoodland}=woodlandOptics
 import * as T from 'three'
-import {makeChaseArm,projectWorldOffset} from './passage-camera.js'
+import * as cameraTools from './passage-camera.js'
+const {makeChaseArm,projectWorldOffset}=cameraTools
 import {FlightLayer} from '../flight-studio/flock.js'
 // Optional near detail never blocks the first scene: the old far flock
 // is used until both the optional module and compact index table are ready.
@@ -777,7 +778,10 @@ void main(){
  // crown response. Metre-scale relief never edits the flight height sampler.
  reliefPoint.y+=(1.-valley.y)*roadProfile+(1.-water)*forest*landBand(.020,footprintKm)*
                 (.00075*(roughTree-.4)+measuredLand*.0011*signal);
- vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
+ vec3 faceNormal=cross(dFdx(reliefPoint),dFdy(reliefPoint));
+ // A subpixel far triangle can have coincident height derivatives at a viewport edge.
+ // Zero area carries no slope; use local up before blending the surveyed normal.
+ vec3 normal=normalize(any(notEqual(faceNormal,vec3(0.)))?faceNormal:vec3(0.,1.,0.));
  if(normal.y<0.)normal=-normal;
  if(measuredSlope.z>.001){
   vec3 nm=normalize(vec3(measuredSlope.x,measuredSlope.z,measuredSlope.y));
@@ -1487,7 +1491,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const alpCover=landModules.alpineCover?.(T,un,canvas,alpine&&publicTeaching,mapReady)||
    {sample:()=>0,update(){},dispose(){}}
  const survey=surveyGround(T,un,canvas,publicTeaching,mapReady,cpu,alpine)
- un.vertical={value:alpine?2805:510};un.handNear={value:0}
+ un.vertical={value:alpine?2805:510};un.handNear={value:0};un.nearFan={value:new T.Vector2()}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.marineSlope={value:new T.Vector4(1,0,.012,.012)};un.marineBeam={value:new T.Vector3(1,1,1)};
  un.meadowScreen={value:360};un.meadowMonth={value:-2};un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
@@ -1614,6 +1618,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  surface(floorGeometry,`
  varying vec3 v;
  ${alpine?'':'varying vec3 measuredSlope; varying float ridgeShade,skyOpening;'}
+ uniform vec2 nearFan;
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
@@ -1626,6 +1631,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }
   float r=mix(.02,.00035,handNear)+rangeKm;
   float margin=mix(.95,.040,handNear);
+  // Re-use the forward fan vertices: project its near strip under a descending view.
+  // Leave far spacing and the ordinary horizontal projection unchanged.
+  if(nearFan.x>0.||nearFan.y>0.){
+   float f=1.-smoothstep(0.,max(.080,2.5*(nearFan.x+nearFan.y)),rangeKm);
+   r-=nearFan.x*f;margin+=nearFan.y*f;
+  }
   vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+margin,r*.45)+position.z*margin,r);
   vec2 st=mapUV(p);
   float h=groundHeight(st,p)*.001;
@@ -1971,6 +1982,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   un.pitch.value=pitch
   const f=Math.tan(.66/2)
   un.optics.value.set(f*w/h,f)
+  // Same bank, true FOV and eye as the actual third-person view. An older
+  // cached camera module safely leaves the new uniform at its original zero.
+  if(publicTeaching&&p.weather&&Number.isFinite(p.visualClearanceM)){
+   cameraTools.fitGroundFan?.(un.nearFan.value,pitch,roll,f*w/h,f,p.visualClearanceM,un.handNear.value);
+  }else un.nearFan.value.set(0,0);
   if(publicTeaching&&!alpine)nearby.update(u,v,dt)
   if(publicTeaching&&!alpine)study.update(p.lon,p.lat,Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y)),dt,p.inspectFrame===true)
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,

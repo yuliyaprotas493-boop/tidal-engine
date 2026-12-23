@@ -78,3 +78,22 @@ export function passageLens(){
   out[14]=-2*90000*.08/(90000-.08);return out
  }
 }
+
+
+// Keep the ends of the downward-facing frustum on the terrain mesh. Values
+// returned are render-only offsets in km, never heights or collision inputs.
+export function fitGroundFan(out,pitch,roll,fx,fy,height,hand){
+ if(pitch>=-.35)return out.set(0,0);
+ const near=20*(1-hand)+.35*hand,margin=950*(1-hand)+40*hand;
+ const cp=Math.cos(pitch),sp=Math.sin(pitch),cr=Math.cos(roll),sr=Math.sin(roll);
+ // A guard on either side of the local floor tolerates descending/rising terrain;
+ // no new surface query is made. A lower surface needs more width, not more altitude.
+ const lo=Math.max(0,height*.52-2),hi=height*1.65+5;let front=near,extra=0;
+ for(let i=0;i<4;i++){
+  const sx=i&1?fx:-fx,sy=i&2?fy:-fy,x=sx*cr-sy*sr,y=sx*sr+sy*cr;
+  const down=-sp-cp*y;if(down<=.02)continue;
+  const z=(cp-sp*y)/down;front=Math.min(front,z*(z<0?hi:lo)-.20);
+  extra=Math.max(extra,2*hi*(Math.abs(x)/down-z*fx*1.17)-margin+2);
+ }
+ return out.set(Math.max(0,near-front)*.001,Math.max(0,extra)*.001);
+}
