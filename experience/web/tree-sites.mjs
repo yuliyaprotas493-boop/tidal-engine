@@ -41,7 +41,7 @@ export function calcStems(u,v,o){
   const H=tall*sZ*normByte(meta[a+2]),R=radius*s.span*sZ*normByte(meta[a+4]),sp=Math.round(2*normByte(meta[a+5])),v2=normByte(meta[a+6])
   if(!(H>.2&&R>.005))continue
   const arcAt=(150+26*s.atlas+k)*4
-  stems.push({u:U,v:V,g:floor(U,V)-.37,H,R,sp,phase:s.angle+.79*k+.65*v2,colour:v2,id:i+','+j+':'+k,k,
+  stems.push({u:U,v:V,g:floor(U,V)-.37,H,R,sp,standAngle:s.angle,phase:s.angle+.79*k+.65*v2,colour:v2,id:i+','+j+':'+k,k,
    arc:[0,1,2,3].map(q=>normByte(meta[arcAt+q]))})
  }
  return stems

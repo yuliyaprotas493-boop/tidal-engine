@@ -208,7 +208,7 @@ export const landForms=`
 // ground frame. Each tuft is separate three-dimensional geometry. The grid
 // snaps to earth coordinates, not to camera pixels; no object list grows as
 // the bird travels. Non-alpine wetlands only use the herbaceous variation.
-export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
+export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeGround,ridgeSun){
  if(typeof herbage!=='function'||typeof revision!=='function')return ()=>{} // previous cached caller has no land mask
  const geom=new T.InstancedBufferGeometry(),vertices=[],traits=[]
  let seed=12187
@@ -245,6 +245,9 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
   tex.format===T.RGFormat&&tex.type===T.UnsignedByteType&&tex.magFilter===T.LinearFilter&&
   tex.wrapS===T.RepeatWrapping&&tex.wrapT===T.RepeatWrapping&&!tex.flipY?img.data:null
  const rad2=new Float32Array(256),rows=[];
+ let ridge=null;const canShade=alpine&&ridgeGround&&typeof ridgeSun==='function';
+ if(alpine)un.herbDirect={value:new T.Vector3()};
+
  const meadowKeep=alpine?Uint8Array.from({length:256},(_,i)=>{
   const m=Math.min(1,Math.max(0,(i/255-.195)/(.76-.195)));
   return Math.min(255,Math.ceil(255*(.37+.63*m*m*(3-2*m)))+3);
@@ -273,14 +276,14 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
  un.sedgeSeason={value:0};un.meadowMonth??={value:-2};un.meadowScreen??={value:360}
  const vertex=(wet=false)=>`
   ${wet?'uniform float sedgeSeason;':''}
-  ${alpine?'uniform float meadowMonth,meadowScreen;':''}
+  ${alpine?'uniform float meadowMonth,meadowScreen;uniform vec3 herbDirect;':''}
   attribute vec2 plot;
   attribute float organ;
   uniform vec3 grassPhase;
   uniform vec2 grassFlow;
   varying vec3 pigment;
   void main(){
-   vec2 cell=floor(grassPhase.xy+heading*32.)+plot;
+   vec2 cell=floor(grassPhase.xy+heading*32.)+${alpine?'vec2(floor(plot.x),plot.y)':'plot'};
    vec2 texUV=(mod(cell,512.)+.5)/512.;
    vec2 seed=textureLod(grainMap,texUV,0.).rg;
    float angle=6.283185*seed.r;
@@ -363,6 +366,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
     vec2 light=world(vec2(sun.x,-sun.z));float nd=.41+.38*abs(dot(face,light));
     pigment*=.93+yr*.25+daylight*yr*(.18+.32*nd);
    `:''}
+   ${alpine?'pigment*=1.-herbDirect*(fract(plot.x)*(512./255.));':''}
    pigment*=1.-.51*cloudLoss(uv,ground*.001,sun);
    if(vertical>600.){
     vec2 offset=(st-contactOrigin)*vec2(174.,200.)/2.56+.5;
@@ -428,7 +432,19 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
   if(grain&&h!==band){band=h;thresholds(h)}
   // Mirror the shader's float32 floor at a period seam; CPU double precision can pick a neighbour.
   const f32=Math.fround,sx=Math.floor(f32(f32(phase.x)+f32(hx)*32)),sy=Math.floor(f32(f32(phase.y)+f32(hy)*32))
-  const key=cx+','+cy+','+arc+','+band+','+(sx-(cx&511))+','+(sy-(cy&511))+','+revision()
+  let token=0;
+  if(canShade&&weather.source==='teaching-simulation'&&un.meadowMonth.value>=0&&un.publicEncoding.value.z>.999&&un.sun.value.y>.025&&meadowFootprint(cx,cy,step,side/2)){
+    ridge??=meadowRidge(ridgeGround);
+    const a=un.sun.value,c=un.cloudSun.value,scale=un.scaleUV.value;
+    const normalized=c.x||c.y?Math.hypot(c.x,c.y):1,horiz=Math.sqrt(Math.max(0,1-a.y*a.y));
+    token=ridge.prepare(cx,cy,a.y,c.x/normalized*horiz,c.y/normalized*horiz,scale.x,scale.y);
+    // Direct/open totals use the existing terrain's directional and sky terms;
+    // clouded conditions reduce the direct fraction; indirect sky stays on.
+    const direct=a.y*ridgeSun(weather,un.eye.value-un.eyeAGL.value);
+    const e=.90,dc=un.herbDirect.value;
+    dc.set(1.56*direct/(.193*e+1.56*direct),1.411*direct/(.272*e+1.411*direct),1.22*direct/(.432*e+1.22*direct));
+  }else if(alpine)un.herbDirect.value.set(0,0,0)
+  const key=token+','+cx+','+cy+','+arc+','+band+','+(sx-(cx&511))+','+(sy-(cy&511))+','+revision()
   const fringe=!alpine&&bogWindow?.();if(fringe!==lastWindow){lastWindow=fringe;saved=''}
   if(key!==saved){
    sedgeCount=0
@@ -456,7 +472,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
       if(codes[c]>meadowKeep[mass])continue;
      }
      if(habitat===90&&!(fringe&&fringe((cx+i+.5)*step/dx,v))){if(((cx+i)&1)||((cy+j)&1))continue;if(!sedge)sedge=wetBlades();sedge.xy[sedgeCount++]=i;sedge.xy[sedgeCount++]=j;continue}
-     offsets[at++]=i;offsets[at++]=j
+     offsets[at++]=i+(token&&(habitat===91||habitat===92)?ridge.packed((cx+i+.5)*step,(cy+j+.5)*step):0);offsets[at++]=j
     }
    }
    if(sedgeCount){sedge.attr.clearUpdateRanges();sedge.attr.addUpdateRange(0,sedgeCount);sedge.attr.needsUpdate=true}
@@ -536,12 +552,58 @@ export function meadowGrass(u,v,published){
   }
   const ix=Math.floor(i),iy=Math.floor(j),mask=b[5][iy*W+ix];
   if(!mask)return false;
-  if(mask===511)return i>=1&&j>=1&&i<W-1&&j<H-1?91:true;
+  if(mask===511)return i>=1&&j>=1&&i<W-1&&j<H-1?91:92;
   const fx=i-ix,fy=j-iy,dx=(fx+.5)%1,dy=(fy+.5)%1,n=Number(fx>=.5)+3*Number(fy>=.5);
   let f=(((mask>>n)&1)*(1-dx)+((mask>>(n+1))&1)*dx)*(1-dy)+(((mask>>(n+3))&1)*(1-dx)+((mask>>(n+4))&1)*dx)*dy;
   f=Math.max(0,Math.min(1,(f-.50)/.50));f=f*f*(3-2*f);
   // Stable in the full ground frame and identical when turning or revisiting.
   let h=Math.imul(Math.floor(u*174000/.49),374761393)^Math.imul(Math.floor(v*200000/.49),668265263);h=Math.imul(h^(h>>>13),1274126177);
-  return (h>>>0)/4294967296<f;
+  return (h>>>0)/4294967296<f?92:false;
  }return null;
+}
+
+// Same eight geographic ground rays as the public alpine terrain's direct light.
+// Only the fractional part of the existing instance offset carries the result.
+// The whole-number cell, geometry, attributes, texture bindings and private paths stay unchanged.
+// Test the full submitted root envelope (already shifted toward heading), not just the eye.
+// 0.49m plot spacing in this projection; the geographic source uses native 1/12000° bins.
+function meadowFootprint(cx,cy,step,halfSide){
+ const ex=28800*step/174000,ny=21600*step/200000,x=9600+cx*ex,y=31200-cy*ny;
+ const rx=halfSide*ex,ry=halfSide*ny;
+ for(const b of meadowBoxes)if(x+rx>=b[0]&&x-rx<b[0]+b[2]&&y+ry>=b[1]&&y-ry<b[1]+b[3])return true;
+ return false;
+}
+function meadowRidge(floor){
+ const pitch=16,stamp=new Int32Array(64),keys=new Float64Array(64),vis=new Uint8Array(64);
+ const dx=new Float64Array(8),dy=new Float64Array(8),dz=new Float64Array(8),fade=new Float64Array(8);
+ let epoch=1,bx=Infinity,by=Infinity,pendingX=0,pendingY=0,last='',constant=0;
+ const clamp=t=>Math.max(0,Math.min(1,t));
+ function node(x,y){
+  const i=(x&7)+((y&7)<<3),key=x+32768*y;if(stamp[i]===epoch&&keys[i]===key)return vis[i];
+  const u=x*pitch/174000,v=y*pitch/200000,ground=floor(u,v);let air=1;
+  for(let j=0;j<8&&air>0;j++){const t=clamp(.5+(ground+dz[j]-floor(u+dx[j],v+dy[j])+7)/fade[j]);air=Math.min(air,t*t*(3-2*t))}
+  keys[i]=key;stamp[i]=epoch;return vis[i]=Math.round(255*(1-air))
+ }
+ return {prepare(cx,cy,sunY,east,north,sx,sy){
+  const up=Math.round(sunY*4096),e=Math.round(east*4096),n=Math.round(north*4096),
+    direction=up+','+e+','+n,ix=Math.floor(cx*.49/pitch),iy=Math.floor(cy*.49/pitch);
+  if(last!==direction){
+   for(let j=0;j<8;j++){const r=67*(j+1)*(j+1);dx[j]=r*(e/4096)*sx*.001;dy[j]=r*(n/4096)*sy*.001;dz[j]=r*(up/4096);fade[j]=2*(6+.017*r)}
+   epoch++;last=direction;bx=Infinity;
+  }
+  pendingX=ix;pendingY=iy;return epoch;
+ },packed(x,y){
+  // Some windows have water, rock, or no retained herbs. Only the first submitted
+  // native grass root makes the lattice; empty frames cause no elevation reads.
+  if(pendingX!==bx||pendingY!==by){
+   let low=255,high=0;
+   for(let j=pendingY-3;j<=pendingY+4;j++)for(let i=pendingX-3;i<=pendingX+4;i++){const v=node(i,j);low=Math.min(low,v);high=Math.max(high,v)}
+   constant=low===high?low:-1;bx=pendingX;by=pendingY
+  }
+  if(constant!==-1)return constant/512;
+  const u=x/pitch,v=y/pitch,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
+  const row=(j&7)<<3,next=((j+1)&7)<<3,l=i&7,r=(i+1)&7;
+  const a=vis[row+l],b=vis[row+r],c=vis[next+l],d=vis[next+r];
+  return Math.round((a+(b-a)*fx)*(1-fy)+(c+(d-c)*fx)*fy)/512;
+ }}
 }

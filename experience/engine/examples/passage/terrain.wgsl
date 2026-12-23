@@ -31,7 +31,7 @@ fn tint(t:u32)->vec3f{
  let shoreM=mix(mix(shoreAt(c),shoreAt(c+vec2i(1,0)),t.x),mix(shoreAt(c+vec2i(0,1)),shoreAt(c+vec2i(1)),t.x),t.y);
  let aa=clamp(fwidth(shoreM)*.55,.60,5.);let water=smoothstep(-aa,aa,shoreM);
  let n=normalize(cross(dpdx(v.world),dpdy(v.world)));let nu=select(n,-n,n.y<0.);
- let light=.52+.51*max(0.,dot(nu,normalize(f.sun.xyz)));let eyeDir=normalize(f.eye.xyz-v.world);
+ let eyeDir=normalize(f.eye.xyz-v.world);
  let dist=length(f.eye.xyz-v.world);let flow=normalize(vec2f(.7,.3)+.18*f.placement.zw);let orth=vec2f(-flow.y,flow.x);
  let ax=vec2f(dot(v.world.xz,flow),dot(v.world.xz,orth));
  let phase=vec2f(dot(ax,vec2f(4.2,1.1)),dot(ax,vec2f(1.4,-6.8)))+f.placement.zw*7.;
@@ -40,7 +40,13 @@ fn tint(t:u32)->vec3f{
  let slopes=(flow*tangent.x+orth*tangent.y)*(1.-smoothstep(200.,400.,dist));
  let normal=normalize(vec3f(slopes.x,1.,slopes.y));let reflected=reflect(-eyeDir,normal);
  let fres=.0204+.9796*pow(1.-clamp(dot(eyeDir,normal),0.,1.),5.);
- let waterCol=mix(mix(vec3f(.006,.021,.034),vec3f(.024,.084,.072),1.-smoothstep(0.,15.,shoreM))*light,dome(reflected,max(0.,reflected.y)),fres);
+ let irradiance=mix(vec3f(.146,.218,.32),vec3f(1.03,.99,.93),f.wx2.y)+f.wx2.z*vec3f(.25,.092,.054);
+ // Two paths: the water body receives environmental illumination; the surface
+ // still reflects the existing directional sky LUT. Do not relight that reflection.
+ let cloud=smoothstep(.37,.90,f.wx.x)*(.89+.11*clamp(f.wx.z/4.8,0.,1.));
+ let direct=1.-.88*cloud*(1.-smoothstep(f.wx2.x-.08,f.wx2.x+.15,v.world.y*.001));
+ let light=.52+.51*max(0.,dot(nu,normalize(f.sun.xyz)))*direct;
+ let waterCol=mix(mix(vec3f(.006,.021,.034),vec3f(.024,.084,.072),1.-smoothstep(0.,15.,shoreM))*light*irradiance,dome(reflected,max(0.,reflected.y)),fres);
  // Matching existing visual material scales, evaluated in the original geographic ground-km frame.
  let p=f.placement.xy+(v.uv*f.dimensions.xy-f.eye.xz)*vec2f((.078/18.)*1120.,(.040/9.)*1000.)/f.dimensions.xy;
  let footprint=length(fwidth(p));let coarse=noise(p*.91);let fine=mix(.5,noise(p*32.),1.-smoothstep(.008,.09,footprint));
@@ -56,7 +62,6 @@ fn tint(t:u32)->vec3f{
  var ground=mix(vec3f(.133,.152,.094),fieldColor,smoothstep(.1,.87,ids.y));ground=mix(ground,canopy,smoothstep(.13,.91,ids.x));
  ground=mix(ground,vec3f(.22,.184,.154)*(.6+fine),ids.z);
  let diffuse=clamp(dot(nu,normalize(f.sun.xyz))-f.sun.y,-.16,.16);
- let irradiance=mix(vec3f(.146,.218,.32),vec3f(1.03,.99,.93),f.wx2.y)+f.wx2.z*vec3f(.25,.092,.054);
  let bog=mix(vec3f(.073,.072,.030),vec3f(.170,.132,.060),.55*grove+.45*fineMat)*(.80+.25*coarse+.13*fineMat);
  // ESA wetland is an albedo, not an emissive surface. It receives the same
  // day/night, wetness and terrain-normal lighting as its neighbouring dry soil.
