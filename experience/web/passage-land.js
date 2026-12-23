@@ -220,7 +220,34 @@ export function understory(T,surface,un,alpine,herbage,revision){
  const offsets=new Float32Array(side*side*2)
  const tiles=new T.InstancedBufferAttribute(offsets,2).setUsage(T.DynamicDrawUsage)
  geom.setAttribute('plot',tiles)
- let saved='',visible=0
+ let saved='',visible=0,band=-1
+ // The tuft shader's thinning sample is bilinear, repeat wrapped and LOD 0.
+ // Reuse its existing RG8 pixels; a 3-code margin also covers normalized-texture filtering error.
+ const tex=un.grainMap?.value,img=tex?.image
+ const grain=img?.data instanceof Uint8Array&&img.data.length===512*512*2&&img.width===512&&img.height===512&&
+  tex.format===T.RGFormat&&tex.type===T.UnsignedByteType&&tex.magFilter===T.LinearFilter&&
+  tex.wrapS===T.RepeatWrapping&&tex.wrapT===T.RepeatWrapping&&!tex.flipY?img.data:null
+ const rad2=new Float32Array(256),rows=[]
+ function thresholds(h){
+  const t=Math.min(1,Math.max(0,(Math.max(0,2*h-1)-29)/25)),coverage=1-t*t*(3-2*t)
+  for(let b=0;b<256;b++){
+   const threshold=Math.max(0,b-3)/255
+   if(threshold>coverage){rad2[b]=-1;continue}
+   const y=1-threshold/Math.max(coverage,1e-8)
+   // Invert 1-smoothstep(27,54,r). The extra 3m contains full jitter and subcell camera drift.
+   const r=27+27*(.5-Math.sin(Math.asin(1-2*y)/3))+3
+   rad2[b]=r*r
+  }
+ }
+ function thinningCode(i,j){
+  const x=(i+192)&511,y=(j+78)&511,s=(y<<9)+x,t=((y+1)&511)*512+x,dx=x===511?-511:1
+  return Math.floor(.152*(.488*grain[2*s]+.512*grain[2*(s+dx)])+.848*(.488*grain[2*t]+.512*grain[2*(t+dx)]))
+ }
+ // A byte per reached seed tile row, built on demand. Do not decode the same four noise texels for every moving frame.
+ function codesFor(y){const j=y&511;if(rows[j])return rows[j]
+  const codes=new Uint8Array(512);for(let i=0;i<512;i++)codes[i]=thinningCode(i,j)
+  return rows[j]=codes
+ }
  un.grassPhase={value:new T.Vector3()};un.grassFlow={value:new T.Vector2()}
  const vertex=`
   attribute vec2 plot;
@@ -291,14 +318,33 @@ export function understory(T,surface,un,alpine,herbage,revision){
   const dx=alpine?174000:1120000,dy=alpine?200000:1000000,hx=un.heading.value.x,hy=un.heading.value.y
   const x=un.origin.value.x*dx/step,y=un.origin.value.y*dy/step,cx=Math.floor(x+hx*32),cy=Math.floor(y+hy*32)
   const arc=Math.round(Math.atan2(hx,hy)*64/Math.PI)
-  const key=cx+','+cy+','+arc+','+revision()
+  const h=Math.floor(un.eyeAGL.value/2)
+  if(grain&&h!==band){band=h;thresholds(h)}
+  // Mirror the shader's float32 floor at a period seam; CPU double precision can pick a neighbour.
+  const f32=Math.fround,sx=Math.floor(f32(f32(phase.x)+f32(hx)*32)),sy=Math.floor(f32(f32(phase.y)+f32(hy)*32))
+  const key=cx+','+cy+','+arc+','+band+','+(sx-(cx&511))+','+(sy-(cy&511))+','+revision()
   if(key!==saved){
    const ex=1000/(dx*un.scaleUV.value.x),ny=1000/(dy*un.scaleUV.value.y);let at=0
-   for(let j=-side/2;j<side/2;j++)for(let i=-side/2;i<side/2;i++){
-    const rx=cx+i+.5,ry=cy+j+.5,e=(rx-x)*step*ex,n=(ry-y)*step*ny
-    const f=e*hx+n*hy
-    if(f< -4||Math.abs(e*hy-n*hx)>f*1.26+5||e*e+n*n>57*57||!herbage(rx*step/dx,ry*step/dy))continue
-    offsets[at++]=i;offsets[at++]=j
+   const em=step*ex,nm=step*ny,x0=cx+.5-x
+   // Intersect each row once with the same padded camera half-planes and radius.
+   const a0=-hx,a1=hy-1.26*hx,a2=-hy-1.26*hx
+   for(let j=-side/2;j<side/2;j++){
+    const ry=cy+j+.5,n=(ry-y)*nm,n2=n*n,edge=57*57-n2
+    if(edge<0)continue
+    let hi=Math.sqrt(edge),lo=-hi
+    const b0=4+n*hy,b1=5+n*(hx+1.26*hy),b2=5+n*(-hx+1.26*hy)
+    if(a0>0)hi=Math.min(hi,b0/a0);else if(a0<0)lo=Math.max(lo,b0/a0);else if(b0<0)continue
+    if(a1>0)hi=Math.min(hi,b1/a1);else if(a1<0)lo=Math.max(lo,b1/a1);else if(b1<0)continue
+    if(a2>0)hi=Math.min(hi,b2/a2);else if(a2<0)lo=Math.max(lo,b2/a2);else if(b2<0)continue
+    const left=Math.max(-side/2,Math.ceil(lo/em-x0-1e-8)),right=Math.min(side/2-1,Math.floor(hi/em-x0+1e-8))
+    if(left>right)continue
+    const codes=grain&&codesFor(sy+j),v=ry*step/dy
+    for(let i=left;i<=right;i++){
+     const e=(x0+i)*em,r2=e*e+n2
+     if(codes&&(h>=15||r2>30*30)&&r2>rad2[codes[(sx+i)&511]])continue
+     if(!herbage((cx+i+.5)*step/dx,v))continue
+     offsets[at++]=i;offsets[at++]=j
+    }
    }
    visible=at/2;saved=key;if(at){tiles.clearUpdateRanges();tiles.addUpdateRange(0,at);tiles.needsUpdate=true}
   }

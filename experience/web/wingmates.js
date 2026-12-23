@@ -42,12 +42,15 @@ function plumage(part,alpha,dither){
  mat.onBeforeCompile=s=>{
   const maps=[[5,'vane'],[6,'field'],[7,'beak'],[10,'eye']]
   for(const [i,n] of maps)s.uniforms[n+'Tex']={value:part[i].material.map}
+  const eye=part[10].material,i=eye.ior??1.5,k=eye.specularIntensity??1
+  s.uniforms.companionEye={value:new T.Vector3(eye.roughness,((i-1)/(i+1))**2*k,k)}
   s.uniforms.vaneNormal={value:part[5].material.normalMap};s.uniforms.companionFade=alpha
   s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float featherPart; varying float detailPart;').replace('#include <begin_vertex>','#include <begin_vertex>\ndetailPart=featherPart;')
-  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float detailPart; uniform float companionFade; uniform sampler2D vaneNormal; '+maps.map(([,n])=>'uniform sampler2D '+n+'Tex;').join(' '))
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float detailPart; uniform vec3 companionEye; uniform float companionFade; uniform sampler2D vaneNormal; '+maps.map(([,n])=>'uniform sampler2D '+n+'Tex;').join(' '))
    .replace('#include <map_fragment>','if(companionFade<.99999&&'+dither+'>=companionFade)discard; if(detailPart<.5) diffuseColor*=texture2D(map,vMapUv); '+maps.map(([i,n])=>'else if(abs(detailPart-'+i+'.)<.1) diffuseColor*=texture2D('+n+'Tex,vMapUv);').join(' '))
    .replace('#include <normal_fragment_maps>',`if(detailPart<.5||abs(detailPart-5.)<.1){vec3 m=(detailPart<.5?texture2D(normalMap,vNormalMapUv):texture2D(vaneNormal,vNormalMapUv)).xyz*2.-1.;m.xy*=normalScale;normal=normalize(tbn*m);}`)
-   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nif(abs(detailPart-7.)<.1)roughnessFactor=.53; if(abs(detailPart-10.)<.1)roughnessFactor=.26;')
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nif(abs(detailPart-7.)<.1)roughnessFactor=.53; if(abs(detailPart-10.)<.1)roughnessFactor=companionEye.x;')
+   .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\nif(abs(detailPart-10.)<.1){material.specularColor=vec3(companionEye.y);material.specularF90=companionEye.z;}')
  }
  return mat
 }

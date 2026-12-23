@@ -144,7 +144,9 @@ export class FlightLayer{
    const glide=guided?clamp(flightPose.glideBlend,0,1):solar?Math.max(p.glide,cruise)*(1-.74*Math.abs(flock.bank)):p.glide
    p.beat.weight=(1-glide)*flight;p.glideClip.weight=glide*flight
    p.mixer.update(dt)
-   const bob=.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
+   // This species' shared FlightBeat moves its body; a second display-only
+   // oscillation made the hero's eye bounce harder than its own trunk.
+   const bob=flock.id==='white-fronted-goose'?0:.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
    p.root.position.set(p.x+range*follow,p.y-range*.128+bob,p.z-range)
    // 伴飞时把主鸟锁在镜头下方三分区，俯仰和侧视都保留身体。
    if(solar&&p.i===0){
