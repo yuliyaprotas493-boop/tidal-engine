@@ -206,6 +206,15 @@ export function passageLight(layer,un){
  shadow.camera.updateProjectionMatrix()
  r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap
  sun.castShadow=true;scene.add(target)
+ // Retire the old renderer-generation attachments on loss, not later during
+ // a physical resize or quality change. Keep the HDR target object: the film
+ // samples its texture and Three reallocates the attachments on the next bind.
+ function loseTargets(){
+  hdr?.dispose()
+  shadow.dispose();shadow.map=shadow.mapPass=null;shadow.needsUpdate=true
+  air.dispose();air.needsUpdate=true
+ }
+ r.domElement.addEventListener('webglcontextlost',loseTargets)
  const seen=new WeakSet()
  function feathers(o){
   if(!o.isSkinnedMesh||seen.has(o))return
@@ -290,6 +299,7 @@ export function passageLight(layer,un){
    r.setRenderTarget(null);r.render(quad,camera)
   },
   dispose(){
+   r.domElement.removeEventListener('webglcontextlost',loseTargets)
    scene.onBeforeRender=before;scene.remove(target)
    shadow.dispose();air.dispose();hdr?.dispose();quad.geometry.dispose();quad.material.dispose()
   }
