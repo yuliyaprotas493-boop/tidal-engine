@@ -19,6 +19,7 @@ import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
 import * as flockMotion from './passage.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
+import * as forestQueries from './forest-pilot.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {riisaStudyCover} from './study-cover.mjs'
 import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
@@ -546,7 +547,10 @@ void main(){
  // Unclassified marshes, narrower streams and unknown historical levels are not inferred.
  float measuredWeight;vec2 measured=surveyAt(uv0,measuredWeight);
  float shoreM=(measured.g-.5)*32.;
- float bankWeight=measuredWeight*smoothstep(-15.,-8.,shoreM);
+ // G=0 saturates at ≥16 m outside a mapped shore: keep lower-resolution habitat there.
+ // Every non-saturated code already locates a real side of that bank. Fading the
+ // whole dry 8–15 m strip back to coarse water paints false ponds on firm land.
+ float bankWeight=measuredWeight*smoothstep(0.,1./255.,measured.g);
  float edgeAA=clamp(fwidth(shoreM)*.55,.60,5.);
  float mappedWet=smoothstep(-edgeAA,edgeAA,shoreM);
  layers.g=mix(layers.g,mappedWet,bankWeight);
@@ -1385,12 +1389,23 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  else sea?.then(applySea)
 
  // 固定大小的高程预览用于低空镜头避地。只取周边最高值，不更改定位。
- raster.width=1536;raster.height=1280
- ctx.drawImage(dem.image,0,0,1536,1280)
- const rgba=ctx.getImageData(0,0,1536,1280).data
- const terrain=new Uint8Array(1536*1280)
- for(let i=0;i<terrain.length;i++)terrain[i]=rgba[4*i]
- raster.width=raster.height=1
+ // The whole-map envelope belongs only to the cinematic descent camera.
+ // Manual, meadow and habitat cameras sample native DEM windows instead.
+ let preview=null
+ function cameraEnvelope(u,v){
+  if(nearby.envelope)return nearby.envelope(dem.image,u,v)
+  // Cached older local-ground module: defer its original dense fallback.
+  if(!preview){
+   raster.width=1536;raster.height=1280
+   ctx.drawImage(dem.image,0,0,1536,1280)
+   const rgba=ctx.getImageData(0,0,1536,1280).data
+   const terrain=new Uint8Array(1536*1280)
+   for(let i=0;i<terrain.length;i++)terrain[i]=rgba[4*i]
+   raster.width=raster.height=1
+   preview=terrain
+  }
+  return terrainEnvelope(preview,1536,1280,u,v)
+ }
  // Cache a few native-resolution DEM windows only while the player is hand-flying.
  // GPU relief reads texel centres, north up. Sample the same bytes and bilinear
  // footprint here; the surrounding high-water safety envelope is not a ground level.
@@ -1861,7 +1876,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.eye.value=ground+72;localFloor=ground;p.descent=1;
   }else if(alpine||p.descent>0){
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
-   const groundAt=r=>survey.sample(u+r*dx,v+r*dy,terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1))
+   const groundAt=r=>survey.sample(u+r*dx,v+r*dy,cameraEnvelope(u+r*dx,v+r*dy)*(alpine?5.5:1))
    const floor=groundAt(0),target=Math.max(floor,groundAt(.19)-8,groundAt(.38)-18)
    localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,3,dt)):target
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
@@ -2021,7 +2036,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  return {render,coverAt,codes,width,height,flockGround:publicTeaching?solidAt:null,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
   moveForest:forest.move,
-  treeSweep:trees.sweep,
+  treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,
   dispose(){
   disposed=true;alpCover.dispose();trees.disposeWind?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()

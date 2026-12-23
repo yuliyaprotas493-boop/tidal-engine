@@ -19,16 +19,42 @@ export function tileWeight(age){
 // 取邻域高点，再在四个格心之间插值，越过格线时高度连续。
 export function terrainEnvelope(data,w,h,u,v){
  const fx=Math.max(0,Math.min(w-1,u*w-.5)),fy=Math.max(0,Math.min(h-1,(1-v)*h-.5))
+ return envelopeAt(data,w,h,fx,fy,w,0,0,1)
+}
+function envelopeAt(data,w,h,fx,fy,stride,left,topRow,step){
  const i=Math.floor(fx),j=Math.floor(fy)
  function peak(x,y){
   let z=0
   for(let b=Math.max(0,y-1);b<=Math.min(h-1,y+1);b++)
-   for(let a=Math.max(0,x-1);a<=Math.min(w-1,x+1);a++)z=Math.max(z,data[b*w+a])
+   for(let a=Math.max(0,x-1);a<=Math.min(w-1,x+1);a++)z=Math.max(z,data[((b-topRow)*stride+a-left)*step])
   return z
  }
  const top=peak(i,j)*(1-fx+i)+peak(i+1,j)*(fx-i)
  const bottom=peak(i,j+1)*(1-fx+i)+peak(i+1,j+1)*(fx-i)
  return 2*(top*(1-fy+j)+bottom*(fy-j))
+}
+
+// Keep the exact legacy global raster transform, but draw just the 3x3
+// safety neighbourhood around adjacent grid centres. The 1+2 texel halo
+// makes interpolation across pages identical to the whole north-up raster.
+export function descentWindow(image){
+ const w=1536,h=1280,S=32,N=S+3,tiles=new Map()
+ const c=document.createElement('canvas');c.width=c.height=N
+ const ctx=c.getContext('2d',{willReadFrequently:true})
+ return (u,v)=>{
+  const fx=Math.max(0,Math.min(w-1,u*w-.5)),fy=Math.max(0,Math.min(h-1,(1-v)*h-.5))
+  const tx=Math.floor(fx/S),ty=Math.floor(fy/S),key=ty*(w/S)+tx
+  const left=Math.max(0,tx*S-1),top=Math.max(0,ty*S-1)
+  let tile=tiles.get(key)
+  if(!tile){
+   ctx.setTransform(1,0,0,1,-left,-top)
+   ctx.drawImage(image,0,0,w,h)
+   tile=ctx.getImageData(0,0,N,N).data
+   if(tiles.size===4)tiles.delete(tiles.keys().next().value)
+   tiles.set(key,tile)
+  }
+  return envelopeAt(tile,w,h,fx,fy,N,left,top,4)
+ }
 }
 
 export function localGround(T,canvas){
@@ -124,7 +150,10 @@ export function localGround(T,canvas){
   const key=Math.imul(Math.floor(u*93000),73856093)^Math.imul(Math.floor(v*84000),19349663)
   return (key>>>0)/4294967296<weight?code:0
  }
- return {texture,bounds,weights,tileGrid,update,sample,objectAt,dispose(){closed=true;cache.clear();texture.dispose()}}
+ let preview=null
+ return {texture,bounds,weights,tileGrid,update,sample,objectAt,
+  envelope(image,u,v){return (preview??=descentWindow(image))(u,v)},
+  dispose(){closed=true;cache.clear();preview=null;texture.dispose()}}
 }
 
 // Teaching free-flight assistance; never estimates a historical bird altitude.

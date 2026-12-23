@@ -22,6 +22,60 @@ export function createWildFlock(start){
  const probes=[0,1,2.5,4,6,9],horizon=[4,7,10,14]
  const terrain=slots.map(()=>({extra:0,v:0,goal:0,pitch:0,next:-1,started:false}))
  let landTrim=0,avoidTurn=0,routeCheck=-1,preferred=1
+ // Offset the individual's own line only when predicted solid timber occupies it.
+ // The look-ahead follows a reachable, curved displacement rather than picking
+ // an unobstructed end point and moving the bird into that lane in one frame.
+ const timber=slots.map(()=>({x:0,v:0,aim:0,next:-1,hold:0}))
+ const zero={east:0,up:0,north:0},pt=(s,u,n)=>({east:s,up:u,north:n})
+ function settle(o,target,h){
+  o.v+=clamp(8*(target-o.x)-4.4*o.v,-8,8)*h;o.v=clamp(o.v,-4.2,4.2);o.x+=o.v*h
+ }
+ function dodge(o,test,z,lon,lat,cc,sc,rate,dt,i,pathTurn,climbA){
+  if(!test)o.aim=0
+  if(test&&time>=o.next){
+   o.next=time+.22+.009*i
+   const check=test({lon,lat,heightM:z},true,time)
+   o.near=!!check
+   if(!check){o.aim=0;o.next=time+.55}else{
+   function clearance(target,shift=0){
+    let a=shift?pt(shift*cc,0,-shift*sc):zero,x=o.x,v=o.v
+    for(let k=1;k<=5;k++){
+     const t=k*.31
+     for(let n=0;n<3;n++){const h=.31/3;v=clamp(v+clamp(8*(target-x)-4.4*v,-8,8)*h,-4.2,4.2);x+=v*h}
+     const r=t*cruise,s=x-o.x+.5*r*pathTurn*t
+     const b=pt(r*sc+(s+shift)*cc,rate*t+climbA*Math.min(.5*t*t,.7*t),r*cc-(s+shift)*sc)
+     const hit=check(a,b,radius);if(hit<1)return (k-1+hit)*.31
+     a=b
+    }
+    return 1.55
+   }
+   const radius=1.02
+   if(!o.born){ // Select the initial lane BEFORE the first public frame. Never warp a flying bird.
+    o.born=true
+    if(time<=dt+1e-8&&clearance(0)<.72){let best=-1,sel=0
+     for(const side of [.7,-.7,1.45,-1.45,2.2,-2.2]){
+      o.x=side;const free=clearance(side,side)-.012*Math.abs(side)
+      if(free>best){best=free;sel=side}
+     }
+     o.x=o.aim=sel;o.hold=time+.72
+    }
+   }
+   const preferred=Math.abs(o.aim)>.1?Math.sign(o.aim):(i%2?1:-1)
+   const free=clearance(0)
+   if(free>=1.55&&time>=o.hold)o.aim=0
+   else if((o.aim===0?free:clearance(o.aim))<1.55){
+    let aim=o.aim,score=-Infinity
+    for(const v of [o.aim,preferred*2.4,-preferred*2.4,preferred*4.6,-preferred*4.6,preferred*6.2,-preferred*6.2]){
+     const safe=clearance(v),quality=safe-.018*Math.abs(v)-.02*Math.abs(v-o.aim);
+     if(quality>score){aim=v;score=quality}if(v===o.aim&&safe>=1.55)break
+    }
+    o.aim=aim;o.hold=time+.52
+   }}
+  }
+  if(!o.aim&&!o.x&&!o.v)return 0
+  for(let rem=dt;rem>1e-8;rem-=1/30)settle(o,o.aim,Math.min(rem,1/30));
+  return o.x
+ }
  function gradient(read,lon,lat,z,yaw,probes,margin){
   const dx=Math.sin(yaw)*cruise/mlon,dy=Math.cos(yaw)*cruise/M
   let rate=-Infinity
@@ -32,7 +86,7 @@ export function createWildFlock(start){
   return rate
  }
  let trim=0,turnRate=0,de=0,dn=0
- function step(p,seconds,trackedId=null,readGround=null){
+ function step(p,seconds,trackedId=null,readGround=null,treeSweep=null){
   // Pause/background handling belongs to the flight clock. Never catch up a
   // suspended simulation by jumping the whole flock forward in one frame.
   const dt=clamp(Number.isFinite(seconds)?seconds:0,0,WILD_MAX_STEP)
@@ -95,7 +149,7 @@ export function createWildFlock(start){
    const reference=ah+.24*Math.sin(.89*t+i*1.1),g=terrain[i]
    if(nav){
     // Probe each bird's own lane, including its lateral avoidance displacement.
-    const lon=lon0+(px+bx+m.off*cc)/mlon,lat=lat0+(pn+bn-m.off*sc)/M
+    const lateral=m.off+timber[i].x,lon=lon0+(px+bx+lateral*cc)/mlon,lat=lat0+(pn+bn-lateral*sc)/M
     if(!g.started){const h=readGround(lon,lat);if(Number.isFinite(h))g.extra=Math.max(0,h+7-reference);g.started=true}
     if(time>=g.next){
      g.next=time+.24
@@ -130,12 +184,14 @@ export function createWildFlock(start){
     const h=Math.min(rem,1/30);accel=clamp(10*(target-m.off)-5*m.v,-5.8,5.8)
     m.v=clamp(m.v+accel*h,-2.8,2.8);m.off+=m.v*h
    }
-   const wx=px+bx+m.off*cc,wn=pn+bn-m.off*sc
+   const b=timber[i],startX=px+bx+m.off*cc,startN=pn+bn-m.off*sc
+   const wood=dodge(b,treeSweep,q.altitude,lon0+(startX+b.x*cc)/mlon,lat0+(startN-b.x*sc)/M,cc,sc,g.v,dt,i,avoidTurn+turnRate,clamp(g.goal-g.v,-2.5,2.5))
+   const wx=startX+wood*cc,wn=startN-wood*sc
    q.east=wx-px;q.north=wn-pn
    q.lat=lat0+wn/M;q.lon=lon0+wx/mlon
    const response=-Math.expm1(-dt/(.20+.15*row+.035*(i%2)))
-   m.yaw+=wrap(course+Math.atan2(m.v,travelSpeed)-m.yaw)*response
-   m.bank+=(clamp(.035*Math.cos(.11*t)+(turnRate+avoidTurn)*1.8+accel/9.81,-.58,.58)-m.bank)*response
+   m.yaw+=wrap(course+Math.atan2(m.v+b.v,travelSpeed)-m.yaw)*response
+   m.bank+=(clamp(.035*Math.cos(.11*t)+(turnRate+avoidTurn)*1.8+(accel+clamp(8*(b.aim-b.x)-4.4*b.v,-8,8))/9.81,-.58,.58)-m.bank)*response
    q.heading=q.yaw=m.yaw+.011*Math.sin(.81*t+i)
    q.bank=m.bank+.009*Math.sin(.54*t+i);q.speed=travelSpeed
    q.distance=Math.hypot(q.east,q.north,q.up);q.bearing=Math.atan2(q.east,q.north)
@@ -175,5 +231,27 @@ export function createWildFlock(start){
   }
   snap.distance=nearest;snap.observerAltitude=z
  }
- return {step}
+ // A slow render frame may move 4–6 m. Subdivide only while close to the
+ // local timber field so a branch cannot enter and leave between decisions.
+ // Interpolate the *observer* rather than moving the flock with the pilot.
+ const prior={...start},interpolated={}
+ let began=false
+ function advance(p,seconds,id=null,ground=null,wood=null){
+  const dt=clamp(Number.isFinite(seconds)?seconds:0,0,WILD_MAX_STEP)
+  if(wood&&dt>1/24&&(timber.some(o=>o.near)||!began&&(wood.nearStart?wood.nearStart({lat:lat0,lon:lon0,heightM:h0}):wood({lat:lat0,lon:lon0,heightM:h0},true,0)))){
+   const parts=Math.ceil(dt*30-1e-7)
+   for(let j=1;j<=parts;j++){
+    const k=j/parts
+    for(const f of ['lat','altitude','speed'])interpolated[f]=prior[f]+(p[f]-prior[f])*k
+    interpolated.lon=prior.lon+wrap((p.lon-prior.lon)*DEG)*k/DEG
+    interpolated.yaw=prior.yaw+wrap(p.yaw-prior.yaw)*k;interpolated.vz=(prior.vz||0)+((p.vz||0)-(prior.vz||0))*k
+    step(j===parts?p:interpolated,dt/parts,id,ground,wood)
+   }
+   snap.dt=dt
+  }else step(p,dt,id,ground,wood)
+  began=true
+  prior.lon=p.lon;prior.lat=p.lat;prior.altitude=p.altitude;prior.yaw=p.yaw;prior.speed=p.speed;prior.vz=p.vz
+  return snap
+ }
+ return {step:advance}
 }
