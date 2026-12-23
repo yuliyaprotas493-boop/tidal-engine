@@ -15,7 +15,13 @@ export function ravine(frame,u,v){
  const folds=abs(sin(2.1*a+.7*y)+.33*sin(4.8*a-2*y)+.14*sin(x*10+y*7))
  const mass=510+188*sin(a*1.24+y*.76)+134*sin(y*1.85-a)-175*folds
  const rise=max(0,bank-.048)
- const height=65+smooth(0,.15,rise)*9+smooth(0,1.95,rise)*max(85,mass)
+ // Tributary spurs taper into the floodplain. Keep the navigation surface
+ // in lockstep with the vertex function, including the outer ridge blend.
+ const spur=sin(4.6*a-2.5*y+.63*sin(5*y+x))+.36*sin(11*x+7*y)
+ const rib=sin(16*a+8*y+2*spur)
+ const shoulder=(1-.68*smooth(1.5,4,rise))*smooth(.19,1.17,rise)*(78-75*abs(spur)+10*rib)
+ const crest=smooth(2,5,rise)*sin(y*.91-x*.53)
+ const height=65+shoulder+112*crest+smooth(0,.15,rise)*9+smooth(0,1.95,rise)*max(85,mass)
     +smooth(1.8,6,rise)*(490+260*sin(.86*y+a*.83)-194*folds)
  return {height,weight,bank}
 }
@@ -34,7 +40,11 @@ vec3 ravine(vec2 st){
  float folds=abs(sin(2.1*a+.7*y)+.33*sin(4.8*a-2.*y)+.14*sin(x*10.+y*7.));
  float mass=510.+188.*sin(a*1.24+y*.76)+134.*sin(y*1.85-a)-175.*folds;
  float rise=max(0.,bank-.048);
- float h=65.+smoothstep(0.,.15,rise)*9.+smoothstep(0.,1.95,rise)*max(85.,mass)
+ float spur=sin(4.6*a-2.5*y+.63*sin(5.*y+x))+.36*sin(11.*x+7.*y);
+ float rib=sin(16.*a+8.*y+2.*spur);
+ float shoulder=(1.-.68*smoothstep(1.5,4.,rise))*smoothstep(.19,1.17,rise)*(78.-75.*abs(spur)+10.*rib);
+ float crest=smoothstep(2.,5.,rise)*sin(y*.91-x*.53);
+ float h=65.+shoulder+112.*crest+smoothstep(0.,.15,rise)*9.+smoothstep(0.,1.95,rise)*max(85.,mass)
     +smoothstep(1.8,6.,rise)*(490.+260.*sin(.86*y+a*.83)-194.*folds);
  return vec3(h,weight,bank);
 }
@@ -50,4 +60,14 @@ export function onChannel(frame,u,v){
  const e=(u-frame.x)*1120,n=(v-frame.y)*1000
  const x=e*frame.w-n*frame.z,y=e*frame.z+n*frame.w
  return abs(x)<1.5&&abs(y)<23&&bankAt(x,y)<.063
+}
+
+// Regeneration patches run across the original field boundaries. A canopy
+// opening is a real gap for both the renderer and the pilot collision sweep.
+export function valleyStand(frame,u,v){
+ const e=(u-frame.x)*1120,n=(v-frame.y)*1000
+ if(e*e+n*n>361)return 0
+ if(onChannel(frame,u,v))return 80
+ const patch=sin(e*6+n*4)+.76*sin(n*13-e*8)+.43*sin(e*37+n*19)+.3*sin(e*54-n*79)
+ return patch>-.23?10:30
 }

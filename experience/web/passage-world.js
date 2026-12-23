@@ -1,4 +1,7 @@
-import {ravine,ravineShader,onChannel} from './passage-ravine.mjs'
+import * as valleyTerrain from './passage-ravine.mjs'
+const {ravine,ravineShader,onChannel}=valleyTerrain
+// An open session may retain the previous module while Pages updates.
+const valleyStand=valleyTerrain.valleyStand??((frame,u,v)=>onChannel(frame,u,v)?80:0)
 import {regionalCoverSource} from './passage-log.js'
 import * as sceneWeather from './passage-weather.mjs'
 const {groundPathExtinction,cloudDirectRatio,riverWaveState}=sceneWeather
@@ -226,7 +229,7 @@ void main(){
  col+=(stars*vec3(.66,.79,1.)+moonlight(d))*(1.-veil*.69);
  col+=solarTint*sunFrame.w*(1.-veil*.74)*(24.*(1.-smoothstep(.0038,.00545,angular))
      +2.34*exp(-angular*48.)+.48*exp(-angular*10.));
- col=mix(col,vec3(.026,.218,.719)+vec3(.36,.37,.22)*exp(-h*6.),valleyOn*daylight*.73*(1.-smoothstep(.88,1.,facing)));
+ col=mix(col,vec3(.013,.135,.605)+vec3(.41,.49,.32)*exp(-h*7.5),valleyOn*daylight*.88*(1.-smoothstep(.88,1.,facing)));
  vec4 bank=scatterLayer(d,bearing,horizon(d),key);
  col=bank.rgb+bank.a*col;
  float rain=clamp(weatherAir.z/4.8,0.,1.)*weatherAir.w;
@@ -477,7 +480,7 @@ const points=[[2,5730],[1,3779],[2,5905],[1,3294],[2,6205],[1,3459],[2,6405],[1,
 }
 
 const ground=`
-varying vec3 measuredSlope; varying float ridgeShade;
+varying vec3 measuredSlope; varying float ridgeShade,skyOpening;
 uniform vec4 riverWaves;
 ${birdReceiver}
 ${landForms}
@@ -553,7 +556,7 @@ void main(){
  float water=mix(smoothstep(.32,.66,coast),mappedWet,bankWeight);
  vec3 valley=ravine(uv0);
  float edgeKm=clamp(footprintKm*.42,.003,.08);
- float shoreDistance=valley.z+.016*(fine-.5)+.028*(coarse-.5);
+ float shoreDistance=valley.z+.013*(fine-.5)+.043*(noise(p*6.7)-.5)+.028*(coarse-.5);
  float stream=1.-smoothstep(-edgeKm,edgeKm,shoreDistance);
  water=mix(water,stream,valley.y);
  layers.g=mix(layers.g,stream,valley.y);
@@ -748,10 +751,13 @@ void main(){
  ridge=smoothstep(.004,.059,base-nearH);
  // 从连续高程场恢复坡向，近处避免三角网格硬折面。
  vec3 reliefPoint=vec3(v.x,mix(base*510.,publicEncoding.x+measured.r*publicEncoding.y,measuredWeight)*.001,v.z);
- reliefPoint.y=mix(reliefPoint.y,valley.x*.001,valley.y);
+ // Filter crown-scale relief as it becomes smaller than a screen pixel.
+ float leafNoise=noise(p*153.+bend*2.);
+ float canopyBump=(.0016*(leafNoise-.5)+.004*(fine-.5))*(1.-smoothstep(.004,.028,footprintKm));
+ reliefPoint.y=mix(reliefPoint.y,valley.x*.001+canopyBump*(1.-water),valley.y);
  // Relief normals include the visual cut/fill of the verge and a subtle
  // crown response. Metre-scale relief never edits the flight height sampler.
- reliefPoint.y+=roadProfile+(1.-water)*forest*landBand(.020,footprintKm)*
+ reliefPoint.y+=(1.-valley.y)*roadProfile+(1.-water)*forest*landBand(.020,footprintKm)*
                 (.00075*(roughTree-.4)+measuredLand*.0011*signal);
  vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
@@ -835,17 +841,34 @@ void main(){
  }
  }
  if(valley.y>0.){
+  // World-anchored stands, talus and stratified limestone. Height and
+  // exposure break up the tree line; the narrow pebble shelf follows bends.
   float crowns=texture2D(materials,p*.21+shore*.022).g;
-  float foliage=.23*coarse+.21*noise(p*5.1)+.15*fine+.16*noise(p*78.)+.25*crowns;
-  vec3 woods=mix(vec3(.012,.042,.024),vec3(.167,.274,.062),smoothstep(.22,.78,foliage));
-  float crag=smoothstep(.28,.53,1.-normal.y+.23*(coarse-.5)+.12*(fine-.5));
-  vec3 stone=mix(vec3(.076,.072,.053),vec3(.32,.312,.262),foliage);
+  float foliage=.28*coarse+.24*noise(p*5.1)+.16*fine+.14*leafNoise+.18*crowns;
+  float meadow=smoothstep(.47,.75,.64*foliage+.36*noise(p*2.3)+.09*normal.y-.09);
+  vec3 woods=mix(vec3(.009,.046,.029),vec3(.075,.146,.037),smoothstep(.19,.72,foliage));
+  woods=mix(woods,vec3(.214,.277,.061),meadow*.85);
+  float exposure=1.-normal.y+.28*(coarse-.5)+.15*(fine-.5)+.25*smoothstep(790.,1480.,valley.x);
+  float crag=smoothstep(.29,.64,exposure+.13*(leafNoise-.5));
+  float beds=valley.x*.34+dot(p,vec2(12.,-8.))+fine*2.;
+  float banding=cos(beds)*(1.-smoothstep(.4,3.,fwidth(beds)));
+  vec3 stone=mix(vec3(.065,.07,.066),vec3(.29,.272,.22),foliage+.14*banding);
   vec3 terrain=mix(woods,stone,crag);
-  terrain=mix(terrain,stone*1.3,1.-smoothstep(.002,.032,shoreDistance));
+  float gravel=1.-smoothstep(.001,.009+.024*coarse,shoreDistance);
+  terrain=mix(terrain,stone*vec3(1.24,1.14,.91),gravel);
   float facing=max(0.,dot(normal,sun));
-  vec3 direct=directional*daylight*facing*(1.-.88*skyShadow)*(1.-.92*ridgeShade);
-  vec3 ambient=vec3(.088,.14,.285)*daylight*(.6+.4*normal.y)+light*.105;
-  c=mix(c,terrain*(ambient+direct*1.78)*(.65+.67*crowns)*reliefLight,valley.y);
+  float sunlit=(1.-.91*skyShadow)*(1.-.95*ridgeShade);
+  float openSky=skyOpening*(.5+.5*normal.y);
+  vec3 direct=directional*vec3(1.12,1.035,.91)*daylight*facing*sunlit;
+  vec3 ambient=vec3(.204,.292,.46)*daylight*openSky+light*.085;
+  // Warm reflected light on opposing walls, cool fill on the sheltered side.
+  ambient+=vec3(.115,.086,.036)*daylight*(1.-openSky)*(1.-skyShadow);
+  float tips=noise(p*278.);
+  float crownLight=clamp(.34+.46*crowns+.54*leafNoise+.32*tips,.42,1.52);
+  vec3 rockySlope=terrain*(ambient+direct*1.84)*mix(crownLight,1.,crag)*reliefLight;
+  c=mix(c,rockySlope,valley.y);
+  shade*=1.-.9*ridgeShade*valley.y;
+  base=mix(base,valley.x/510.,valley.y);
  }
  }
  // 湖岸浅滩、纵向碎光和云的倒影只用于画面。
@@ -935,6 +958,22 @@ void main(){
   shallows=mix(shallows,1.-smoothstep(0.,15.,shoreM),bankWeight);
   vec3 lake=mix(vec3(.006,.021,.034),vec3(.024,.084,.072),shallows);
   lake=mix(lake*light*shade,reflection,fresnel);
+  if(valley.y>0.){
+   // Test the rippled reflection ray against successive slopes. Enclosed
+   // bends reflect the opposite wall rather than uninterrupted blue sky.
+   float occlusion=0.;
+   vec2 rayStep=world(vec2(refl.x,-refl.z))*scaleUV;
+   for(int i=1;i<=5;i++){
+    float reach=.158*float(i*i);
+    float rise=ravine(uv0+rayStep*reach).x*.001-.065-refl.y*reach;
+    occlusion=max(occlusion,smoothstep(-.013,.014+.037*reach,rise));
+   }
+   vec3 reflected=mix(reflection,vec3(.035,.083,.079)*light,occlusion*.88);
+   vec3 channel=mix(vec3(.006,.092,.122),vec3(.066,.25,.192),smoothstep(-.096,.0,shoreDistance));
+   float sheen=clamp(fresnel+.065+.032*ripple.x,0.,1.);
+   vec3 river=mix(channel*light*(.2+.8*shade),reflected,sheen);
+   lake=mix(lake,river,valley.y);
+  }
   // The elongated glitter path is the distribution of reflected microfacets,
   // not an emissive strip painted onto the map. The same geographical sun
   // and cloud cover gate the reflection; it disappears at night.
@@ -981,14 +1020,12 @@ void main(){
   // Use the lighting branch's one earth-fixed incident cloud field on both
   // freshwater and ocean; the reflected observer ray never shadows a water point.
   if(any(greaterThan(solarReturn,vec3(.00001))))
-   lake+=solarReturn*(cloudSun.z*(1.-.93*cloudLoss(p,base*.51,sun)));
+   lake+=solarReturn*(cloudSun.z*(1.-.93*cloudLoss(p,base*.51,sun))*(1.-valley.y*ridgeShade));
   }
-  float bank=1.-smoothstep(.018,.19,abs(coast-.39));
+  float bank=(1.-valley.y)*(1.-smoothstep(.018,.19,abs(coast-.39)));
   vec3 reeds=mix(vec3(.06,.054,.029),vec3(.24,.196,.09),textureFine)*light;
   c=mix(c,reeds,bank*(.38+.48*fine));
   lake+=vec3(.028,.035,.029)*bank*(.24+fine)*shade;
-  vec3 channel=mix(vec3(.009,.104,.132),vec3(.049,.26,.222),smoothstep(-.135,.0,shoreDistance));
-  lake=mix(lake,mix(channel*light*shade,reflection,.17+.73*fresnel),valley.y);
   c=mix(c,lake,water);
   // 积水与草甸交错，避免把一整格湿地画成水塘。
   float pools=smoothstep(.35,.75,.48*textureFine+.36*grove+.16*coarse);
@@ -1034,8 +1071,23 @@ void main(){
  lowAir+=vec3(.037,.089,.164)*lunarGlow;
  float path=1.-exp(-min(17.,depth)*.085);
  c+=vec3(.065,.105,.186)*lunarGlow*path*(.13+.87*mistPocket);
- lowAir=mix(lowAir,vec3(.27,.48,.78),.42*daylight*valley.y);
- vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket-.045*valley.y*depth));
+ // A denser, cooler layer collects near the river. Integrate the
+ // exponential height profile along the eye ray, not a screen-space ramp.
+ float opticalDepth=aerosol+pocket;
+ if(valley.y>0.){
+  float start=max(0.,eye*.001-.065),end=max(0.,valley.x*.001-.065);
+  float delta=(end-start)*3.6;
+  float column=abs(delta)<.01?exp(-1.8*(start+end)):(exp(-3.6*start)-exp(-3.6*end))/delta;
+  float warm=twilight+.6*(1.-smoothstep(.08,.56,sun.y))*daylight;
+  float forward=pow(max(0.,dot(d,sun)),5.);
+  vec3 haze=mix(vec3(.103,.239,.456),vec3(.40,.56,.76),smoothstep(4.,18.,depth));
+  haze+=vec3(.34,.15,.043)*warm*(.65+.65*forward);
+  haze+=vec3(.16,.17,.17)*forward;
+  lowAir=mix(lowAir,haze,daylight*valley.y);
+  float layer=.06*depth+.086*column*max(0.,depth-.4);
+  opticalDepth=mix(opticalDepth,aerosol*.69+layer+pocket*.4,valley.y);
+ }
+ vec3 panorama=mix(lowAir,c,exp(-opticalDepth));
  // No second sky lookup before the far blend; downward rays reuse the horizon.
  if(dist>35.)panorama=mix(panorama,d.y<=0.?lowAir:skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
  gl_FragColor=vec4(inCloudPass?cloudLight+cloudT*panorama:throughDeck(d,dist,panorama),1.);
@@ -1449,15 +1501,22 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
     solarBearing=world(vec2(sun.x,-sun.z));
     gl_Position=vec4(position.xy,1.,1.);
    }`,sky,1)
- const floorGeometry=new T.PlaneGeometry(1,1,alpine?256:valleyActive?206:96,alpine?368:valleyActive?278:132);
+ const floorGeometry=new T.PlaneGeometry(1,1,alpine?256:valleyActive?242:96,alpine?368:valleyActive?324:132);
  let surveyGrid=false;
  surface(floorGeometry,`
  varying vec3 v;
- ${alpine?'':'varying vec3 measuredSlope; varying float ridgeShade;'}
+ ${alpine?'':'varying vec3 measuredSlope; varying float ridgeShade,skyOpening;'}
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
-  float r=mix(.02,.00035,handNear)+uv.y*uv.y*53.;
+  // Concentrate the same fan on the first 12 km while retaining its
+  // original 53 km reach. The narrow final interval lies behind the haze.
+  float rangeKm=uv.y*uv.y*53.;
+  if(valleyOn>.5){
+   float farBand=max(0.,(uv.y-.74)/.26);
+   rangeKm=uv.y*uv.y*21.+32.*farBand*farBand;
+  }
+  float r=mix(.02,.00035,handNear)+rangeKm;
   float margin=mix(.95,.040,handNear);
   vec2 p=vec2((uv.x-.5)*max(r*optics.x*2.34+margin,r*.45)+position.z*margin,r);
   vec2 st=mapUV(p);
@@ -1472,14 +1531,26 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    h+=high*(clamp(residual*.38,-.031,.034)+.057*micro);
   }`:''}
   ${alpine?'':`measuredSlope=vec3(0.);
-   ridgeShade=0.;
+   ridgeShade=0.;skyOpening=1.;
+   // The two valley walls cut off diffuse skylight even when the sun is behind
+   // the camera. Evaluate the cross-valley horizon per vertex, not per pixel.
+   if(valleyOn>.5&&r<21.){
+    vec2 across=vec2(valleyFrame.w,-valleyFrame.z)/vec2(1120.,1000.);
+    float slopeL=0.,slopeR=0.;
+    for(int k=0;k<3;k++){
+     float offset=k==0?.19:(k==1?.67:1.65);
+     slopeL=max(slopeL,(ravine(st-across*offset).x*.001-h)/offset);
+     slopeR=max(slopeR,(ravine(st+across*offset).x*.001-h)/offset);
+    }
+    skyOpening=1.-.34*(atan(slopeL)+atan(slopeR));
+   }
    if(valleyOn>.5&&sun.y>.02&&r<21.){
     vec2 beam=world(vec2(sun.x,-sun.z))*scaleUV;
     for(int j=1;j<=5;j++){
-     float t=.107*float(j*j);
+     float t=.078*float(j*j)*(1.+.75*(1.-sun.y));
      vec3 above=ravine(st+t*beam);
      float rise=above.x*.001-h-t*sun.y;
-     ridgeShade=max(ridgeShade,above.y*smoothstep(-.014,.023+.06*t,rise));
+     ridgeShade=max(ridgeShade,above.y*smoothstep(-.009,.012+.035*t,rise));
     }
    }
    // Sample over physical metres, not a single projected screen pixel.
@@ -1506,7 +1577,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const publicCover=(u,v)=>survey.water(u,v)?80:mappedCover(u,v)
  // Only suppress the grove if the source has verified *every* root cell as open.
  // This is a visual/collision filter, never a replacement for the published land-class HUD.
- const groveCover=(u,v)=>valleyReady&&onChannel(valleyFrame,u,v)?80:canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
+ const groveCover=(u,v)=>(valleyReady&&valleyStand(valleyFrame,u,v))||
+  (canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v))
  let canopyRevision=0
  let terrainRevision=''
  const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>alpine?(un.tatraReady.value?mountainOpen:null):study.uniforms.studyBlend.value>.0?(canvas.dataset.bankDetail?publicCover:studyAt):null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
@@ -1769,7 +1841,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    // Advect the visible cloud field and its shadows together in pilot time.
    if(valleyActive)un.wind.value.addScaledVector(valleyWind.set(e,n),-.006*Math.min(dt,.25))
    else un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
-   un.wxBaseM.value=weather.cloudBaseM;un.weatherAir.value.set(valleyActive?weather.cloudCover*.78:weather.cloudCover,weather.wetness,weather.rainMmH,1);
+   un.wxBaseM.value=weather.cloudBaseM;un.weatherAir.value.set(valleyActive?weather.cloudCover*.83:weather.cloudCover,weather.wetness,weather.rainMmH,1);
    un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
@@ -1814,6 +1886,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    canvas.dataset.houses=String(houses.instanceCount)
   }
   un.lowPass.value=alpine?1-T.MathUtils.smoothstep(un.eyeAGL.value,180,430):Math.max(p.descent??0,p.manual&&publicTeaching?1-T.MathUtils.smoothstep(un.eyeAGL.value,270,570):0)
+  if(valleyActive)un.lowPass.value=Math.max(un.lowPass.value,1-T.MathUtils.smoothstep(un.eyeAGL.value,470,890))
   if(un.lowPass.value>.01){
    const sx=1/(alpine?174:1120),sy=1/(alpine?200:1000)
    contactOrigin.set(Math.round(u/sx*200)*sx/200,Math.round(v/sy*200)*sy/200)

@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 test('the Actions web artifact includes the ordinary flight module graph',()=>{
  const root=path.resolve(__dirname,'..')
  const workflow=fs.readFileSync(path.join(root,'.github/workflows/build.yml'),'utf8')
- const upload=workflow.split('uses: actions/upload-artifact@')[1]
+ const upload=workflow.replace(/\r\n/g,'\n').split('uses: actions/upload-artifact@')[1]
  const rules=upload.match(/^\s*path: \|\n((?: +experience\/[^\n]+\n)+)/m)[1].trim().split(/\s+/)
  const present=f=>rules.some(g=>g.endsWith('/')?f.startsWith(g):path.matchesGlob(f,g))
  const seen=new Set(),queue=['experience/web/passage-ui.js','experience/web/passage-world.js']
