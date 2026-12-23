@@ -290,7 +290,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  function play(on){if(on&&(recovering||world?.kind==='recovery-chart'))return;if(!on)unlock();clearHeld();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   if(!intro.hidden||recovering||!render)return
-  const step=running&&!document.hidden?clock.read(now):{travel:0,seconds:0}
+  const step=running&&!document.hidden?clock.read(now,playingGame&&pilot ? .25 : Infinity):{travel:0,seconds:0}
   const asked=handoff.pending?.route===route&&handoff.pending?.stamp===Math.round(ms)
   if(asked)step.travel=step.seconds=0
   const simDt=pilot?Math.min(.25,step.seconds):step.seconds

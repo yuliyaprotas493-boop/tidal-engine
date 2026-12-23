@@ -5,7 +5,7 @@ import {gunzipSync} from 'node:zlib'
 import {pilotStep} from '../experience/web/pilot-input.mjs'
 import {createWildFlock} from '../experience/web/wild-flock.mjs'
 import {teachingWeather} from '../experience/web/passage-weather.mjs'
-import {meadowRoute} from '../experience/web/passage.mjs'
+import {meadowRoute,flightClock} from '../experience/web/passage.mjs'
 import {decodeRows,localHeight} from '../experience/web/survey-ground.mjs'
 const M=111195,rad=Math.PI/180,cos=Math.cos(58.49*rad),keys=new Set()
 const air=(e,n)=>({source:'teaching-simulation',windEastMps:e,windNorthMps:n})
@@ -72,5 +72,23 @@ test('a common air mass preserves the two genuine leader exchanges, including re
    if(s.relay.count>seen){seen++;assert.equal(s.relay.point,seen%2);mode=1;if(seen===2)break}
   }
   assert.equal(seen,2)
+ }
+})
+
+test('a slow rendered challenge spends only the time flown; real replay and pauses keep their original clock',()=>{
+ const f=flightClock(440),tour=flightClock(440)
+ assert.deepEqual(f.read(0,.25),{travel:0,seconds:0})
+ tour.read(0)
+ // 2 seconds at 440x followed by 2 seconds at 110x: preserve the weighted rate.
+ f.rate(110,2000);tour.rate(110,2000)
+ assert.deepEqual(f.read(4000,.25),{travel:68750,seconds:.25})
+ assert.deepEqual(tour.read(4000),{travel:1100000,seconds:1})
+ assert.deepEqual(f.read(4200,.25),tour.read(4200))
+ f.reset();assert.deepEqual(f.read(60000,.25),{travel:0,seconds:0})
+ // 90 seconds of the same simulated itinerary at common and deliberately low rates.
+ for(const dt of [1000/60,100,1000]){
+  const c=flightClock(440);c.read(0,.25);let travelled=0,flown=0
+  for(let now=dt;flown<90-1e-8;now+=dt){const s=c.read(now,.25);travelled+=s.travel;flown+=s.seconds}
+  assert(Math.abs(travelled-440000*flown)<.001)
  }
 })
