@@ -100,5 +100,27 @@
       "defensiveContacts": 0,
       "allLoaded": true
     }
+  },
+  "verifiedStandingWater": {
+    "provider": "https://gsavalik.envir.ee/geoserver/etak/ows",
+    "geometryMethod": "Match canonical whole polygon coordinates, not time-dependent feature IDs; 167/167 equivalent in the public fixed bounding box. No runtime service call.",
+    "window": "pool",
+    "bounds": [
+      24.962433,
+      58.478051,
+      24.966823,
+      58.480351000000006
+    ],
+    "featureType": 40,
+    "featureTypeMeaning": "Natural bog pool (ETAK E_202, tyyp 40). Contemporary classification, not 2014 water or bathymetry.",
+    "typedShapesCanonicalSHA256": [
+      "384dc33a5e37d0fb84bee19dc5280262bbbd4ea86ac50274c391ffce01754640",
+      "30b085287bc4678aa4a36ac49adcca44f7a14e34b542371ca25155a2f1f6d0f5",
+      "b96d8d5ebde0ea912b9383dfba81491a0b04c1a9bffc14d48b9d280f7a22fb2a"
+    ],
+    "flowingFeatureBoundsCount": 0,
+    "terms": "https://geoportaal.maaruum.ee/opendata-licence",
+    "habitatReference": "https://loodusveeb.ee/en/themes/habitats/natural-dystrophic-lakes-and-ponds-3160",
+    "use": "All three pool margins were WorldCover class 90 in 2021. The lower grass growth forms are illustrative, not a species survey. This grass change does not modify water optics, historical states or bank heights."
   }
 }

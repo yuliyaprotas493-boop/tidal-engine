@@ -45,7 +45,14 @@ out=[];unchecked=0;nfull=0;variants=[]
 for name,idx in groups.items():
  k=np.array(idx);xy=pt[k];floor=(xy.min(axis=0)-[556420,6483110])/4;ceil=(xy.max(axis=0)-[556420,6483110])/4
  # Cover every representative root *and* its footprint across a conservative buffer, not a pinpoint cell.
- radius=max(s[j][3] for j in k)+2;lo=np.floor(floor-radius/4).astype(int);hi=np.floor(ceil+radius/4).astype(int)
+ # R is a scale, not a bound: the pine solid extends to 1.973 R.
+ # A view-dependent 64-texel crown has half-width <= 32R/10. Its up axis
+ # projects into the footprint by sin(t); height adds at most 16H/52
+ # since |sin(t)cos(t)| <= 1/2. Horizontal squared envelope is at most
+ # 2*(32R/10)^2 + (16H/52)^2, including the uncropped billboard corners.
+ # It encloses the solid, too. Pad every root by the largest such radius and
+ # another 2 metres; this accepts more unrelated neighbours, never less.
+ radius=max(np.hypot(np.sqrt(2.)*(32./10.)*s[j][3],(16./52.)*s[j][2]) for j in k)+2;lo=np.floor(floor-radius/4).astype(int);hi=np.floor(ceil+radius/4).astype(int)
  if min(lo)<0 or max(hi)>107:continue
  sl=np.s_[lo[1]:hi[1]+1,lo[0]:hi[0]+1];known=ng[sl]
  if np.min(known)<4:unchecked+=1;continue
