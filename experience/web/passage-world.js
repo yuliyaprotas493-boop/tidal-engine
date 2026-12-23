@@ -1450,7 +1450,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  function sampleFloor(u,v){
   const r=valleyAt(u,v)
   if(r?.weight===1)return r.height
-  const h=survey.sample(u,v,regionalFloor(u,v))
+  const h=survey.sample(u,v,survey.coversFloor?.(u,v)?0:regionalFloor(u,v))
   return r?h+(r.height-h)*r.weight:h
  }
  const grain=new Uint8Array(512*512)
@@ -1487,7 +1487,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.marineSlope={value:new T.Vector4(1,0,.012,.012)};un.marineBeam={value:new T.Vector3(1,1,1)};
- un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
+ un.meadowScreen={value:360};un.meadowMonth={value:-2};un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const gooseShadow=poseShadow(T,un,layer,mask,canvas);
@@ -1674,7 +1674,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
  const dryValley=valleyActive?valleyTerrain.dryRavineRoots?.(valleyFrame,grain):null
- const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const native=studyAt(u,v),k=native||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:1):0}
+ const grassAt=(u,v)=>{if(alpine){const k=alpCover.sample(u,v);if(un.tatraReady.value&&un.meadowMonth.value>=0){const fine=landModules.meadowGrass?.(u,v,k);if(fine!=null)return fine}return (k>>>12)>=9;}const native=studyAt(u,v),k=native||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:1):0}
  const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)+':'+(street.rootRevision||0),()=>survey.bogRoots):null
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
@@ -1954,7 +1954,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
-  alpCover.update(p.lon,p.lat);turf?.(dt,weather)
+  alpCover.update(p.lon,p.lat);un.meadowScreen.value=canvas.height;un.meadowMonth.value=alpine&&weather&&un.eyeAGL.value<90&&((Math.abs(p.lat-49.24567)<.0052&&Math.abs(p.lon-20.00634)<.0066)||(Math.abs(p.lat-49.21542)<.0069&&Math.abs(p.lon-20.1024)<.0080))?(weather.monthUTC===8?1:weather.monthUTC===7?.42:0):-2;turf?.(dt,weather)
   localCloud(weather,day);
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag

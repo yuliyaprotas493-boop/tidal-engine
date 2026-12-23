@@ -199,7 +199,7 @@ fn prepare_survey_pass(
     });
     let uniform = dev.create_buffer(&BufferDescriptor {
         label: Some("Published camera snapshot"),
-        size: 208,
+        size: 240,
         usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -546,6 +546,14 @@ impl GroundPass {
     }
     pub fn set_wood(&mut self, rows: &[f32]) -> Result<u32, JsValue> {
         self.woodland.update(&self.dev, &self.q, rows)
+    }
+    /// Called only for a refreshed sky LUT. A zero valid flag keeps a stale JS caller compatible.
+    pub fn set_sky_light(&self, values: &[f32]) -> Result<(), JsValue> {
+        if values.len() != 8 || !values.iter().all(|x|x.is_finite()) { return Err(err("Bad diffuse sky and beam")); }
+        let mut bytes = [0u8; 32];
+        for (target, x) in bytes.chunks_exact_mut(4).zip(values) { target.copy_from_slice(&x.to_le_bytes()); }
+        self.q.write_buffer(&self.uniform, 208, &bytes);
+        Ok(())
     }
     pub fn present(
         &self,

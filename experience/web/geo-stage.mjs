@@ -36,7 +36,7 @@ export async function createSurveyStage(canvas,selected=null){
  const spec=sheets.find(s=>s.key==='riisa');
  // Independent, public-only sources. CPU raster work still runs once and all inputs are validated before upload to the one selected device.
  const [{raw,z,bank,tail},land,mat,stand,atlas]=await Promise.all([readTerrain(spec),readStudyClasses(),readMaterial(),readStandCodes(),readWoodAtlas()]);
- const lut=new Uint8Array(48*32*4), sky=skyView(lut),wood=makeWoodSites(raw,spec,land,tail,stand,atlas);
+ const lut=new Uint8Array(48*32*4), dome={},sky=skyView(lut,dome),light=new Float32Array(8),wood=makeWoodSites(raw,spec,land,tail,stand,atlas);
  consumed=true;const render=device.upload(z,bank,land,mat,atlas.pixels,wood.grain);try{const geom=wood.geometry();render.set_template(geom.v,geom.idx)}catch(e){render.close();render.free();throw e}let prev,lastClose;const empty=new Float32Array(0),none=new Uint8Array(0);
  let submitted=0,hero,closed=false;function draw(camera,optical,subject,options={}){
   if(hero){if(options.hideBird)hero.hide();else canvas.dataset.poseBackend=hero.frame(camera,subject);}
@@ -44,7 +44,11 @@ export async function createSurveyStage(canvas,selected=null){
  const close=options.wood!==false&&options.individualOnly!==true&&!options.noBark?wood.physical(camera):empty;
  if(!lastClose||lastClose.length!==close.length||!close.every((v,i)=>v===lastClose[i])){canvas.dataset.solid=render.set_physical(close);lastClose=close;}const marker=options.wood!==false?sites:null;if(marker!==prev){submitted=render.set_wood(marker?marker.data:empty);prev=marker;}
  canvas.dataset.stems=submitted;canvas.dataset.excluded=sites.rejectedWet+':'+sites.rejectedNonTree;
- const changed=sky(camera[7],camera[2]); return render.present(camera,optical,changed?lut:none,options.cull!==false);
+ const changed=sky(camera[7],camera[2]);
+ // The very same sky LUT supplies the hemisphere integral and solar transmission.
+ // Mixed cached/WASM versions retain the previous renderer, without a second upload per frame.
+ if(changed&&dome.ready&&render.set_sky_light){light.set([dome.r,dome.g,dome.b,dome.lean,dome.directR,dome.directG,dome.directB,1]);if(light.every(Number.isFinite))render.set_sky_light(light)}
+ return render.present(camera,optical,changed?lut:none,options.cull!==false);
  }
  const result={spec,raw,land,tail,stand,wood,draw, get hero(){return hero},
    async loadBird(prepared){if(!hero)hero=await(await import('./geo-hero.mjs')).loadHero(render,prepared);return hero},

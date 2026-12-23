@@ -233,7 +233,14 @@ export function passageLight(layer,un){
      vec3 look=normalize(vViewPosition);
      float grazing=pow(1.-abs(clamp(dot(normal,look),-1.,1.)),2.8);
      float forward=pow(max(0.,dot(-look,directionalLights[0].direction)),3.);
-     outgoingLight+=directionalLights[0].color*grazing*(.04+.23*forward);
+     // One celestial key: reuse Three's already shadowed direct colour.
+     // In a different multi-light rig directLight may refer to another light.
+     #if NUM_DIR_LIGHTS == 1 && NUM_SPOT_LIGHTS == 0 && NUM_POINT_LIGHTS == 0
+      vec3 featherKey=directLight.color;
+     #else
+      vec3 featherKey=directionalLights[0].color;
+     #endif
+     outgoingLight+=featherKey*grazing*(.04+.23*forward);
     #endif
     #include <opaque_fragment>`)
   }
