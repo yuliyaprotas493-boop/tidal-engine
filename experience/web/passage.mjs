@@ -233,21 +233,37 @@ export function passageWind(hours,yaw){
   cross,tail,label:Math.abs(cross)>Math.abs(tail)?(cross>0?'左侧来风':'右侧来风'):tail>0?'顺风':'逆风'}
 }
 
-// 主鸟在雁阵后方。外侧同伴减小转向偏移，横风使队列偏斜，逆风时收紧。
-export function escortSlot(i,time,wind,bank,effort=0){
- const row=Math.ceil(i/2),side=i===0?0:i%2?1:-1
- const t=time-.29*row,phase=i*2.4
- // 同一侧由前向后传递短滑翔，逆风和爬升时缩短休息。
- const load=Math.max(-1,Math.min(1,effort-.3*Math.tanh(wind.tail/8)))
+// Shared per-bird pose in visual time, not an observation. Keep the public scenario's
+// wind direction fixed in world space. Do not introduce a new clock or sample a second rig.
+function wingStroke(i,t,side,windFactor,bank,effort,out){
+ const load=Math.max(-1,Math.min(1,effort-.3*windFactor))
  const glide=(1-Math.max(0,load))*(1-Math.min(1,Math.abs(bank)))*
   clamp((Math.sin(.91*t+side*.45)-.55+.22*Math.max(0,-load))*3)
- const spacing=2.55+.28*Math.tanh(wind.tail/8)
+ const phase=t*(21+i*.16)+i*2.4
+ const wave=Math.sin(phase),beat=wave*(.56-.09*windFactor)*(1-.92*glide)*(1+.14*load)
+ if(out){out.wave=wave;out.beat=beat;out.phase=phase;out.glide=glide;out.glideTime=t+.083*i}
+ return beat
+}
+export function wildWingStroke(bird,time,weather,out={}){
+ if(weather?.source!=='teaching-simulation')return null
+ const tail=weather.windEastMps*Math.sin(bird.heading)+weather.windNorthMps*Math.cos(bird.heading)
+ if(!Number.isFinite(tail)||!Number.isFinite(bird.bank))return null
+ const i=bird.id
+ wingStroke(i,time-.29*Math.ceil(i/2),i===0?0:i%2?1:-1,Math.tanh(tail/8),bird.bank,0,out)
+ return out
+}
+
+// The original scripted escort keeps exactly the same layout and wing stroke.
+export function escortSlot(i,time,wind,bank,effort=0){
+ const row=Math.ceil(i/2),side=i===0?0:i%2?1:-1
+ const t=time-.29*row,phase=i*2.4,factor=Math.tanh(wind.tail/8)
+ const spacing=2.55+.28*factor
  const sway=Math.sin(t*.83+phase)
  const ahead=22-row*3.1+.37*Math.cos(t*.81+phase)
- return {x:side*row*spacing+.27*sway+ahead*(.012*wind.cross+.17*bank*(1-row*.13)),
-  y:1.48-.63*row-.14*row*effort+.24*Math.sin(t*.97+phase)+side*row*bank*.28,
-  z:-ahead,beat:Math.sin(t*(21+i*.16)+phase)*(.56+.09*Math.tanh(-wind.tail/8))*
-   (1-.92*glide)*(1+.14*load)}
+ return {
+  x:side*row*spacing+.27*sway+ahead*(.012*wind.cross+.17*bank*(1-row*.13)),
+  y:1.48-.63*row-.14*row*effort+.24*Math.sin(t*.97+phase)+side*row*bank*.28,z:-ahead,
+  beat:wingStroke(i,t,side,factor,bank,effort,null)}
 }
 
 // Pixel density is independent of world simulation, flock size and the scene's frame budget.

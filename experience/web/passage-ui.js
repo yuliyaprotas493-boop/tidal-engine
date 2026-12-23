@@ -276,7 +276,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    const nearForest=world?.moveForest&&Number.isFinite(pilot.clearance)&&pilot.clearance<74,prior=nearForest?{lat:pilot.lat,lon:pilot.lon,altitude:pilot.altitude}:null
    pilotStep(pilot,held,simDt,alpine,flockView?.role==='leader'?null:focus,driveAim,freelook())
    if(prior&&simDt>0){const turn=(held.has('KeyD')||held.has('ArrowRight')?1:0)-(held.has('KeyA')||held.has('ArrowLeft')?1:0),m=world.moveForest(prior,pilot,simDt,{publicFreeFlight:demo,turning:turn});if(m.avoid||m.contacts.length){recoverGround(pilot,null,m.pose.speed);pilot.lat=m.pose.lat;pilot.lon=m.pose.lon;pilot.altitude=m.pose.altitude;pilot.yaw=m.pose.yaw}}
-   flockView=wild.step(pilot,simDt,look.target)
+   flockView=wild.step(pilot,simDt,look.target,world?.flockGround)
    // Challenge time has its own simulated itinerary; free flight never edits the research/teaching clock.
    if(playingGame)ms=Math.min(end,ms+step.travel)
   }

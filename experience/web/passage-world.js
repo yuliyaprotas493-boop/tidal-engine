@@ -16,6 +16,7 @@ import {skyLight,cloudSky,passageLight} from './passage-light.js'
 import * as landModules from './passage-land.js'
 const {canopyChannel,landForms,landReference,understory}=landModules
 import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
+import * as flockMotion from './passage.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
@@ -42,8 +43,8 @@ function wingmatePacket(){return Promise.all([import('./wingmates.js'),wingmateI
 function lazyWingmates(layer,early){
  let near=null,pending=false,dead=false,retryAfter=0
  return {
-  draw(q,point,attitude,time,dt,pixels,inView){
-   if(near)return near.draw(q,point,attitude,time,dt,pixels,inView)
+  draw(q,point,attitude,time,dt,pixels,inView,stroke){
+   if(near)return near.draw(q,point,attitude,time,dt,pixels,inView,stroke)
    if(!dead&&!pending&&inView&&pixels>16&&(!retryAfter||performance.now()>=retryAfter)){
     pending=true
     const packet=early||wingmatePacket();early=null
@@ -1095,7 +1096,7 @@ void main(){
 }`
 // 一个网格绘制七只远景雁。翼根和腕关节分段弯曲，不复制主鸟骨架。
 function escortMesh(scene,un,detail){
- const fades=new Float32Array(7)
+ const strokes=Array.from({length:7},()=>({})),fades=new Float32Array(7)
  const vertices=[],ids=[],tones=[],slots=Array.from({length:7},()=>new T.Vector4())
  for(let i=0;i<slots.length;i++){
   function tri(a,b,c,t){
@@ -1124,6 +1125,9 @@ function escortMesh(scene,un,detail){
    tri(point(k-1,j),point(k,j+1),point(k-1,j+1),tone)
   }
  }
+ // Wild distant wing tips are approximations of the existing 62-joint flight clips.
+ // A fitted first harmonic, in metres. No extra skin, draw, geometry or texture.
+ const calibrated={value:false}
  const g=new T.BufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
  g.setAttribute('slotId',new T.Float32BufferAttribute(ids,1))
@@ -1133,13 +1137,13 @@ function escortMesh(scene,un,detail){
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
  const nearPoint=new T.Vector3()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{observerMist:un.observerMist,flockIrradiance:un.flockIrradiance,nearFade:{value:fades},slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
+  side:T.DoubleSide,uniforms:{observerMist:un.observerMist,flockIrradiance:un.flockIrradiance,nearFade:{value:fades},calibrated,slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
   vertexShader:`
    attribute float slotId,tone;
    varying float mateFade; uniform float nearFade[7];
    uniform vec4 slots[7];
    uniform float angle,bank;
-   uniform bool worldFrame;
+   uniform bool worldFrame,calibrated;
    uniform vec3 orient[7];
    uniform vec3 anchor;
    varying float ink;
@@ -1153,6 +1157,7 @@ function escortMesh(scene,un,detail){
     // 下拍外展、上拍收腕，抬翼时翼尖向后掠。
     float wrist=smoothstep(.34,.87,span);
     v.x*=1.-(.17+.16*wrist)*s.w*s.w;
+    if(calibrated)v.x*=mix(1.,.83,smoothstep(.12,.64,span));
     v.z+=wrist*(.047+.13*s.w);
     v.y-=.053*s.w;
     if(worldFrame){
@@ -1181,8 +1186,9 @@ function escortMesh(scene,un,detail){
  }))
  mesh.frustumCulled=false
  scene.add(mesh)
- return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect,frameHeight,dt,chase)=>{
+ return (enabled,time,wind,turn,side,pilot,effort,wild,heading,pitch,look,roll,rangeScale,aspect,frameHeight,dt,chase,weather)=>{
   worldFrame.value=!!wild
+  calibrated.value=!!wild&&weather?.source==='teaching-simulation'&&!!flockMotion.wildWingStroke
   mesh.visible=!!wild||enabled
   if(!wild){fades.fill(0);detail.hide()}
   if(!mesh.visible)return
@@ -1198,8 +1204,8 @@ function escortMesh(scene,un,detail){
     orient[i].set(Math.cos(attitude),Math.sin(attitude),q.bank)
     projectWorldOffset(screenPoint,q.east,q.up,q.north,chase)
     const x=screenPoint.x-anchor.x,z=screenPoint.z-anchor.z
-    const phase=escortSlot(i,time,wind,0,0)
-    slots[i].set(x,q.up,z,phase.beat)
+    const stroke=flockMotion.wildWingStroke?.(q,time,weather,strokes[i])
+    slots[i].set(x,q.up,z,stroke?.beat??escortSlot(i,time,wind,0,0).beat)
     nearPoint.copy(screenPoint)
     screenPoint.applyQuaternion(viewInverse)
     const depth=-screenPoint.z
@@ -1209,7 +1215,14 @@ function escortMesh(scene,un,detail){
     q.screenRadius=q.visible?.91/(depth*f):0
     const diameter=depth>.08 ? .91*frameHeight/(depth*f) : 0
     const inView=depth>.08&&Math.abs(q.screenX)<1+.95/(depth*f*aspect)&&Math.abs(q.screenY)<1+.95/(depth*f)
-    fades[i]=detail.draw(q,nearPoint,attitude,time,dt,diameter,inView)
+    fades[i]=detail.draw(q,nearPoint,attitude,time,dt,diameter,inView,stroke)
+    if(stroke&&fades[i]<.99999&&inView){
+     const g=stroke.glideTime*(2*Math.PI/2.219)
+     const flapping=0.084+0.404*stroke.wave-0.095*Math.cos(stroke.phase)
+     const gliding=0.063+0.042*Math.sin(g)-0.029*Math.cos(g)
+     // The proxy's -.149 m tip rest offset and .867 m bend arm invert the vertex deformation.
+     slots[i].w=(flapping+(gliding-flapping)*stroke.glide+.149)/.867
+    }
     visible ||= fades[i]<.99999&&depth>-.95&&depth<90000
    }
    mesh.visible=visible
@@ -1866,7 +1879,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   localCloud(weather,day);
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
-  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt,chase)
+  if(p.manual)p.wildFlock?.rebaseHeight?.(p.altitude)
+  escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt,chase,weather)
   canvas.dataset.escort=p.wildFlock||p.escort?'7':'0'
   canvas.dataset.wind=wind.label
   un.sidereal.value=hours*Math.PI/12+p.lon*Math.PI/180
@@ -1950,7 +1964,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   optics.finish()
   return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
- return {render,coverAt,codes,width,height,
+ return {render,coverAt,codes,width,height,flockGround:publicTeaching?solidAt:null,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
   moveForest:forest.move,
   treeSweep:trees.sweep,
