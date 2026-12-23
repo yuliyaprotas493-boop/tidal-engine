@@ -2,45 +2,57 @@
 // volumes come from rendered trunk ring centres/radii, never ESA forest pixels.
 const sub=(a,b)=>a.map((v,i)=>v-b[i]),add=(a,b)=>a.map((v,i)=>v+b[i]),mul=(a,k)=>a.map(v=>v*k),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0)
 const clip=(x,a,b)=>Math.max(a,Math.min(b,x)),len=a=>Math.hypot(...a)
-function roots(a,b,c){
- if(Math.abs(a)<1e-12)return Math.abs(b)<1e-12?[]:[-c/b]
- const d=b*b-4*a*c;if(d< -1e-10)return []
- const s=Math.sqrt(Math.max(0,d)),q=-.5*(b+(b>=0?s:-s))
- return q===0?[-b/(2*a)]:[q/a,c/q].sort((x,y)=>x-y)
-}
-// The round-ended, tapered segment is the union of spheres along the same central
-// axis. It is deliberately conservative only by the rounded rim and query radius.
+// Earliest intersection with a round-ended, tapered solid. Keep tentative
+// offsets scalar: most obstacle probes miss, and need neither a normal nor
+// temporary vectors. Only a real contact allocates the reported object.
 export function taperedContact(from,to,r,seg){
- const axis=sub(seg.b,seg.a),y=sub(from,seg.a),v=sub(to,from)
- const dr=seg.rb-seg.ra,R=r+seg.ra,k=dot(axis,axis)-dr*dr,vv=dot(v,v)
- const B=dot(axis,y)+R*dr, D=dot(axis,v)
- const sAt=t=>k>1e-12?clip((B+t*D)/k,0,1):(seg.rb>seg.ra?1:0)
- const hitAt=t=>{
-  const s=sAt(t),rad=R+dr*s,off=sub(add(y,mul(v,t)),mul(axis,s)),d=len(off)
-  let normal=d>1e-9?mul(off,1/d):[1,0,0]
-  if(d<=1e-9&&Math.hypot(v[0],v[2])>1e-9){const n=Math.hypot(v[0],v[2]);normal=[-v[0]/n,0,-v[2]/n]}
-  return {t,normal,depth:rad-d,id:seg.id}
+ const ax=seg.b[0]-seg.a[0],ay=seg.b[1]-seg.a[1],az=seg.b[2]-seg.a[2],
+  x=from[0]-seg.a[0],y=from[1]-seg.a[1],z=from[2]-seg.a[2],
+  vx=to[0]-from[0],vy=to[1]-from[1],vz=to[2]-from[2],
+  dr=seg.rb-seg.ra,R=r+seg.ra,k=(ax*ax+ay*ay+az*az)-dr*dr,vv=vx*vx+vy*vy+vz*vz,
+  B=ax*x+ay*y+az*z+R*dr,D=ax*vx+ay*vy+az*vz
+ let best=Infinity,nx=0,ny=0,nz=0,depth=0
+ function check(t0,initial){
+  if(t0< -1e-8||t0>1+1e-8)return
+  const t=clip(t0,0,1);if(t>=best)return
+  const s=k>1e-12?clip((B+t*D)/k,0,1):(seg.rb>seg.ra?1:0),
+   dx=(x+vx*t)-ax*s,dy=(y+vy*t)-ay*s,dz=(z+vz*t)-az*s,
+   distance=Math.hypot(dx,dy,dz),h=(R+dr*s)-distance
+  if(initial?h< -1e-8:Math.abs(h)>=1e-5)return
+  let i=1,j=0,l=0
+  if(distance>1e-9){const inv=1/distance;i=dx*inv;j=dy*inv;l=dz*inv}
+  else{const horizontal=Math.hypot(vx,vz);if(horizontal>1e-9){i=-vx/horizontal;l=-vz/horizontal}}
+  const approach=vx*i+vy*j+vz*l
+  if(initial?!(h>1e-7||h>=-1e-8&&approach< -1e-9):!(approach< -1e-8))return
+  best=t;nx=i;ny=j;nz=l;depth=h
  }
- const initial=hitAt(0)
- if(initial.depth>1e-7||initial.depth>=-1e-8&&dot(v,initial.normal)<-1e-9)return initial
- if(vv<1e-15)return null
- let candidates=[]
- for(const s of [0,1]){
-  const x=sub(y,mul(axis,s)),rad=R+s*dr
-  candidates.push(...roots(vv,2*dot(x,v),dot(x,x)-rad*rad))
+ function roots(a,b,c){
+  if(Math.abs(a)<1e-12){if(Math.abs(b)>=1e-12)check(-c/b,false);return}
+  const disc=b*b-4*a*c;if(disc< -1e-10)return
+  const q=-.5*(b+(b>=0?1:-1)*Math.sqrt(Math.max(0,disc)))
+  if(q===0){check(-b/(2*a),false);return}
+  check(q/a,false);check(c/q,false)
  }
- if(k>1e-12)candidates.push(...roots(vv-D*D/k,2*(dot(v,y)-B*D/k),dot(y,y)-R*R-B*B/k))
- candidates=candidates.filter(t=>t>=-1e-8&&t<=1+1e-8).sort((x,y)=>x-y)
- for(const t0 of candidates){const t=clip(t0,0,1),h=hitAt(t)
-  if(Math.abs(h.depth)<1e-5 && dot(v,h.normal)<-1e-8)return h}
- return null
+ check(0,true)
+ if(best!==0&&vv>=1e-15){
+  for(let s=0;s<=1;s++){
+   const dx=x-ax*s,dy=y-ay*s,dz=z-az*s,rad=R+s*dr
+   roots(vv,2*(dx*vx+dy*vy+dz*vz),(dx*dx+dy*dy+dz*dz)-rad*rad)
+  }
+  if(k>1e-12)roots(vv-D*D/k,2*(vx*x+vy*y+vz*z-B*D/k),(x*x+y*y+z*z)-R*R-B*B/k)
+ }
+ return best===Infinity?null:{t:best,normal:[nx,ny,nz],depth,id:seg.id}
 }
 export function firstTrunk(from,to,r,segments){
  let hit=null
+ // Segment endpoints are compared with the same rounded expression as the
+ // original array callback; precompute the moving body's sweep box just once.
+ const lx=Math.min(from[0],to[0]),hx=Math.max(from[0],to[0]),ly=Math.min(from[1],to[1]),hy=Math.max(from[1],to[1]),lz=Math.min(from[2],to[2]),hz=Math.max(from[2],to[2])
  for(const seg of segments){
-  // Cheap world-axis endpoint AABB intersection for broad phase.
-  const pad=r+Math.max(seg.ra,seg.rb)
-  if(from.some((x,i)=>Math.min(x,to[i])>Math.max(seg.a[i],seg.b[i])+pad||Math.max(x,to[i])<Math.min(seg.a[i],seg.b[i])-pad))continue
+  const a=seg.a,b=seg.b,pad=r+Math.max(seg.ra,seg.rb)
+  if(lx>Math.max(a[0],b[0])+pad||hx<Math.min(a[0],b[0])-pad||
+     ly>Math.max(a[1],b[1])+pad||hy<Math.min(a[1],b[1])-pad||
+     lz>Math.max(a[2],b[2])+pad||hz<Math.min(a[2],b[2])-pad)continue
   const h=taperedContact(from,to,r,seg)
   if(h&&(!hit||h.t<hit.t-1e-8||Math.abs(h.t-hit.t)<1e-8&&h.depth>hit.depth))hit=h
  }return hit
