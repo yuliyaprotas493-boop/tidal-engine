@@ -32,3 +32,15 @@ test('missing or delayed local asset fails to the old soil without assigning fak
  const x=lesson();x.update();x.requests[0].fail();x.update();assert.equal(x.u.siteRoad.value,'mapped-road');assert.equal(x.u.rootBedPower.value,0);x.bed.dispose()
  const y=lesson();y.update();y.bed.dispose();const t={dispose(){this.freed=true}};y.requests[0].ready(t);assert.ok(t.freed);assert.equal(y.u.rootBedPower.value,0)
 })
+
+test('the local root patch preserves the entire mapped soil and cannot evict a later owner',()=>{
+ for(const [cap,ready,mode] of [[true,0,2],[true,1,1],[false,0,1]]){
+  const {update,u,requests,assets,bed}=lesson();u.landmarks={value:'public-buildings'};u.landmarkReady={value:ready};u.rootBedPower.canShareLandmarks=cap
+  update();const photo={dispose(){}};requests[0].ready(photo);update()
+  assert.equal(u.rootBedPower.value,mode);assert.equal(u.siteRoad.value,photo)
+  assert.equal(u.fieldOptics.value,mode===2?'mapped-field':assets[0])
+  assert.equal(u.landmarks.value,mode===2?assets[0]:'public-buildings')
+  u.landmarks.value='another-sheet';bed.release();assert.equal(u.fieldOptics.value,'mapped-field')
+  assert.equal(u.landmarks.value,'another-sheet');assert.equal(u.siteRoad.value,'mapped-road');bed.dispose()
+ }
+})

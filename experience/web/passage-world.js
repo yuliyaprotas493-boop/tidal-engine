@@ -599,8 +599,10 @@ void main(){
  vec2 sheetUV=(uv0-landRect.xy)*landRect.zw;
  vec2 sheetEdge=min(sheetUV,1.-sheetUV);
  float border=min(sheetEdge.x,sheetEdge.y);
- if(rootBedPower<=0.&&opticalReady>.001&&border>0.){
-  measuredLand=opticalReady*smoothstep(.0,.061,border)*(1.-smoothstep(5.6,8.4,dist));
+ // An overhead signature describes exposed land, not the ground below a close canopy.
+ float aerialSurface=rootBedPower>1.5?1.-forest*(1.-smoothstep(.036,.120,dist))*(1.-smoothstep(8.,16.,eyeAGL)):1.;
+ if(rootBedPower!=1.&&aerialSurface>.001&&opticalReady>.001&&border>0.){
+  measuredLand=aerialSurface*opticalReady*smoothstep(.0,.061,border)*(1.-smoothstep(5.6,8.4,dist));
   vec3 coefficients=texture2D(fieldOptics,sheetUV,-.42).rgb;
   if(landGrade>1.5){
    // Recover a restrained local contrast envelope after anisotropic filtering.
@@ -623,7 +625,7 @@ void main(){
  if(rootBedPower>.0&&forest>.05&&dist<.044){
   vec2 tuv=(uv0-rootBedRect.xy)*rootBedRect.zw+.5; float ede=.5-max(abs(tuv.x-.5),abs(tuv.y-.5));
   if(ede>0.){
-   vec2 t=texture2D(fieldOptics,tuv).rg;
+   vec2 t=(rootBedPower>1.5?texture2D(landmarks,tuv):texture2D(fieldOptics,tuv)).rg;
    vec2 m=rootBedPhase+world(vec2(v.x,-v.z))*scaleUV*vec2(rootBedRect.z*64.,rootBedRect.w*64.);
    // A calibrated 2m temperate duff scan modulates only simulated root-bound deposits.
    // Preserve scene luminance. Neither the image nor individual tree roots are surveyed Riisa observations.
@@ -636,7 +638,7 @@ void main(){
    float baseLight=localL*(.95+.74*organic)*(1.-.27*contact);
    vec3 humus=litterTint*(baseLight/max(.18,dot(litterTint,vec3(.2126,.7152,.0722))));
    float influence=(.49+.23*edge+.14*contact)*smoothstep(0.,.13,ede)*(1.-smoothstep(.023,.044,dist))*(1.-smoothstep(8.,16.,eyeAGL));
-   c=mix(c,humus,rootBedPower*forest*influence);
+   c=mix(c,humus,forest*influence);
   }
  }
  // Different physical parcels, woodland margins, roads and drainage lines
@@ -746,6 +748,17 @@ void main(){
   float tawny=smoothstep(.36,.64,.64*textureFine+.36*reeds);
   c*=mix(vec3(1.),mix(vec3(.66,.68,.47),vec3(1.32,1.061,.695),tawny),mireWeight*landBand(.022,footprintKm));
   c*=1.+.87*(reeds-.46)*mireWeight*landBand(.009,footprintKm);
+  // A slant ray crosses more upright blades. Use the existing waveband and
+  // native optical response, not another texture, shadow pass or painted background.
+  if(observedBog>.001&&dist<.44&&eyeAGL<160.){
+   float mass=smoothstep(.23,.73,reeds),optical=.18+.68*mass;
+   float intercept=optical/(optical+max(.13,-d.y)*.67);
+   float weight=observedBog*(1.-water)*(1.-mappedLine)*(1.-smoothstep(.18,.44,dist))*(1.-smoothstep(84.,160.,eyeAGL));
+   vec3 live=mix(vec3(.075,.111,.042),vec3(.149,.160,.060),tawny);
+   float gain=clamp(.60+2.87*dot(signature,vec3(.23,.69,.08))+.70*signal,.54,1.37);
+   live*=mix(1.,gain,measuredLand)*(.76+.44*textureFine);
+   c=mix(c,live,weight*intercept*(.74+.21*mass));
+  }
  }
  c*=fineSoil(p,footprintKm,wet)*(1.-.057*mireWeight);
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
@@ -1478,7 +1491,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const gooseShadow=poseShadow(T,un,layer,mask,canvas);
- un.rootBedRect={value:new T.Vector4()};un.rootBedPhase={value:new T.Vector2()};un.rootBedPower={value:0};
+ un.rootBedRect={value:new T.Vector4()};un.rootBedPhase={value:new T.Vector2()};un.rootBedPower={value:0,canShareLandmarks:true};
  const optics=passageLight(layer,un)
  const landSheet=landReference(T,un,layer.r,canvas,publicTeaching&&!alpine,mapReady,()=>rootFloor?.release())
  un.landmarks={value:mask};un.landmarkReady={value:0}
@@ -1660,7 +1673,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
  const dryValley=valleyActive?valleyTerrain.dryRavineRoots?.(valleyFrame,grain):null
- const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const k=studyAt(u,v)||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))}
+ const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const native=studyAt(u,v),k=native||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:1):0}
  const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)+':'+(street.rootRevision||0),()=>survey.bogRoots):null
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
@@ -1966,7 +1979,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
-  if(rootFloorReady&&clearance<16){
+  // Ground optics fade at the chase eye, not the bird: do not upload or bind a fully invisible bed.
+  if(rootFloorReady&&un.eyeAGL.value<16){
    rootFloor??=trees.rootBed?.(un);rootFloor?.update(un.origin.value.x,un.origin.value.y,clearance,terrainRevision+':'+canopyRevision);
   }
   canopyLight?.release();
