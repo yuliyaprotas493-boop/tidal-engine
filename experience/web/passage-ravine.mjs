@@ -71,3 +71,42 @@ export function valleyStand(frame,u,v){
  const patch=sin(e*6+n*4)+.76*sin(n*13-e*8)+.43*sin(e*37+n*19)+.3*sin(e*54-n*79)
  return patch>-.23?10:30
 }
+
+// Same linear repeat and red noise samples as the near ground shader's shoreDistance.
+// u,v are anchored to the original world coordinates, not the moving camera.
+function surfaceBank(bank,u,v,grain){
+ if(!grain||Math.abs(bank)>.065)return bank
+ const px=u*1120,py=v*1000
+ const at=k=>{const x=px*k,y=py*k,i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j,
+  row=(j&511)<<9,next=((j+1)&511)<<9,l=i&511,r=(i+1)&511
+  return (((1-a)*grain[row+l]+a*grain[row+r])*(1-b)+((1-a)*grain[next+l]+a*grain[next+r])*b)/255-.5}
+ return bank+.013*at(32)+.043*at(6.7)+.028*at(.91)
+}
+// One cheap classification for a shared 4 m cell, not 3 texture interpolations
+// per half-metre grass root. ±9 m covers the distance derivative across its
+// half diagonal, the ≤0.23 m root jitter and the close shader's antialias band.
+export function dryRavineRoots(frame,grain){
+ const tags=new Float64Array(1024),dry=new Uint8Array(1024);tags.fill(-1)
+ return (u,v)=>{
+  const i=Math.floor(u*280000),j=Math.floor(v*250000),key=j*280000+i,slot=((j&31)<<5)+(i&31)
+  if(tags[slot]===key)return dry[slot]!==0
+  const a=(i+.5)/280000,b=(j+.5)/250000,e=(a-frame.x)*1120,n=(b-frame.y)*1000,x=e*frame.w-n*frame.z
+  // No synthetic river beyond the maximum meander; beyond the half-blend
+  // radius this water no longer dominates an otherwise dry geographic cell.
+  const ok=Math.abs(x)>1.35||e*e+n*n>=529||surfaceBank(bankAt(x,e*frame.z+n*frame.w),a,b,grain)>.009
+  tags[slot]=key;dry[slot]=ok?1:0;return ok
+ }
+}
+// Interpret the visible teaching scene without changing the geographic chart or research records.
+// The small, textured shore wiggles by up to 42 m; report a shore zone, not a made-up exact line.
+export function sceneHabitat(frame,u,v,geographic,grain){
+ const e=(u-frame.x)*1120,n=(v-frame.y)*1000,d=hypot(e,n)
+ if(d>=27)return null
+ const x=e*frame.w-n*frame.z,y=e*frame.z+n*frame.w,bank=surfaceBank(bankAt(x,y),u,v,grain)
+ const blend=1-smooth(19,27,d),water=1-smooth(-.045,.045,bank)
+ const stand=valleyStand(frame,u,v)
+ const edge=grain ? .009 : .045
+ const marked=bank< -edge?'水面':bank<=edge?'河岸':stand===10?'森林':stand===30?'草地':stand===80?'河滩':'开阔地'
+ return {source:'generated-ravine',geographic,blend,water,wooded:stand===10?1:stand===30?.25:stand===80?0:null,
+  label:blend===1?marked:'河谷过渡带'}
+}

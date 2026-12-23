@@ -1290,22 +1290,23 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // else the only four-channel allocation is the actual GPU optical raster.
  const codes=regional?.codes??new Uint8Array(width*height)
  let pixels
- if(alpine){
-  raster.width=width;raster.height=height;ctx.drawImage(dem.image,0,0)
-  pixels=ctx.getImageData(0,0,width,height).data
- }else pixels=new Uint8Array(width*height*4)
- let wet=new Uint8Array(codes.length)
+ // The alpine wetness source is a constant value at every texel and mip;
+ // the regional mask below remains the original full-resolution raster.
+ let wet=alpine?new Uint8Array([64]):new Uint8Array(codes.length)
  // 一次写完四个独立权重。查表和输出共享同样的字节序，不假定机器为小端。
  const ink=new Uint8Array(256*4)
  ink[10*4]=ink[80*4+1]=ink[50*4+2]=ink[40*4+3]=255
  const palette=new Uint32Array(ink.buffer)
- let packed=new Uint32Array(pixels.buffer,pixels.byteOffset,codes.length)
- if(alpine){
+ let packed=null
+ function alpineRaster(classify){
+  raster.width=width;raster.height=height;ctx.drawImage(dem.image,0,0)
+  const pixels=ctx.getImageData(0,0,width,height).data
+  raster.width=raster.height=1
   // Packed B/A were unused by the alpine terrain/forest. Copy terrain class,
   // east and north differences before replacing red heights with forest weights.
   // Differences are in 11m source units; no texture, download or buffer added.
   for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i++){
-   const j=i*4,v=pixels[j];codes[i]=v<132?10:v<167?30:60;wet[i]=64
+   const j=i*4,v=pixels[j];if(classify)codes[i]=v<132?10:v<167?30:60
    pixels[j+2]=128+pixels[(x+1<width?i+1:i)*4]-pixels[(x>0?i-1:i)*4]
    pixels[j+3]=128+pixels[(y>0?i-width:i)*4]-pixels[(y+1<height?i+width:i)*4]
   }
@@ -1315,13 +1316,19 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   for(let i=0;i<codes.length;i++){
    const x=i%width,j=i*4,v=pixels[j]
    const steep=Math.abs(pixels[j+2]-128)+Math.abs(pixels[j+3]-128)
-   if(codes[i]===10&&x>=4&&x<width-4&&i>=4*width&&i<codes.length-4*width){
+   if(classify&&codes[i]===10&&x>=4&&x<width-4&&i>=4*width&&i<codes.length-4*width){
     const above=pixels[j-16]+pixels[j+16]+pixels[j-16*width]+pixels[j+16*width]-4*v
     if((steep<=8&&above>8)||steep>=23)codes[i]=steep>=23?60:30
    }
    pixels[j]=codes[i]===10?255:0;pixels[j+1]=0
   }
- }else fillRegional(wet, packed)
+  return new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.length)
+ }
+ if(alpine)pixels=alpineRaster(true)
+ else{
+  pixels=new Uint8Array(width*height*4);packed=new Uint32Array(pixels.buffer)
+  fillRegional(wet, packed)
+ }
  function fillRegional(w, layers){
   for(let i=0;i<codes.length;i++){
    const k=codes[i]
@@ -1330,7 +1337,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }
  }
  // 湿地与无覆盖区域使用单通道过滤，原分类仍供航迹查表。
- const mask=new T.DataTexture(wet,width,height,T.RedFormat)
+ const mask=new T.DataTexture(wet,alpine?1:width,alpine?1:height,T.RedFormat)
  mask.flipY=true;mask.generateMipmaps=true;mask.needsUpdate=true
  mask.magFilter=T.LinearFilter;mask.minFilter=T.LinearMipmapLinearFilter
  const biomes=new T.DataTexture(new Uint8Array(pixels.buffer),width,height)
@@ -1360,6 +1367,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    Object.defineProperty(texture.image,'data',{get:()=>data(key),enumerable:true,configurable:true})
    texture.onUpdate=()=>{uploaded|=key;releaseCopies()}
   }
+ }
+ if(alpine){
+  // GPU context restoration reuses the decoded elevation and the original
+  // class codes. Do not keep a second 1536² RGBA slope map on the CPU.
+  Object.defineProperty(biomes.image,'data',{get:()=>pixels??=alpineRaster(false),enumerable:true,configurable:true})
+  biomes.onUpdate=()=>{pixels=null}
  }
  const applySea=m=>{
   if(disposed)return
@@ -1628,7 +1641,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   v=vec3(p.x,h-eye*.001,-p.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
- const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const k=studyAt(u,v)||nearby.sample(u,v);return k===30||k===90}
+ const dryValley=valleyActive?valleyTerrain.dryRavineRoots?.(valleyFrame,grain):null
+ const grassAt=(u,v)=>{if(alpine)return (alpCover.sample(u,v)>>>12)>=9;const k=studyAt(u,v)||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))}
  const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99),()=>survey.bogRoots):null
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
@@ -1995,7 +2009,14 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   optics.begin(p,heading,w,h,birdSun,env,saving)
   layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,skyDome:env,flightPose:p.manual?p:null,sunTransmission:birdSun,follow,roll,side:p.side,rangeScale:p.range,chase})
   optics.finish()
-  return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
+  const geographic=(survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
+  if(valleyReady){
+   // This is the player's geographic position, not the orbiting eye position.
+   const local=valleyTerrain.sceneHabitat?.(valleyFrame,u,v,geographic,grain)
+   p.sceneHabitat=local||null
+   if(local)return local.label
+  }else if(p.sceneHabitat)delete p.sceneHabitat
+  return geographic
  }
  return {render,coverAt,codes,width,height,flockGround:publicTeaching?solidAt:null,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
