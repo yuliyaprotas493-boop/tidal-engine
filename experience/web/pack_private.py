@@ -114,6 +114,7 @@ if public:doc+='<!-- '+(web/'vendor/fflate-LICENSE.txt').read_text()+' -->'
 if terrain_args and terrain_args[0]!='tatra':
     doc+='<meta name="dc.rights" content="Orthophoto: Republic of Estonia Land and Spatial Development Board (Maa- ja Ruumiamet), foto. Retrieved 2026-12-22; capture date unknown. https://geoportaal.maaruum.ee/opendata-licence">'
 if public and terrain_args==['tatra']:
+    doc+='<meta name="dc.rights" content="produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. https://doi.org/10.5270/ESA-c5d3d65">'
     doc+='<meta name="dc.rights" content="Tatra habitat (resampled class fractions): © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ ; https://doi.org/10.5281/zenodo.7254221">'
 if public:from offline_modules import portable_importmap
 doc+=(portable_importmap(imports) if public else '<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>')+ui

@@ -1,0 +1,14 @@
+# Czarny Staw pod Rysami: public teaching surface
+
+The current fine Tatra sheet spans 19.88–20.34°E / 49.085–49.355°N. It stores terrain samples on a roughly 25 m grid, quantised to one metre. Neither this sheet nor its terrain transition to the regional layer is a source of historical telemetry.
+
+For this basin alone (around 49.1883°N, 20.0764°E), a 4-connected set of 324 posts of the public Copernicus GLO-30 surface uses a common modelled elevation of 1581 m, orthometric EGM2008. The earlier terrain data varied from 1567 to 1586 m even for cells classified as wholly water in the lake. We do not interpret those differences as waves or lake depths; published limnology describes the lake at approximately 1580 m ([study and site photographs](https://www.mdpi.com/2073-4441/11/1/173)). This amendment is a modern model, not a water-level measurement during a bird flight.
+
+Of the scene's 1,612,800 terrain samples, 268 interior samples satisfy two separate conditions: all bilinear contributors lie on the connected source plateau, and the ESA WorldCover 2021 open-water fraction is at least 14/15. Preserve the existing near-shore profile rather than replacing steep terrain with an above-ground DSM. Within the narrow apron blend only the part of the nearest independently established correction that is also supported by the GLO-30 difference at that post; this is a modelled transition, not a surveyed bank. At and beyond 95 m from the source plateau the correction is zero. 476 posts ultimately change, by −5 to +13 m; the remaining 1,612,324 are identical. No coordinates, imagery, gauges, runtime queries, water masks or new GPU resources are added. The original Terrarium sheet is heterogeneous; we do not claim survey-grade datum agreement along its margin.
+
+### Rebuild
+Use the existing WorldCover packet in this folder's parent, pinned in the helper. Download the fixed public [GLO-30 N49E020 tile](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N49_00_E020_00_DEM/Copernicus_DSM_COG_10_N49_00_E020_00_DEM.tif) (42,876,432 bytes, SHA-256 `97b3cab2fba6af094b0ee8a15a2d978ae8c7ad1a89004049cdb282f9897656de`). Run `python3 bake_tatra_detail.py CACHE_DIR COP30_N49E020.tif` with GDAL, NumPy, SciPy and Pillow. The original one-argument build command also works: it caches the fixed and checksum-verified GLO-30 tile alongside the Terrarium inputs. The original public Terrarium source remains in use for the rest of the region. Only the existing packet is shipped, not the input GeoTIFF.
+
+[Copernicus source, licence, vertical reference and citation](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) · [DOI](https://doi.org/10.5270/ESA-c5d3d65)
+
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.

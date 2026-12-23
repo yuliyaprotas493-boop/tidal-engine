@@ -68,7 +68,7 @@ export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onS
   }
   return 0
  }
- return {update,sample(lon,lat){if(!active)return 0;const i=region.cell(lon,lat);return i<0?0:active[i]},dispose(){closed=true;clear()}}
+ return {get classes(){return active},update,sample(lon,lat){if(!active)return 0;const i=region.cell(lon,lat);return i<0?0:active[i]},dispose(){closed=true;clear()}}
 }
 export function riisaStudyCover(T,publicTeaching,onStaged,handoff=null,canvas=null){
  // No upper-layer allocation or network on private playback; one shared 1x1 unknown.
@@ -89,7 +89,7 @@ export function riisaStudyCover(T,publicTeaching,onStaged,handoff=null,canvas=nu
   uniforms.studyCover.value=data?tex(data,RIISA.width,RIISA.height):none
   if(previous!==none)previous.dispose()
  },undefined,onStaged,undefined,handoff)
- return {uniforms,sample:state.sample,update(lon,lat,visualAGL,dt,inspect){uniforms.studyBlend.value=state.update(lon,lat,visualAGL,dt,inspect)},
+ return {uniforms,get classes(){return state.classes},sample:state.sample,update(lon,lat,visualAGL,dt,inspect){uniforms.studyBlend.value=state.update(lon,lat,visualAGL,dt,inspect)},
   dispose(){canvas?.removeEventListener?.('webglcontextlost',invalidateGPU);state.dispose();none.dispose()}}
 }
 

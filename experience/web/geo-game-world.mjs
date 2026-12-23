@@ -82,6 +82,6 @@ export async function nativeGameWorld(canvas,{lost}){
   canvas.dataset.ready='white-fronted-goose';canvas.dataset.eye=String(Math.round(eyeH));canvas.dataset.groundSurvey='riisa-dtm5';canvas.dataset.renderer='rust-wgpu'
   return coverAt(p)
  }
- return {...regional,render,coverAt,flockGround:ground,flockTimber:forestQueries.makeFlockTimber?.(wood.field,wood.floor,false),moveForest:forest.move,handoffCPU:()=>({key:spec.key,dem:stage.raw,tail:stage.tail,classes:stage.land,stand:stage.stand,hero:stage.hero.asset,wingmateIndices:stage.hero.indexBytes,regional:{...regional,studyClasses:stage.land}}),kind:'native-riisa',dispose(){if(dead)return;dead=true;removeEventListener('message',deviceMessage);stage.dispose()}}
+ return {...regional,studyClasses:stage.land,render,coverAt,flockGround:ground,flockTimber:forestQueries.makeFlockTimber?.(wood.field,wood.floor,false),moveForest:forest.move,handoffCPU:()=>({key:spec.key,dem:stage.raw,tail:stage.tail,classes:stage.land,stand:stage.stand,hero:stage.hero.asset,wingmateIndices:stage.hero.indexBytes,regional:{...regional,studyClasses:stage.land}}),kind:'native-riisa',dispose(){if(dead)return;dead=true;removeEventListener('message',deviceMessage);stage.dispose()}}
  }catch(e){const stage=await stageJob.catch(()=>null);stage?.dispose();throw e}
 }

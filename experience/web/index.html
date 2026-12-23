@@ -792,6 +792,17 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #journey #manualFlight[aria-pressed=true]{color:#152434;background:#ffd38b}
 #journey.view-only:not(.piloting) #quickPause{display:inline-block}
 @media(max-height:500px){#journey #flightTools{top:58px}#flightInset{width:min(62vw,44vh,440px)}}
+/* A touch chart opens below its toolbar. Its bounds must not eat flight-pad taps
+   through empty space, or carry the following toolbar button beneath the screen. */
+@media(any-pointer:coarse){
+ #journey.manual #flightInset:not([hidden]){position:absolute;top:100%;left:0}
+}
+@media(any-pointer:coarse) and (orientation:landscape) and (max-height:500px){
+ #journey.manual #flightInset:not([hidden]){display:grid;grid-template-columns:min(42dvh,184px) minmax(126px,160px);grid-template-rows:auto 1fr auto;align-items:start;column-gap:6px;width:max-content;max-width:88vw;max-height:calc(100dvh - 162px);overflow:auto}
+ #journey.manual #flightInset:not([hidden]) #insetPlot{grid-column:1;grid-row:1 / 4}
+ #journey.manual #flightInset:not([hidden])>:not(canvas){grid-column:2}
+ #journey.manual #flightInset:not([hidden]) .chart-actions{flex-wrap:wrap}
+}
 @media(max-width:540px){#journey #flightTools{top:110px}#journey.view-only #flightTools,#journey.piloting #flightTools{top:65px}}
 #journey #airToggle{position:absolute;right:5vw;top:17vh;z-index:2;font-size:12px;padding:5px 11px}
 #journey.view-only #airToggle{display:none}

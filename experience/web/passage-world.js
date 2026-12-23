@@ -2041,7 +2041,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }else if(p.sceneHabitat)delete p.sceneHabitat
   return geographic
  }
- return {render,coverAt,codes,width,height,flockGround:publicTeaching?solidAt:null,
+ // The detailed chart may borrow the published teaching raster; before readiness or after exit it uses its existing loader.
+ return {render,coverAt,codes,width,height,get studyClasses(){return study.classes},flockGround:publicTeaching?solidAt:null,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
   moveForest:forest.move,
   treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,

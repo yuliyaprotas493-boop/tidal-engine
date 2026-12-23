@@ -195,8 +195,11 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   lastMap=Number.isFinite(now)?now:-Infinity
   const el=$('insetPlot')
   if(!paintMap){
+   // Device handoff briefly has no world; the redraw on recovery retries without another M press.
+   const source=world
+   if(!source){$('insetText').textContent='等待飞行画面恢复后绘制航图…';return}
    if(!mapPending){const token=mapPending={};$('insetText').textContent='正在绘制航图…'
-    import('./passage-cartography.js').then(({createChart})=>mapPending===token?createChart(el,points,route,world,{mountain:alpine,publicDetail:demo&&!localFile,onChange:scaleMap,inset:true}):null).then(chart=>{
+    import('./passage-cartography.js').then(({createChart})=>mapPending===token?createChart(el,points,route,source,{mountain:alpine,publicDetail:demo&&!localFile,onChange:scaleMap,inset:true}):null).then(chart=>{
      if(!chart)return
      if(mapPending!==token){chart.dispose();return}
      paintMap=chart;mapPending=null;const pos=pilot||route.at(ms);if(map.hidden)return
