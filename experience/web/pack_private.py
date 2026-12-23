@@ -34,7 +34,6 @@ for path in files:
         for prefix in ['../flight-studio/lib/','./lib/','../flight-studio/','./']:
             code=code.replace(prefix+other.name,name(other))
     code=code.replace("new URL('land.png',import.meta.url).href","globalThis.maps.land")
-    code=code.replace("new URL(s+(s==='woodland'?'.webp':'.png'),import.meta.url).href","globalThis.maps[s]")
     if path==studio/'flock.js':
         model_url="new URL('./models/'+id+'.glb',import.meta.url).href"
         load_call='new GLTFLoader().loadAsync('+model_url+')'
@@ -47,6 +46,9 @@ for path in files:
 def map_asset(k):
     path=web/(k+'.png')
     if not public:return uri(path.read_bytes(),'image/png')
+    # Offline public teaching reuses the same verified files as the live renderer.
+    compact=path.with_suffix('.webp')
+    if k in ('surface','tatra','relief') and compact.is_file():return uri(compact.read_bytes(),'image/webp')
     from offline_images import public_map_uri
     return public_map_uri(path)
 # With --music, keep the two original playable recordings beside the public HTML instead of embedding 3.3 MB (plus base64).

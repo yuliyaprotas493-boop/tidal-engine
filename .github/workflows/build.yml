@@ -67,6 +67,7 @@ jobs:
           set -euo pipefail
           node --test tests/*.test.js experience/web/survey-tools/test-riisa-stream.mjs
           python3 -m pip install --quiet numpy pillow
+          python3 experience/web/verify_map_encodings.py
           python3 experience/web/check_tatra.py
           python3 experience/atlas/tools/test_bounce.py
           python3 experience/atlas/tools/verify.py
@@ -173,6 +174,9 @@ jobs:
             experience/web/cartography/topo/*
             experience/web/cartography/credits.html
             experience/web/koeru-wood-roofs.bin.gz
+            experience/web/relief.webp
+            experience/web/tatra.webp
+            experience/web/surface.webp
             experience/web/woodland.webp
             experience/web/riisa-forest-duff.webp
             experience/web/estonia-structure.webp
