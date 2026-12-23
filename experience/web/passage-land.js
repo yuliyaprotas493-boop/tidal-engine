@@ -9,6 +9,17 @@ const quick=[25.961,58.978,26.026,59.022]
 function near([w,s,e,n],x,y,pad){
  return x>w-1.95*pad&&x<e+1.95*pad&&y>s-pad&&y<n+pad
 }
+// Both rectangles must fit in the fully authored valley core. An enclosing
+// circle is convex; checking its farthest axis-aligned corner suffices. The
+// same kilometre scale is used in ravine(). These are fixed public sheets.
+export function valleyCoversKoeru(frame){
+ if(!Number.isFinite(frame?.x)||!Number.isFinite(frame?.y))return false
+ return [regions[0].box,quick].every(([w,s,e,n])=>{
+  const east=Math.max(Math.abs((w-15)/18-frame.x),Math.abs((e-15)/18-frame.x))*1120
+  const north=Math.max(Math.abs((s-51)/9-frame.y),Math.abs((n-51)/9-frame.y))*1000
+  return east*east+north*north<18.5*18.5 // 500m margin inside the 19km complete core
+ })
+}
 export function landReference(T,un,r,canvas,allowed,ready,releaseBed){
  const empty=un.cover.value
  un.fieldOptics={value:empty};un.opticalReady={value:0}
@@ -19,7 +30,7 @@ export function landReference(T,un,r,canvas,allowed,ready,releaseBed){
  const reduced=globalThis.navigator?.connection?.saveData===true
  const maxSide=Math.min(r.capabilities.maxTextureSize,
   (globalThis.navigator?.deviceMemory||8)<4?1536:4096)
- let selected=null,ctl=null,started=0,retryAfter=0
+ let selected=null,ctl=null,started=0,retryAfter=0,coveredKoeru
  function detach(){
   const tex=un.fieldOptics.value
   if(tex!==empty){tex.image.close?.();tex.dispose();un.fieldOptics.value=empty}
@@ -70,13 +81,15 @@ export function landReference(T,un,r,canvas,allowed,ready,releaseBed){
   try{await read(region,false,signal)}
   catch{if(!signal.aborted)retryAfter=performance.now()+45000}
  }
- function update(lon,lat,still){
+ function update(lon,lat,still,valleyFrame){
   if(!active){if(selected)clear();return}
+  // An explicitly selected offline site already contains its bytes. Keep its original optical path.
+  if(coveredKoeru===undefined)coveredKoeru=!packed&&valleyCoversKoeru(valleyFrame)
   if(selected&&!near(selected.box,lon,lat,.061))clear()
   if(!selected)selected=packed?
    (near(packed.siteLand?packedSite.box:quick,lon,lat,.028)?packedSite:null):
    regions.find(s=>near(s.box,lon,lat,.028))
-  if(!selected)return
+  if(!selected||(coveredKoeru&&selected.id==='koeru'))return
   if(!ctl||retryAfter&&performance.now()>retryAfter){
    retryAfter=0;ctl=new AbortController()
    begin(selected,ctl.signal)

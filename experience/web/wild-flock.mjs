@@ -20,7 +20,7 @@ export function createWildFlock(start){
  // plan a climb in advance instead of clamping the bird to a height after impact.
  // The limits describe this game controller, not measured goose performance.
  const probes=[0,1,2.5,4,6,9],horizon=[4,7,10,14]
- const terrain=slots.map(()=>({extra:0,v:0,goal:0,next:-1,started:false}))
+ const terrain=slots.map(()=>({extra:0,v:0,goal:0,pitch:0,next:-1,started:false}))
  let landTrim=0,avoidTurn=0,routeCheck=-1,preferred=1
  function gradient(read,lon,lat,z,yaw,probes,margin){
   const dx=Math.sin(yaw)*cruise/mlon,dy=Math.cos(yaw)*cruise/M
@@ -109,6 +109,11 @@ export function createWildFlock(start){
      g.v+=clamp(g.goal-v,-2.5*h,2.5*h);g.extra=Math.max(0,g.extra+(v+g.v)*h*.5)
     }
    }
+   // This visual attitude is not the path angle or measured body pitch. Only the
+   // sustained vertical controller nudges the torso; its wingbeat bob is excluded.
+   const pathAngle=g.v?Math.atan2(g.v,travelSpeed):0
+   g.pitch+=(.7*pathAngle-g.pitch)*(-Math.expm1(-dt*2.5))
+   q.pitchBody=g.pitch;q.climbPower=clamp((g.v-.35)/4.65,0,1)
    q.altitude=reference+g.extra;q.up=q.altitude-p.altitude
    const right=bx*cc-bn*sc,front=bx*sc+bn*cc,ownYaw=wrap(p.yaw-course)
    const vx=-p.speed*Math.sin(ownYaw),vf=travelSpeed-p.speed*Math.cos(ownYaw)
