@@ -295,7 +295,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(assistId!==null&&assistId!==look.target)assistId=null
    const focus=assistId===null?null:flockView?.slots.find(o=>o.id===assistId)
    const nearForest=world?.moveForest&&Number.isFinite(pilot.clearance)&&pilot.clearance<74,prior=nearForest?{lat:pilot.lat,lon:pilot.lon,altitude:pilot.altitude}:null
-   pilotStep(pilot,steering,simDt,alpine,flockView?.role==='leader'?null:focus,driveAim,freelook())
+   pilotStep(pilot,steering,simDt,alpine,flockView?.role==='leader'?null:focus,driveAim,freelook(),demo&&habitat&&!playingGame&&view===screen&&(pilot.stopover||assistId===null&&!['member','leader'].includes(flockView?.role))?world?.restFlight:null)
    if(prior&&simDt>0){const turn=(steering.has('KeyD')||steering.has('ArrowRight')?1:0)-(steering.has('KeyA')||steering.has('ArrowLeft')?1:0),m=world.moveForest(prior,pilot,simDt,{publicFreeFlight:demo,turning:turn});if(m.avoid||m.contacts.length){recoverGround(pilot,null,m.pose.speed);pilot.lat=m.pose.lat;pilot.lon=m.pose.lon;pilot.altitude=m.pose.altitude;pilot.yaw=m.pose.yaw}}
    flockView=wild.step(pilot,simDt,look.target,world?.flockGround,world?.flockTimber)
    // Challenge time has its own simulated itinerary; free flight never edits the research/teaching clock.
@@ -354,10 +354,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     screen.dataset.flockRole=flockView.role
     screen.dataset.flockTarget=look.target??'';screen.dataset.followAssist=assistId??''
    }else{delete screen.dataset.flockRole;delete screen.dataset.flockTarget}
-   if(scout&&pilot)scout.step(p,world?.studyClasses,simDt,demo&&view===screen,pitch)
+   if(scout&&pilot)scout.step(p,world?.studyClasses,simDt,demo&&view===screen,pitch,world?.flockGround)
    if(album.requested){
     const trip=scout,proof=trip?.photo()
-    if(trip&&!trip.done&&(!proof||!map.hidden||!help.hidden)){album.decline('还未到观察点')}else{
+    if(trip&&!trip.done&&(!proof||!map.hidden||!help.hidden)){album.decline(trip.frameHint||'还未到观察点')}else{
     const kind=(p.sceneHabitat?"生成河谷 · 手飞模拟":pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
     // 只恢复观察模式；游戏进度与体力不可被照片倒带。
     album.record(view,pilot?p.ms:stamp,proof?'里萨寻径 · '+proof.label+' · 游戏留影（非实拍）':kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions},proof?()=>{if(trip===scout){trip.save(proof);redraw()}}:null)
@@ -365,15 +365,17 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    }
    if(pilot){
     if(p.avoid||Number.isFinite(p.terrainSpeed))recoverGround(pilot,p.avoid?p.altitude:null,p.terrainSpeed)
-    pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
+    pilot.weather=p.weather;pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
     const relay=!playingGame&&!scout&&p.clearance>=35&&(flockView?.role==='leader'||flockView?.role==='member')?flockView.relay:null
     const team=relay?.phase==='exchange'?'同伴接领 · 保持侧后位':relay?.phase==='offered'?'领稳了 · 减速退到侧后':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?(relay?.count?'已归队 · 换领 '+relay.count+' 次':relay?'已归队 · 加速可领飞':'已自然归队'):null
     readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':team?team:assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
     if(scout){readout.textContent=(album.take.disabled&&album.take.textContent==='手记已满'&&!scout.done?'手记已满 · 到飞行菜单删除一张再留影':scout.guide(p))+' · 净空'+Math.round(p.clearance)+'米';screen.dataset.scout=String(scout.count)+(scout.done?'/complete':'');screen.dataset.shutterReady=scout.photo()?.id||''}
     if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米'+(p.sceneHabitat?' · '+cover:''))
+    if(!pilot.stopover&&demo&&habitat&&world?.restFlight&&p.clearance<19&&Math.hypot((p.lon-24.986125)*58120,(p.lat-58.486291666667)*111195)<75&&!['member','leader'].includes(flockView?.role))readout.textContent+=' · 南草地：按住减速停歇'
+    if(pilot.stopover){const phase=pilot.stopover.phase;screen.dataset.stopover=phase;readout.textContent=(scout?.done?'寻径完成 · ':'')+({approach:'减速进近 · 持续刹车',flare:'展足拉平',rest:'草地停歇 · 爬升再起飞',launch:'展翼起飞'})[phase]+' · 公共生境模拟'}else delete screen.dataset.stopover
     screen.dataset.motion=[pilot.airspeed,pilot.vz,pilot.flightPitch,pilot.glideBlend].map(x=>Number(x??0).toFixed(3)).join(',')
     screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
-   }else {delete screen.dataset.flight;if(scout)scout.step(null,null,0,false,0)}
+   }else {delete screen.dataset.flight;delete screen.dataset.stopover;if(scout)scout.step(null,null,0,false,0)}
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
    if(panel){
     const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
@@ -496,7 +498,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   if((key==='Enter'||key==='NumpadEnter')&&view===screen&&e.target===screen&&!e.repeat){act(()=>{autoSound(e);capture()});return}
   const walking=['Space','ShiftLeft','ShiftRight','KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)
   if(e.altKey&&key.startsWith('Arrow')&&view===screen){act(()=>moveSight((key==='ArrowRight'?1:key==='ArrowLeft'?-1:0)*screen.clientWidth*.027,(key==='ArrowDown'?1:key==='ArrowUp'?-1:0)*screen.clientHeight*.036));return}
-  if(e.altKey&&!walking)return
+  if(e.altKey&&!walking&&!(key==='KeyP'&&pilot&&freelook()&&view===screen))return
   if(e.repeat){if(pilot&&walking)e.preventDefault();return}
   if(key==='KeyB'&&!air.hidden){act(()=>air.click());return}
   if(key==='KeyN'&&!air.hidden){act(()=>{if(e.shiftKey){unhold('ShiftLeft');unhold('ShiftRight');score.reset()}else score.next();if(!audible)air.click()});return}

@@ -1811,6 +1811,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
+  // On the ground an airborne 4.65 m chase eye looks through the whole grass stand.
+  // Bring the same swept orbit closer and above the shoulder as the wings finish folding.
+  // Mouse/Alt stays free; no change to pilot course, stored look preset or scientific camera.
+  const roostLook=publicTeaching&&p.manual?Math.min(1,Math.max(0,p.stopover?.fold||0)):0;
+  if(roostLook)pitch=Math.max(-1.34,pitch-.48*roostLook)
   rootFloor?.release();
   survey.update(p.lon,p.lat,p.inspectFrame===true,p.manual?p.altitude:p.habitatCamera?72+sampleFloor((p.lon-15)/18,(p.lat-51)/9):NaN);const groundRevision=survey.revision+(alpine?':hab'+un.tatraReady.value:'');if(terrainRevision!==groundRevision){terrainRevision=groundRevision;trees.field.clear()}requestSite(p.lon,p.lat)
   // The authored lowland valley is fixed at launch; selection must know its centre
@@ -1885,7 +1890,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    // Brake only when continuing on this bearing would outrun feasible climb.
    // The player keeps the controls; level water, high flight and playback are unaffected.
    p.terrainSpeed=safeSpeed<speed-.1?Math.max(8,speed-18*Math.max(0,dt),safeSpeed):null
-   const near=floor+6
+   const near=publicTeaching&&p.stopover?Math.max(terrainFloor+(landingSource?.clearance(p)??6),floor>terrainFloor+.01?floor+6:-Infinity):floor+6
    localFloor=dt&&wasHand?Math.max(near,T.MathUtils.damp(localFloor,target,6,dt)):target
    // With an aerodynamic pilot, ascent is produced by the controller's
    // bounded turn rate. Forward samples request pitch/braking; only the
@@ -1923,7 +1928,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const bird={lon:p.lon,lat:p.lat,heightM:subjectHeight}
   const timber=publicTeaching&&p.manual?trees.sweep?.(bird,true):null
   const probe=geographicEyeSweep(bird,solidAt,timber)
-  const chase=arm.step({heading,pitch,look,roll,rangeScale:p.range??1,aspect:w/h,dt:armDt},probe)
+  const packedProbe=p.stopover&&p.manual&&publicTeaching?(a,b,r)=>probe(a,b,Math.min(r,Math.max(.06,p.clearance*.65))):probe
+  const chase=arm.step({heading,pitch,look,roll,rangeScale:(p.range??1)*(1-.66*roostLook),aspect:w/h,dt:armDt},packedProbe)
   un.origin.value.set(birdU+chase.eye.east*.001*un.scaleUV.value.x,birdV+chase.eye.north*.001*un.scaleUV.value.y)
   // Road detail is projected from the actual chase eye, not the immutable bird anchor.
   if(un.roadRect.value.z>0.)un.roadPhase.value.set((un.origin.value.x*1032114.182)%2048,(un.origin.value.y*1001880.)%2048);
@@ -2098,7 +2104,29 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   return geographic
  }
  // The detailed chart may borrow the published teaching raster; before readiness or after exit it uses its existing loader.
- return {render,coverAt,codes,width,height,get studyClasses(){return study.classes},flockGround:publicTeaching?solidAt:null,
+ let landingSource=null,landingLoad=null
+ const U=a=>(a-15)/18,V=b=>(b-51)/9;
+ const siteEvidence={publicManual:publicTeaching,codeAt:(a,b)=>study.sample(a,b),
+  waterAt:(a,b)=>survey.coversFloor?.(U(a),V(b))?!!survey.water(U(a),V(b)):null,
+  floorAt:(a,b)=>survey.coversFloor?.(U(a),V(b))?sampleFloor(U(a),V(b)):null,
+  clearAt:(a,b,r)=>landingSource?.walkPlantClear(a,b,r)&&village.roofAt(U(a),V(b),sampleFloor)==null&&
+   !street.roots?.(U(a),V(b))&&trees.field.around(U(a),V(b),r+1.5).length===0};
+ const landingArea=(lon,lat,pilot)=>{
+  if(!publicTeaching||alpine||canvas.dataset.groundSurvey!=='riisa-dtm5'||study.uniforms.studyBlend.value<.999||!canopy.active)return false
+  const pad=Math.hypot((lon-24.986125)*58120,(lat-58.486291666667)*111195)
+  return pad<=75&&!(pilot?.stopover&&pilot.altitude-pilot.stopover.floor<2&&pad>30)
+ }
+ const restSite=(lon,lat,yaw,pilot)=>landingArea(lon,lat,pilot)?landingSource?.check(siteEvidence,lon,lat,yaw):null
+ const groundTick=(p,c,dt)=>landingSource.step(p,c,dt,restSite)
+ const restFlight=pilot=>{
+  if(pilot.stopover&&landingSource)return groundTick // lets an invalidated approach go around smoothly
+  if(!landingArea(pilot.lon,pilot.lat,pilot))return null
+  if(!landingLoad)landingLoad=Promise.all([import('./ground-flight.mjs'),import('./riisa-field-guide.mjs'),import('./riisa-boardwalk.mjs')]).then(([motion,guide,walk])=>{
+   if(!disposed&&motion.stopoverStep&&motion.restClearance&&guide.surveyedRestSite&&walk.walkPlantClear)landingSource={step:motion.stopoverStep,clearance:motion.restClearance,check:guide.surveyedRestSite,walkPlantClear:walk.walkPlantClear}
+  }).catch(()=>{})
+  return landingSource&&layer.readyToRest?.()?groundTick:null
+ }
+ return {render,coverAt,codes,width,height,restFlight,get studyClasses(){return study.classes},flockGround:publicTeaching?solidAt:null,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
   moveForest:forest.move,
   treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,

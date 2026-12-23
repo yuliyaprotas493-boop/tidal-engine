@@ -47,6 +47,12 @@ export class FlightLayer{
   if(this.group){this.scene.remove(this.group);dispose(this.group);this.group=null}
   this.companionSource=null;this.flock=null;this.canvas.hidden=true;this.canvas.dataset.ready=''
  }
+ // Optional public resting pose. A stale/missing asset leaves the bird airborne.
+ readyToRest(){
+  if(this.roost)return true
+  if(!this.roostLoad)this.roostLoad=import('./ground-pose.mjs').then(m=>{if(m.bindGroundPose&&m.applyGroundPose&&m.restoreGroundPose)this.roost=m}).catch(()=>{})
+  return false
+ }
  async load(id,lite,count=lite?3:5,sourceAsset=null){
   this.clear()
   const seq=this.seq
@@ -61,7 +67,7 @@ export class FlightLayer{
    // other members first so they never copy an already posed skeleton.
    const body=p.i===flock.members.length-1?asset.scene:copyRig(asset.scene)
    if(body===asset.scene)body.traverse(obj=>{if(obj.isSkinnedMesh)obj.frustumCulled=false})
-   const root=p.root=new T.Group()
+   p.body=body;const root=p.root=new T.Group()
    group.add(root);root.add(body);body.rotation.y+=profiles[id][6]
    const mixer=p.mixer=new T.AnimationMixer(body)
    function action(name){
@@ -143,7 +149,10 @@ export class FlightLayer{
    const guided=p.i===0&&Number.isFinite(flightPose?.flightPitch)
    const glide=guided?clamp(flightPose.glideBlend,0,1):solar?Math.max(p.glide,cruise)*(1-.74*Math.abs(flock.bank)):p.glide
    p.beat.weight=(1-glide)*flight;p.glideClip.weight=glide*flight
-   p.mixer.update(dt)
+   const ground=guided&&flock.id==='white-fronted-goose'&&flightPose.stopover
+   if(p.restRig)this.roost.restoreGroundPose(p.restRig)
+   p.mixer.update(ground?.phase==='rest'?0:dt)
+   if(ground&&this.roost){p.restRig??=this.roost.bindGroundPose(p.body);this.roost.applyGroundPose(p.restRig,ground)}
    // This species' shared FlightBeat moves its body; a second display-only
    // oscillation made the hero's eye bounce harder than its own trunk.
    const bob=flock.id==='white-fronted-goose'?0:.042*Math.sin(2*Math.PI*p.beat.time/p.beat.getClip().duration)*p.beat.weight
@@ -158,10 +167,12 @@ export class FlightLayer{
     p.root.position.set(p.x*Math.cos(a)+p.z*Math.sin(a)+range*follow,
      p.y+bob+settle-(chase?0:range*.058),p.z*Math.cos(a)-p.x*Math.sin(a)-(chase?0:range))
     p.root.position.applyQuaternion(cam.quaternion)
+    if(ground)p.root.position.multiplyScalar(1-Math.max(ground.fold,ground.feet))
     if(chase)p.root.position.add(chase.anchor)
     p.beat.timeScale=1+.16*Math.max(0,lift)+.06*Math.abs(flock.bank)
    }
    p.root.rotation.set(guided?flightPose.flightPitch:lift*.14-(coast?.08:0)-(solar ? .038*glide:0),side-follow+drift-p.vx*.12,(guided?-flightPose.flightRoll:-flock.bank*.47)-p.vx*.09+(p.trim||0),'YXZ')
+   if(ground){const keep=1-ground.fold;p.root.rotation.x*=keep;p.root.rotation.z*=keep}
   }
   this.r.render(this.scene,cam)
   this.canvas.dataset.sample=[flock.members.length,flock.time.toFixed(3),flock.members[0].beat.time.toFixed(4),flock.bank.toFixed(3)].join(',')

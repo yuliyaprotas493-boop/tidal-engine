@@ -82,7 +82,7 @@ jobs:
           # PR merge checkouts contain their base. Missing base/dispatch => check conservatively.
           if [[ "$COMPARE_BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$COMPARE_BASE^{commit}" 2>/dev/null; then
             if git diff --quiet "$COMPARE_BASE" HEAD -- .github/workflows/build.yml experience/web \
-                experience/flight-studio/lib experience/flight-studio/flock.js experience/flight-studio/ecology.mjs \
+                experience/flight-studio/lib experience/flight-studio/flock.js experience/flight-studio/ecology.mjs experience/flight-studio/ground-pose.mjs \
                 experience/flight-studio/models/white-fronted-goose.glb 'experience/atlas/web/bgm-*.ogg' \
                 ':(exclude,glob)**/*.md'; then
               echo "No change to public offline inputs; skipping the artifact rebuild."
@@ -161,6 +161,8 @@ jobs:
             experience/web/wingmates.js
             experience/web/bird-render-input.js
             experience/web/wingmate.idx
+            experience/web/ground-flight.mjs
+            experience/flight-studio/ground-pose.mjs
             experience/web/flight-dynamics.mjs
             experience/web/pilot-input.mjs
             experience/web/study-habitat.mjs
