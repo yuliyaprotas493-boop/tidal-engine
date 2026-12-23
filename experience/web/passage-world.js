@@ -1163,7 +1163,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  function surface(geometry,vertex,fragment,order){
   const mat=new T.ShaderMaterial({uniforms:un,vertexShader:common+vertex,fragmentShader:common+fragment,depthWrite:order!==1,side:T.DoubleSide})
   const mesh=new T.Mesh(geometry,mat)
-  mesh.frustumCulled=false;mesh.renderOrder=order;layer.scene.add(mesh)
+  mesh.frustumCulled=false;mesh.renderOrder=order;layer.scene.add(mesh);return mesh
  }
  surface(new T.PlaneGeometry(2,2),// 相机旋转是线性变换。四个顶点只做一次，片元内再将插值视线归一化。
   `varying vec3 skyRay; flat varying vec3 fixedZenith,fixedHaze; flat varying vec2 solarBearing; flat varying vec4 deckFrame,sunFrame;
@@ -1471,7 +1471,10 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:groveCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
   const rootFloorReady=publicTeaching&&!alpine&&(p.displayMode==='detail'||p.displayMode==='large')&&clearance<27&&canopy?.active&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999;
-  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h,rootFloorReady)
+  const woodWeather=!steady&&publicTeaching&&!alpine&&(p.displayMode==='detail'||p.displayMode==='large')?weather:null;
+  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h,rootFloorReady,!!woodWeather)
+  // Simulation weather belongs to the public lesson. Time is unscaled visual seconds.
+  trees.foliageWind?.(woodWeather,dt)
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
@@ -1542,7 +1545,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   treeSweep:trees.sweep,
   dispose(){
   disposed=true;gooseShadow.dispose();clearField();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  rootFloor?.dispose();canopyLight?.dispose();contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
+  trees.disposeWind?.();rootFloor?.dispose();canopyLight?.dispose();contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()

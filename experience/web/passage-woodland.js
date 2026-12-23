@@ -243,6 +243,9 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
  const closeGeom=youngWood()
  let debris=null
  const barkVertex=`${weatherDecl}
+ #ifdef LOCAL_FOLIAGE_BREEZE
+ uniform vec4 leafAir;
+ #endif
  ${canopyPass}
  varying vec4 canopyAir;
  attribute vec3 pinePos,birchPos;attribute vec4 partData,grove,profile,stemArc;
@@ -261,6 +264,17 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   woodNormal=vec3(dot(nn,vec2(heading.y,-heading.x)),normal.y*(root?1.:5.8*rw/max(.01,hw)),-dot(nn,heading));
   vec2 en=vec2(grove.x,-grove.z)+local;
   vec3 vertexPos=vec3(dot(en,vec2(heading.y,-heading.x)),grove.y-eye+q.y*hw,-dot(en,heading));
+  #ifdef LOCAL_FOLIAGE_BREEZE
+  if(partData.z>=0. && partData.x>0.){
+   // q is the existing spray; partData.x=0 stays on the bough. Distances are metres.
+   float nearWeight=1.-smoothstep(324.,784.,dot(vertexPos,vertexPos));
+   float phase=profile.z*.41+partData.w*.193+partData.z*.9;
+   float gust=.65+.28*sin(leafAir.w*1.67-.42*profile.z)+.14*sin(leafAir.w*2.20-phase);
+   float bend=nearWeight*partData.x*(sp==2?.095:sp==1?.068:.058);
+   vec2 enBend=bend*leafAir.xy*gust;
+   vertexPos+=vec3(dot(enBend,vec2(heading.y,-heading.x)),bend*leafAir.z*(.33*sin(leafAir.w*3.57-phase)-.18),-dot(enBend,heading));
+  }
+  #endif
   float twigTile=max(0.,partData.z);
   if(sp==2&&partData.z>=0.){
    // Size the lamina to a twig in metres, not to the overall tree height.
@@ -327,7 +341,31 @@ if(sp>.78){
    gl_FragColor=vec4(c*canopyAir.a+canopyAir.rgb,1.);
    #include <colorspace_fragment>
  }`
- surface(closeGeom,'#define VOLUME 1\n'+barkVertex,barkFragment,-1)
+ const closeMesh=surface(closeGeom,'#define VOLUME 1\n'+barkVertex,barkFragment,-1)
+ const stillMaterial=closeMesh?.material
+ // Only this explicitly selected near material has the animation code. The shared solid
+ // mesh, its collision segments, and all lower/middle/remote draw programs stay exact.
+ let windMaterial=null,windValue=null,t=0,enabled=false
+ function foliageWind(weather,dt){
+  if(!stillMaterial)return
+  const e=weather?.windEastMps,n=weather?.windNorthMps,g=weather?.gustMps
+  if(!closeGeom.instanceCount || !(Number.isFinite(e)&&Number.isFinite(n)&&Number.isFinite(g)) || e*e+n*n<.0025){
+   if(enabled){closeMesh.material=stillMaterial;enabled=false}
+   return
+  }
+  if(!windMaterial){
+   windValue=new T.Vector4()
+   const uniforms={...stillMaterial.uniforms,leafAir:{value:windValue}}
+   windMaterial=new T.ShaderMaterial({uniforms,defines:{LOCAL_FOLIAGE_BREEZE:1},vertexShader:stillMaterial.vertexShader,fragmentShader:stillMaterial.fragmentShader,side:stillMaterial.side,depthWrite:stillMaterial.depthWrite})
+  }
+  const speed=Math.hypot(e,n),s=Math.min(1.65,speed*.12)/Math.max(.05,speed)
+  const dtS=Math.max(0,Math.min(.1,dt||0)),lag=enabled?-Math.expm1(-dtS*4.8):1
+  windValue.x+=(e*s-windValue.x)*lag;windValue.y+=(n*s-windValue.y)*lag
+  windValue.z+=(Math.min(1.6,Math.max(0,g)*.095)-windValue.z)*lag
+  t+=dtS;windValue.w=t
+  closeMesh.material=windMaterial;enabled=true
+ }
+ function disposeWind(){if(windMaterial){closeMesh.material=stillMaterial;windMaterial.dispose();windMaterial=null;enabled=false}}
 
  let reserve=max
  function grow(){
@@ -341,7 +379,7 @@ if(sp>.78){
  function upload(attr,count){
   if(count){attr.clearUpdateRanges();attr.addUpdateRange(0,count);attr.needsUpdate=true}
  }
- function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect,allowLitter=false){
+ function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect,allowLitter=false,windy=false){
   // Partition the already culled cells in place. The contact-shadow pass still
   // receives all n cells exactly once. At cruising height no near loop runs.
   let far=n,used=0,stems=0
@@ -380,7 +418,8 @@ if(sp>.78){
   if(clearance<72)for(const {s,x,z} of field.around(u,v,35)){
    debris?.put(s,x,z);
    if(stems>=26*64 || Math.hypot(x,z,s.g+.52*s.H-inputs.eye())>29)continue
-   const box=dims[s.sp];if(!treeInView(view,x,s.g+box.centre*s.H-inputs.eye(),z,box.radius*s.R,box.halfHeight*s.H))continue
+   // Bound the strongest possible near-spray deformation (in metres), including a gust.
+   const box=dims[s.sp];if(!treeInView(view,x,s.g+box.centre*s.H-inputs.eye(),z,box.radius*s.R+(windy?.18:0),box.halfHeight*s.H+(windy?.08:0)))continue
    // Sample only the current visible near stem, once while it lives in the
    // terrain cache. The source is the same ground the bird/camera use.
    let slope=slopeCache.get(s);if(!slope){
@@ -396,7 +435,7 @@ if(sp>.78){
   upload(positions,2*far);upload(near,4*used)
   return used
  }
- return {positions,update,field,closeGeom,rootBed:inputs.canopy?(un=>makeRootBed(T,un,field,inputs)):null}
+ return {positions,update,field,closeGeom,foliageWind,disposeWind,rootBed:inputs.canopy?(un=>makeRootBed(T,un,field,inputs)):null}
 }
 
 // Cached ground irradiance from this forest's actual rendered stem sites and
