@@ -79,3 +79,34 @@ test('近树材质使用六个紧凑法线字节；三树种根尖收进斜切�
    assert.equal(tips,21);assert.equal(shoulders,7)
  }
 })
+
+test('中景只隐藏本帧确已送出的近树，且两半掩码仍拒绝屋顶/非林地',async()=>{
+ const {drawWoodland}=await woodlandModule,{seedCell}=await import(site);
+ const [i,j]=[17185,23302],[a,b]=seedCell(i,j),layers=[],grain=new Uint8Array(512*512),meta=new Uint8Array(416*2*4);
+ // All eight stand seeds use 26 visible stems, from tiny to tall, in both mask halves.
+ for(let seed=0;seed<8;seed++)for(let k=0;k<26;k++){
+  const at=(416+2*(26*seed+k))*4;meta.set([125+(k%7),126+(k%5),84+(k%9)*13,0,30,128,70,0],at);
+ }
+ const banned=(1<<2)|(1<<21),dims={eye:9};
+ const args={grain,meta,floor:()=>0,eye:()=>dims.eye,cover:(x,y)=>x===a&&y===b?10:0,footprints:()=>({mask:()=>banned})};
+ const {positions,field,closeGeom,update}=drawWoodland(T,g=>layers.push(g),2000,false,args);
+ const mid=layers.find(g=>g.attr.grove),sx=1/(2001.51*Math.cos((51+9*b)*Math.PI/180)),sy=1/1000.755;
+ const expectedAtlas=(await import(site)).standSeed(a,b,grain).atlas;
+ let sawPartial=false,sawAll=false,sawNone=false;
+ for(const north of [22,29.45,29.30,29.15,29,28.85,28.7,28.5,26,33,90]){
+  const u=a,v=b-north/1000755;positions.array.set([a,b]);
+  const count=update(1,u,v,sx,sy,9,1,0,-.07,0,1.67,false,false);assert.equal(count,1);
+  const low=mid.attr.grove.array[2]|0,tag=mid.attr.genome.array[0]|0,mask=(low&8191)|((tag>>>3)<<13);
+  assert.equal(tag&7,expectedAtlas);assert.equal(mask&banned,banned);
+  const trees=field.around(u,v,35);let reference=banned,physical=0;
+  for(const {s,x,z} of trees){
+   if(Math.hypot(x,z,s.g+.52*s.H-dims.eye)>29)continue;
+   reference|=1<<s.k;physical++;
+  }
+  assert.equal(closeGeom.instanceCount,physical);assert.equal(mask,reference);
+  sawPartial||=physical>0&&physical<24;sawAll||=physical===24;sawNone||=physical===0;
+ }
+ assert.ok(sawPartial&&sawAll&&sawNone,'mixed boundary, fully near, fully middle');
+ // No second eye-distance veto after the CPU selected a middle instance.
+ assert.doesNotMatch(source,/if\(length\(ctr\)<=29\./);
+});

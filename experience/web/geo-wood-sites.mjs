@@ -72,7 +72,7 @@ export function makeWoodSites(raw,spec,classes,tail,stand,{meta}){
    const lens=woodView(camera),view=treeFrustum(lens.yaw,lens.pitch,lens.roll,lens.aspect,lens.tan);
    const u=(lon-15)/18,v=(lat-51)/9;
    for(const {s,x,z} of field.around(u,v,35)){
-     if(!Number.isFinite(s.g)||Math.hypot(x,z,s.g+.52*s.H-eye)>29)continue;
+     if(!Number.isFinite(s.g)||Math.hypot(x,z,s.g+.50*s.H-eye)>29)continue;
      const box=template.dims[s.sp];if(!window.testKeepHiddenStems&&!treeInView(view,x,s.g+box.centre*s.H-eye,z,box.radius*s.R,box.halfHeight*s.H))continue;
      const du=1/(18*met),dv=1/(9*111195),dx=.5*(floor(s.u+du,s.v)-floor(s.u-du,s.v)),dz=.5*(floor(s.u,s.v+dv)-floor(s.u,s.v-dv));
      list.push((15+18*s.u-spec.w)*met,s.g,(51+9*s.v-spec.s)*111195,s.H,s.R,s.sp,s.colour,s.phase,...s.arc,Number.isFinite(dx)?dx:0,Number.isFinite(dz)?dz:0,0,0);

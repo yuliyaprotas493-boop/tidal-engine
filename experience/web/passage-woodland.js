@@ -201,7 +201,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   // width in voxels / exemplar width (10), then physical width per voxel.
 
   vec3 ctr=vec3(p.x,altitude-eye+26.*vs,-p.y);
-  if(length(ctr)<=29.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // A middle silhouette is hidden in the stem mask only when its physical mesh is actually submitted.
   vec3 sight=normalize(-ctr);
   float xy=max(.00001,length(sight.xz));
   vec3 side=xy>.0001?vec3(sight.z,0.,-sight.x)/xy:vec3(1.,0.,0.);
@@ -438,6 +438,7 @@ if(sp>.78){
  }
  function disposeWind(){if(windMaterial){closeMesh.material=stillMaterial;windMaterial.dispose();windMaterial=null;enabled=false}}
 
+ const localSlots=new Map(), cols=inputs.alpine?4800:31000, rows=inputs.alpine?5600:28000
  let reserve=max
  function grow(){
   // Surveyed towns may promote a far stand that contains a roof to individual
@@ -453,7 +454,7 @@ if(sp>.78){
  function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect,allowLitter=false,windy=false){
   // Partition the already culled cells in place. The contact-shadow pass still
   // receives all n cells exactly once. At cruising height no near loop runs.
-  let far=n,used=0,stems=0
+  let far=n,used=0,stems=0;localSlots.clear()
   // Closer stands share deterministic individual stems and nearer still use
   // physical wood; distant crown coverage stays independent of camera heading.
   const r1=inputs.alpine?.72:wide?.40:.26,alt2=(Math.max(0,clearance)*.001)**2
@@ -473,6 +474,9 @@ if(sp>.78){
     const seed=standSeed(a,b,inputs.grain,inputs.alpine),cap=inputs.alpine?1-T.MathUtils.smoothstep(inputs.floor(a,b)+canopyGrain(inputs.grain,a,b)*72,1270,1480):1
     const cm=inputs.canopy?.code(a,b)||0
     pattern.setXYZW(used,seed.atlas+8*(blocked>>>13),seed.angle,seed.span*cap,(cm>1?-(cm-1)*.25:seed.height)*cap)
+    // A close stem can lie at most 29 m from the eye, and its cell centre at most
+    // 41 m farther. Only those few middle instances need a physical-stem ownership mask.
+    if(clearance<72&&dx*dx+dy*dy<.075*.075)localSlots.set(Math.floor(a*cols)+','+Math.floor(b*rows),used)
     near.setXYZW(used++,a,b,blocked&8191,.002+.998*t*t*(3-2*t))
     const last=--far;positions.array[2*i]=positions.array[2*last];positions.array[2*i+1]=positions.array[2*last+1]
     positions.array[2*last]=a;positions.array[2*last+1]=b
@@ -495,7 +499,13 @@ if(sp>.78){
    // terrain cache. The source is the same ground the bird/camera use.
    let slope=slopeCache.get(s);if(!slope){
     const du=Math.abs(sx)*.001,dv=Math.abs(sy)*.001;
-    slope=[.5*(inputs.floor(s.u+du,s.v)-inputs.floor(s.u-du,s.v)),.5*(inputs.floor(s.u,s.v+dv)-inputs.floor(s.u,s.v-dv))];slopeCache.set(s,slope);
+    slope=[.5*(inputs.floor(s.u+du,s.v)-inputs.floor(s.u-du,s.v)),.5*(inputs.floor(s.u,s.v+dv)-inputs.floor(s.u,s.v-dv)),s.id.slice(0,s.id.indexOf(':'))];slopeCache.set(s,slope);
+   }
+   const slot=localSlots.get(slope[2])
+   if(slot!==undefined){
+    // Reuse the existing two 13-bit halves. Keep the atlas ID (bottom 3 bits of genome.x),
+    // the roof/habitat exclusions, and all other stems. No texture/buffer/draw is added.
+    if(s.k<13)near.array[4*slot+2]|=1<<s.k;else pattern.array[4*slot]|=1<<(s.k-13+3)
    }
    bedSlope.array[2*stems]=slope[0];bedSlope.array[2*stems+1]=slope[1];
    nearStem.setXYZW(stems,x,s.g,z,s.sp);profile.setXYZW(stems,s.R,s.H,s.phase,s.colour);coverArc.setXYZW(stems,...s.arc);stems++
@@ -700,7 +710,7 @@ export function makeRootBed(T,U,field,input){
  const W=160,P=.40,L=W*P,X=2001510*Math.cos(58.49*Math.PI/180),Y=1000755;
  const pix=new Uint8Array(W*W*2),texture=new T.DataTexture(pix,W,W,T.RGFormat);
  texture.minFilter=texture.magFilter=T.LinearFilter;texture.generateMipmaps=false;texture.unpackAlignment=1;
- let last='',previous=null,previousRoad=null,occupied=false;
+ let last='',previous=null,bedSlot=null,previousRoad=null,occupied=false;
  let photo=null,asked=false,disposed=false;
  function studyPhoto(){if(asked)return;asked=true;
   const path=globalThis.maps?globalThis.maps.rootBedMaterial:new URL('riisa-forest-duff.webp',import.meta.url).href;
@@ -708,7 +718,7 @@ export function makeRootBed(T,U,field,input){
   new T.TextureLoader().load(path,t=>{
   if(disposed){t.dispose();return} t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;photo=t;input.redrawBed?.()
  },undefined,()=>{})}const rnd=k=>{let x=Math.sin(k*63.347+5.912)*3812.156;return x-Math.floor(x)};
- function release(){if(previous){if(U.fieldOptics.value===texture)U.fieldOptics.value=previous;previous=null}if(previousRoad){if(U.siteRoad.value===photo)U.siteRoad.value=previousRoad;previousRoad=null}U.rootBedPower.value=0}
+ function release(){if(bedSlot){if(bedSlot.value===texture)bedSlot.value=previous;bedSlot=previous=null}if(previousRoad){if(U.siteRoad.value===photo)U.siteRoad.value=previousRoad;previousRoad=null}U.rootBedPower.value=0}
  // An oriented compact ellipse in ground metres; stable as the pilot moves across cache cells.
  function stamp(x,z,cs,sn,a,b,g,channel){
   const ex=Math.abs(a*cs)+Math.abs(b*sn),ez=Math.abs(a*sn)+Math.abs(b*cs),cx=x/P+W*.5-.5,cy=z/P+W*.5-.5;
@@ -740,7 +750,9 @@ export function makeRootBed(T,U,field,input){
    texture.needsUpdate=true;last=key;
   }
   if(!occupied)return;studyPhoto();if(!photo)return;previousRoad=U.siteRoad.value;U.siteRoad.value=photo;
-  previous=U.fieldOptics.value;U.fieldOptics.value=texture;U.rootBedRect.value.set(cu,cv,X/L,Y/L);U.rootBedPhase.value.set((u*X)%2048,(v*Y)%2048);U.rootBedPower.value=1;
+  // Riisa never needs the Koeru-only landmark sampler while its readiness flag is zero.
+  // In mixed cached releases, preserve the historical slot contract.
+  bedSlot=U.rootBedPower.canShareLandmarks&&U.landmarks&&U.landmarkReady?.value===0?U.landmarks:U.fieldOptics;previous=bedSlot.value;bedSlot.value=texture;U.rootBedRect.value.set(cu,cv,X/L,Y/L);U.rootBedPhase.value.set((u*X)%2048,(v*Y)%2048);U.rootBedPower.value=bedSlot===U.fieldOptics?1:2;
  }
  return {release,update,dispose(){disposed=true;release();photo?.dispose();texture.dispose()}};
 }

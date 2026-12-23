@@ -266,7 +266,9 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
   return rows[j]=codes
  }
  un.grassPhase={value:new T.Vector3()};un.grassFlow={value:new T.Vector2()}
- const vertex=`
+ un.sedgeSeason={value:0}
+ const vertex=(wet=false)=>`
+  ${wet?'uniform float sedgeSeason;':''}
   attribute vec2 plot;
   attribute float organ;
   uniform vec3 grassPhase;
@@ -287,7 +289,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
    vec2 st=origin+en*.001*scaleUV;
    float ground=groundHeight(st,en*.001);
    vec2 uv=groundKm(st);
-   float cluster=textureLod(materials,uv*.51,0.).g;
+   float cluster=textureLod(materials,${wet?"uv*vec2(.85,1.24)":"uv*.51"},0.).g;
    float vigor=.44+.73*cluster+.57*seed.g;
    float cover=(1.-smoothstep(27.,54.,dist))*(1.-smoothstep(29.,54.,eyeAGL));
    ${alpine?'cover*=1.-smoothstep(1620.,1850.,ground);':`
@@ -306,11 +308,27 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
     vec3 petal=seed.r<.17?vec3(.38,.214,.91):seed.r<.30?vec3(.91,.871,.693):vec3(1.19,.639,.019);
     pigment=organ<2.5?vec3(.419,.177,.008):petal;
    }
+   ${wet?`
+    float stand=cluster;
+    float mass=smoothstep(.23,.73,stand);
+    vigor*=.40+.87*mass+.14*seed.g;
+    float leaf=clamp(position.y*2.40,0.,1.),side=fract(abs(organ)*.731+seed.g*.23);
+    float straw=smoothstep(.55,.91,side*.67+mass*.33+sedgeSeason*.44);
+    vec3 green=mix(vec3(.084,.112,.043),vec3(.145,.189,.061),leaf);
+    vec3 cured=mix(vec3(.113,.088,.039),vec3(.227,.191,.084),leaf);
+    pigment=mix(green,cured,straw)*(.81+.30*seed.g);
+   `:''}
    vec2 gust=grassFlow*(.6+.38*sin(grassPhase.z*2.31+dot(uv,vec2(535.,127.)))+.17*sin(grassPhase.z*4.+angle));
    vec2 off=mat2(axis,vec2(-axis.y,axis.x))*position.xz+gust*t*t;
+   ${wet?'off*=.79+.67*cluster+.25*seed.r;':''}
    en+=off;
    float y=ground-eye+position.y*vigor*cover-.03*(1.-cover);
    pigment*=mix(vec3(.095,.163,.23),vec3(.88,.93,.83),daylight)*(.67+.38*cluster);
+   ${wet?`
+    float yr=clamp(position.y*2.4,0.,1.);vec2 face=mat2(axis,vec2(-axis.y,axis.x))*normalize(position.xz+vec2(.001));
+    vec2 light=world(vec2(sun.x,-sun.z));float nd=.41+.38*abs(dot(face,light));
+    pigment*=.93+yr*.25+daylight*yr*(.18+.32*nd);
+   `:''}
    pigment*=1.-.51*cloudLoss(uv,ground*.001,sun);
    if(vertical>600.){
     vec2 offset=(st-contactOrigin)*vec2(174.,200.)/2.56+.5;
@@ -319,12 +337,13 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
    vec3 xyz=vec3(dot(en,vec2(heading.y,-heading.x)),y,-dot(en,heading));
    gl_Position=projectionMatrix*viewMatrix*vec4(xyz,1.);
   }`
- const grassMesh=surface(geom,vertex,`varying vec3 pigment;
+ const grassFragment=`varying vec3 pigment;
  void main(){
   gl_FragColor=vec4(pigment,1.);
   #include <colorspace_fragment>
- }`,-1)
- let bog=null,wetCount=0,lastWindow=null
+ }`
+ const grassMesh=surface(geom,vertex(),grassFragment,-1)
+ let bog=null,wetCount=0,lastWindow=null,sedge=null,sedgeCount=0
  function localBlades(){
   // Only the shared 9 herbaceous triangles. Do not submit the tall flowering
   // stem or the 6 alpine petals at mapped bog margins. No second GPU program.
@@ -336,9 +355,33 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
   const m=new T.Mesh(g,grassMesh.material);m.frustumCulled=false;m.renderOrder=grassMesh.renderOrder;grassMesh.add(m)
   return {g,xy,attr,m}
  }
+
+ // A clump is a visual proxy for a family of filamentous wetland plants; no measured species or height is claimed.
+ // Small clusters of tapered bent blades terminate at different heights. No textured billboards or alpha fill.
+ function wetBlades(){
+  const vs=[],org=[],ids=[],used=new Map(),noise=i=>{const v=Math.sin(i*91.43+2.18)*18484.35;return v-Math.floor(v)};
+  const tri=(a,b,c,tag)=>{for(const v of [a,b,c]){let i=used.get(v);if(i===undefined){i=org.length;used.set(v,i);org.push(tag);vs.push(...v)}ids.push(i)}};
+  // Five basal groups interleave. Each long blade first rises and then sweeps
+  // sideways to an irregular narrow tip. Short blades protect the roots without solid caps.
+  for(let i=0;i<26;i++){
+   const group=i%5,phase=6.283*noise(group+13);
+   const a=phase+(noise(i+34)-.5)*4.+(i>11?.6:0),dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx;
+   const x=(noise(group+121)-.5)*.81+(noise(i+89)-.5)*.21,z=(noise(group+135)-.5)*.79+(noise(i+62)-.5)*.19;
+   const tall=i<12,h=(tall?.28:.12)+(tall?.29:.17)*noise(i+111),r=.13+.28*noise(i+9),w=.012+.014*noise(i+47);
+   const v=(reach,span,y)=>[x+dx*reach+sx*span,y,z+dz*reach+sz*span];
+   const l=v(0,-w,-.025),u=v(0,w,-.025),m=v(r*.31,-w*.62,h*.85),n=v(r*.38,w*.53,h*.88);
+   const tip=v(r,(noise(i+30)-.5)*.16,h*(.66+.53*noise(i+82))); const col=-1-(i%16)/16;
+   if(tall){tri(l,u,m,col);tri(u,n,m,col);tri(m,n,tip,col)}
+   else {tri(l,u,m,col);tri(u,tip,m,col)}
+  }
+  const g=new T.InstancedBufferGeometry(),xy=new Float32Array((side/2)**2*2),attr=new T.InstancedBufferAttribute(xy,2).setUsage(T.DynamicDrawUsage);g.setIndex(ids);
+  g.setAttribute('position',new T.Float32BufferAttribute(vs,3));g.setAttribute('organ',new T.Float32BufferAttribute(org,1));g.setAttribute('plot',attr);g.instanceCount=0;
+  const m=surface(g,vertex(true),grassFragment,grassMesh.renderOrder);grassMesh.add(m);return {m,g,xy,attr}
+ }
  return (dt,weather)=>{
   geom.instanceCount=un.eyeAGL.value<55&&weather?side*side:0
-  if(!geom.instanceCount){if(bog)bog.m.visible=false;return}
+  if(!geom.instanceCount){if(bog)bog.m.visible=false;if(sedge)sedge.m.visible=false;return}
+  un.sedgeSeason.value=weather.monthUTC===9?.38:weather.monthUTC===10?.74:0
   const phase=un.grassPhase.value
   phase.x=un.origin.value.x*(alpine?174000:1120000)/step%512
   phase.y=un.origin.value.y*(alpine?200000:1000000)/step%512
@@ -354,6 +397,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
   const key=cx+','+cy+','+arc+','+band+','+(sx-(cx&511))+','+(sy-(cy&511))+','+revision()
   const fringe=!alpine&&bogWindow?.();if(fringe!==lastWindow){lastWindow=fringe;saved=''}
   if(key!==saved){
+   sedgeCount=0
    const ex=1000/(dx*un.scaleUV.value.x),ny=1000/(dy*un.scaleUV.value.y);let at=0
    const em=step*ex,nm=step*ny,x0=cx+.5-x
    // Intersect each row once with the same padded camera half-planes and radius.
@@ -372,10 +416,12 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
     for(let i=left;i<=right;i++){
      const e=(x0+i)*em,r2=e*e+n2
      if(codes&&(h>=15||r2>30*30)&&r2>rad2[codes[(sx+i)&511]])continue
-     if(!herbage((cx+i+.5)*step/dx,v))continue
+     const habitat=herbage((cx+i+.5)*step/dx,v);if(!habitat)continue
+     if(habitat===90&&!(fringe&&fringe((cx+i+.5)*step/dx,v))){if(((cx+i)&1)||((cy+j)&1))continue;if(!sedge)sedge=wetBlades();sedge.xy[sedgeCount++]=i;sedge.xy[sedgeCount++]=j;continue}
      offsets[at++]=i;offsets[at++]=j
     }
    }
+   if(sedgeCount){sedge.attr.clearUpdateRanges();sedge.attr.addUpdateRange(0,sedgeCount);sedge.attr.needsUpdate=true}
    wetCount=0
    // No new query per tuft outside the three verified ponds. At the ponds,
    // partition the existing, already culled clumps. No roots are invented.
@@ -391,6 +437,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
    }
    visible=at/2;saved=key;if(at){tiles.clearUpdateRanges();tiles.addUpdateRange(0,at);tiles.needsUpdate=true}
   }
+  if(sedge){sedge.g.instanceCount=sedgeCount/2;sedge.m.visible=sedgeCount>0}
   geom.instanceCount=visible
   if(bog){bog.g.instanceCount=wetCount/2;bog.m.visible=wetCount>0}
   phase.z+=Math.min(.1,dt)
