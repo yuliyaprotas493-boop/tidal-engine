@@ -4,6 +4,7 @@ import {makeChaseArm,passageLens} from './passage-camera.js'
 import {geographicEyeSweep} from './passage-eye-sweep.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {divePitchFloor} from './local-ground.mjs'
+import * as flockMotion from './passage.mjs'
 import {flightBudget,flightPixelRelief,flightResolution} from './passage.mjs'
 import {regionalCoverSource} from './passage-log.js'
 const rad=Math.PI/180,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),smooth=(a,b,x)=>{const v=clamp((x-a)/(b-a),0,1);return v*v*(3-2*v)}
@@ -61,6 +62,7 @@ export async function nativeGameWorld(canvas,{lost}){
   optic.set([(eyeLon-15)/18*1120,(eyeLat-51)/9*1000,wx.driftEastKm,wx.driftNorthKm,wx.cloudCover,wx.wetness,wx.rainMmH,1,wx.cloudBaseM*.001,smooth(-.16,.18,s.up),Math.exp(-((s.up+.046)**2)/.012),(ms-Date.UTC(2014,8,30,17))/3600000*Math.PI/12+p.lon*rad])
   // Project the very same object/eye transform used by the GPU, never target a hidden or behind-camera bird.
   const cam=pose.subarray(9),cs=ch.headingCos,sn=ch.headingSin,f=1/Math.tan(.66/2);
+  if(p.manual)p.wildFlock?.rebaseHeight?.(birdH)
   let count=0;if(p.wildFlock)for(const o of p.wildFlock.slots){
    const x=ch.anchor.x+o.east*cs-o.north*sn,y=ch.anchor.y+o.up,z=ch.anchor.z-o.east*sn-o.north*cs;
    const depth=cam[3]*x+cam[7]*y+cam[11]*z+cam[15]
@@ -69,7 +71,9 @@ export async function nativeGameWorld(canvas,{lost}){
    const r=.91*f/Math.max(.08,depth),rw=r*h/w;
    o.inRender=depth>.08&&depth<90000&&Math.abs(o.screenX)<1+rw&&Math.abs(o.screenY)<1+r
    o.visible=o.inRender&&Math.abs(o.screenX)<=1&&Math.abs(o.screenY)<=1;o.screenRadius=o.visible?r:0
-   if(!o.inRender)continue;const px=r*h,foot=Math.min(px,Math.max(.54*px,px*360/Math.max(360,h)))
+   if(!o.inRender)continue;
+   o.stroke=flockMotion.wildWingStroke?.(o,time,wx,o.stroke||{})
+   const px=r*h,foot=Math.min(px,Math.max(.54*px,px*360/Math.max(360,h)))
    o.nearLOD=near.has(o.id)?near.get(o.id)?foot>148:foot>=194:foot>=174;near.set(o.id,o.nearLOD);count++
   }
   canvas.dataset.drawnWingmates=String(count)
@@ -77,6 +81,6 @@ export async function nativeGameWorld(canvas,{lost}){
   canvas.dataset.ready='white-fronted-goose';canvas.dataset.eye=String(Math.round(eyeH));canvas.dataset.groundSurvey='riisa-dtm5';canvas.dataset.renderer='rust-wgpu'
   return coverAt(p)
  }
- return {...regional,render,coverAt,moveForest:forest.move,handoffCPU:()=>({key:spec.key,dem:stage.raw,tail:stage.tail,classes:stage.land,stand:stage.stand,hero:stage.hero.asset,wingmateIndices:stage.hero.indexBytes,regional:{...regional,studyClasses:stage.land}}),kind:'native-riisa',dispose(){if(dead)return;dead=true;removeEventListener('message',deviceMessage);stage.dispose()}}
+ return {...regional,render,coverAt,flockGround:ground,moveForest:forest.move,handoffCPU:()=>({key:spec.key,dem:stage.raw,tail:stage.tail,classes:stage.land,stand:stage.stand,hero:stage.hero.asset,wingmateIndices:stage.hero.indexBytes,regional:{...regional,studyClasses:stage.land}}),kind:'native-riisa',dispose(){if(dead)return;dead=true;removeEventListener('message',deviceMessage);stage.dispose()}}
  }catch(e){const stage=await stageJob.catch(()=>null);stage?.dispose();throw e}
 }

@@ -78,8 +78,8 @@ export async function loadHero(render,prepared){
    if(!o.inRender)continue;
    let a=rigs.get(o.id);if(!a){a=source.instantiate(group);rigs.set(o.id,a)}
    const row=Math.ceil(o.id/2),side=o.id===0?0:o.id%2?1:-1,t=(s.time||0)-.29*row;
-   const beat=(t*(21+o.id*.16)+o.id*2.4)/(2*Math.PI)*source.clips[0].duration,glide=t+.083*o.id
-   const k=Math.min(1,Math.max(0,(Math.sin(.91*t+side*.45)-.55)*3));prepare(a,camera,o,beat,glide,k)
+   const beat=(o.stroke?.phase??(t*(21+o.id*.16)+o.id*2.4))/(2*Math.PI)*source.clips[0].duration,glide=o.stroke?.glideTime??(t+.083*o.id)
+   const k=o.stroke?.glide??Math.min(1,Math.max(0,(Math.sin(.91*t+side*.45)-.55)*3));prepare(a,camera,o,beat,glide,k)
    ;(o.nearLOD?high:mid).push(a)
   }
   // prepare all eight before finishing any; Rust computes the active palettes in one call.

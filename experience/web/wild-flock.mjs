@@ -16,8 +16,23 @@ export function createWildFlock(start){
  // A body rolls around its own longitudinal axis. Each follower responds
  // a little later; only a close predicted encounter may displace its own lane.
  const motion=slots.map(()=>({yaw:yaw0,bank:0,off:0,v:0,hold:0,side:0}))
+ // Public simulation only. Probe the surface already resident in the active renderer;
+ // plan a climb in advance instead of clamping the bird to a height after impact.
+ // The limits describe this game controller, not measured goose performance.
+ const probes=[0,1,2.5,4,6,9],horizon=[4,7,10,14]
+ const terrain=slots.map(()=>({extra:0,v:0,goal:0,next:-1,started:false}))
+ let landTrim=0,avoidTurn=0,routeCheck=-1,preferred=1
+ function gradient(read,lon,lat,z,yaw,probes,margin){
+  const dx=Math.sin(yaw)*cruise/mlon,dy=Math.cos(yaw)*cruise/M
+  let rate=-Infinity
+  for(const t of probes){
+   const ground=read(lon+dx*t,lat+dy*t)
+   if(Number.isFinite(ground))rate=Math.max(rate,(ground+margin-z)/Math.max(.65,t-.45))
+  }
+  return rate
+ }
  let trim=0,turnRate=0,de=0,dn=0
- function step(p,seconds,trackedId=null){
+ function step(p,seconds,trackedId=null,readGround=null){
   // Pause/background handling belongs to the flight clock. Never catch up a
   // suspended simulation by jumping the whole flock forward in one frame.
   const dt=clamp(Number.isFinite(seconds)?seconds:0,0,WILD_MAX_STEP)
@@ -25,14 +40,34 @@ export function createWildFlock(start){
   const px=wrap((p.lon-lon0)*DEG)/DEG*mlon, pn=(p.lat-lat0)*M
   const along=13.5+cruise*time
   const cross=-3.25+.038*cruise*(1-Math.cos(.11*time))/.11
-  const baseCourse=yaw0+Math.atan(.038*Math.sin(.11*time))
+  const baseline=yaw0+Math.atan(.038*Math.sin(.11*time))
   const travelSpeed=cruise*Math.hypot(1,.038*Math.sin(.11*time))
   // Only an established point bird can guide the flock. Neighbours need time
   // to adopt a sustained, gentle turn; a sharp peel-away is not a command.
+  // Redirect the formation gradually on an un-climbable ridge. Probe alternative
+  // bearings only if the forward climb envelope is exceeded, not on flat water.
+  const ref=slots[0],nav=typeof readGround==='function'
+  if(nav&&time>=routeCheck){
+   routeCheck=time+.4
+   const x=ref.lon??lon0,y=ref.lat??lat0,z=ref.altitude??h0
+   const ahead=baseline+landTrim+trim,straight=gradient(readGround,x,y,z,ahead,horizon,9)
+   if(straight>4.15){
+    let best=straight,dir=0
+    for(const side of [preferred,-preferred])for(const a of [.65,1.3,2.2]){
+     const v=gradient(readGround,x,y,z,ahead+side*a,horizon,9)+a*.14
+     if(v<best-.15){best=v;dir=side}
+    }
+    if(dir)preferred=dir
+    avoidTurn=(dir||preferred)*.19
+   }else avoidTurn=0
+  }
+  const priorLand=landTrim
+  landTrim=wrap(landTrim+avoidTurn*dt)
+  const baseCourse=baseline+landTrim
   const error=wrap(p.yaw-baseCourse-trim)
   const guides=leading&&snap.forward>-.7&&snap.forward<18&&
    Math.abs(snap.lateral)<7&&snap.distance<18&&Math.abs(error)<.70&&
-   Math.abs(p.speed-travelSpeed)<Math.max(4,cruise*.28)&&Math.abs(p.altitude-h0)<7
+   Math.abs(p.speed-travelSpeed)<Math.max(4,cruise*.28)&&Math.abs(p.altitude-(ref.altitude??h0))<7
   // Recover the leader's line as well as their heading. With heading alone a
   // moderate bend leaves the flock on a parallel line outside joining range.
   const intercept=guides?clamp(snap.lateral/30,-.22,.22):0
@@ -43,9 +78,9 @@ export function createWildFlock(start){
   if(!guides&&Math.abs(trim)<1e-7&&Math.abs(turnRate)<1e-7){trim=0;turnRate=0}
   // Integrate the displaced course; do not teleport to the original line
   // when the human-controlled bird leaves or the flock regains autonomy.
-  const midCourse=baseCourse+(oldTrim+wrap(trim-oldTrim)*.5)
-  de+=travelSpeed*dt*(Math.sin(midCourse)-Math.sin(baseCourse))
-  dn+=travelSpeed*dt*(Math.cos(midCourse)-Math.cos(baseCourse))
+  const midCourse=baseline+priorLand+wrap(landTrim-priorLand)*.5+oldTrim+wrap(trim-oldTrim)*.5
+  de+=travelSpeed*dt*(Math.sin(midCourse)-Math.sin(baseline))
+  dn+=travelSpeed*dt*(Math.cos(midCourse)-Math.cos(baseline))
   const ax=along*s+cross*c+de, an=along*c-cross*s+dn
   const course=baseCourse+trim
   const sc=Math.sin(course),cc=Math.cos(course),ah=h0+.65*Math.sin(.38*time)
@@ -57,7 +92,24 @@ export function createWildFlock(start){
    const side=(i?sign*(row*3.05+blend*.6):-2.65*blend)+.15*Math.sin(.72*t+i*1.2)
    const f=-row*4.05-blend*(i?1.65:2.2)+.12*Math.cos(.6*t+i)
    const m=motion[i],bx=ax+side*cc+f*sc-px,bn=an-side*sc+f*cc-pn
-   q.altitude=ah+.24*Math.sin(.89*t+i*1.1);q.up=q.altitude-p.altitude
+   const reference=ah+.24*Math.sin(.89*t+i*1.1),g=terrain[i]
+   if(nav){
+    // Probe each bird's own lane, including its lateral avoidance displacement.
+    const lon=lon0+(px+bx+m.off*cc)/mlon,lat=lat0+(pn+bn-m.off*sc)/M
+    if(!g.started){const h=readGround(lon,lat);if(Number.isFinite(h))g.extra=Math.max(0,h+7-reference);g.started=true}
+    if(time>=g.next){
+     g.next=time+.24
+     const rate=gradient(readGround,lon,lat,reference+g.extra,course,probes,9)
+     // No valid ground: keep current terrain offset. No new data or invented
+     // elevation; a surface returning later must again respect the climb limit.
+     g.goal=rate===-Infinity?0:clamp(Math.max(-g.extra*.48,rate),-2.5,5.0)
+    }
+    for(let rem=dt;rem>1e-8;rem-=1/30){
+     const h=Math.min(rem,1/30),v=g.v
+     g.v+=clamp(g.goal-v,-2.5*h,2.5*h);g.extra=Math.max(0,g.extra+(v+g.v)*h*.5)
+    }
+   }
+   q.altitude=reference+g.extra;q.up=q.altitude-p.altitude
    const right=bx*cc-bn*sc,front=bx*sc+bn*cc,ownYaw=wrap(p.yaw-course)
    const vx=-p.speed*Math.sin(ownYaw),vf=travelSpeed-p.speed*Math.cos(ownYaw)
    const v2=vx*vx+vf*vf,tau=v2>.5?clamp(-(right*vx+front*vf)/v2,0,1.35):0
@@ -78,7 +130,7 @@ export function createWildFlock(start){
    q.lat=lat0+wn/M;q.lon=lon0+wx/mlon
    const response=-Math.expm1(-dt/(.20+.15*row+.035*(i%2)))
    m.yaw+=wrap(course+Math.atan2(m.v,travelSpeed)-m.yaw)*response
-   m.bank+=(clamp(.035*Math.cos(.11*t)+turnRate*1.8+accel/9.81,-.58,.58)-m.bank)*response
+   m.bank+=(clamp(.035*Math.cos(.11*t)+(turnRate+avoidTurn)*1.8+accel/9.81,-.58,.58)-m.bank)*response
    q.heading=q.yaw=m.yaw+.011*Math.sin(.81*t+i)
    q.bank=m.bank+.009*Math.sin(.54*t+i);q.speed=travelSpeed
    q.distance=Math.hypot(q.east,q.north,q.up);q.bearing=Math.atan2(q.east,q.north)
@@ -104,7 +156,19 @@ export function createWildFlock(start){
   snap.target=Number.isInteger(trackedId)&&slots[trackedId]?slots[trackedId]:closest
   snap.distance=closest.distance;snap.speedError=speed;snap.headingError=angle;snap.time=time
   snap.baseCourse=baseCourse;snap.guiding=guides;snap.turnRate=turnRate;snap.course=course;snap.forward=forward;snap.lateral=lateral;snap.dt=dt
+  // If a player-only terrain recovery adjusts the chase eye during render,
+  // recompute *only* the relative sight vectors. Never move the NPC twice.
+  snap.observerAltitude=p.altitude
   return snap
+ }
+ snap.rebaseHeight=function(z){
+  if(!Number.isFinite(z)||z===snap.observerAltitude)return
+  let nearest=Infinity
+  for(const q of slots){
+   q.up=q.altitude-z;q.distance=Math.hypot(q.east,q.north,q.up)
+   q.pitch=Math.atan2(q.up,Math.hypot(q.east,q.north));nearest=Math.min(nearest,q.distance)
+  }
+  snap.distance=nearest;snap.observerAltitude=z
  }
  return {step}
 }

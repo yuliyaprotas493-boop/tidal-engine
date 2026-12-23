@@ -97,7 +97,7 @@ export function nearWingmates(layer,bytes,dither){
   actors.set(id,a);return a
  }
  return {
-  draw(q,point,attitude,time,dt,screenPx,inView){
+  draw(q,point,attitude,time,dt,screenPx,inView,stroke){
    let a=actors.get(q.id)
    // Projected size, not player-to-bird range. FOV, device scale and an
    // offscreen camera pass all matter. The far flock always stays usable.
@@ -117,11 +117,11 @@ export function nearWingmates(layer,bytes,dither){
    a.high=high;a.mesh.geometry=high?resources.geo:resources.middle
    a.spatial.position.copy(point);a.spatial.rotation.set(0,attitude,-q.bank,'YXZ')
    const row=Math.ceil(q.id/2),side=q.id===0?0:q.id%2?1:-1,t=time-.29*row
-   const phase=t*(21+q.id*.16)+q.id*2.4
-   const glide=T.MathUtils.clamp((Math.sin(.91*t+side*.45)-.55)*3,0,1)
+   const phase=stroke?.phase??(t*(21+q.id*.16)+q.id*2.4)
+   const glide=stroke?.glide??T.MathUtils.clamp((Math.sin(.91*t+side*.45)-.55)*3,0,1)
    a.beat.weight=1-glide;a.glide.weight=glide
    a.beat.time=T.MathUtils.euclideanModulo(phase/(2*Math.PI),1)*a.beatSec
-   a.glide.time=T.MathUtils.euclideanModulo(t+.083*q.id,a.glideSec)
+   a.glide.time=T.MathUtils.euclideanModulo(stroke?.glideTime??(t+.083*q.id),a.glideSec)
    if(!launched)afterPaint();
    if(!core?.pose(a.mesh.skeleton,a.beat.time,a.glide.time,glide))a.mixer.update(0);
    return k
