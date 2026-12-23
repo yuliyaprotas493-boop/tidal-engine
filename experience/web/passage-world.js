@@ -1389,12 +1389,25 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  else sea?.then(applySea)
 
  // 固定大小的高程预览用于低空镜头避地。只取周边最高值，不更改定位。
- raster.width=1536;raster.height=1280
- ctx.drawImage(dem.image,0,0,1536,1280)
- const rgba=ctx.getImageData(0,0,1536,1280).data
- const terrain=new Uint8Array(1536*1280)
- for(let i=0;i<terrain.length;i++)terrain[i]=rgba[4*i]
- raster.width=raster.height=1
+ // Hand-flight and the fixed habitat/meadow cameras never need a full-map
+ // descent envelope. Only the two published pixel grids have an exact small
+ // native-source window; with a mixed cache or another grid, retain the
+ // original full preview at load time rather than hitch on a camera switch.
+ const nearby=localGround(T,canvas);
+ const dw=dem.image.width,dh=dem.image.height
+ const useWindow=typeof nearby.envelope==='function'&&((dw===3072&&dh===2560)||(dw===1536&&dh===1536))
+ let cameraEnvelope
+ if(useWindow){
+  cameraEnvelope=(u,v)=>nearby.envelope(dem.image,u,v)
+ }else{
+  raster.width=1536;raster.height=1280
+  ctx.drawImage(dem.image,0,0,1536,1280)
+  const rgba=ctx.getImageData(0,0,1536,1280).data
+  const preview=new Uint8Array(1536*1280)
+  for(let i=0;i<preview.length;i++)preview[i]=rgba[4*i]
+  raster.width=raster.height=1
+  cameraEnvelope=(u,v)=>terrainEnvelope(preview,1536,1280,u,v)
+ }
  // Cache a few native-resolution DEM windows only while the player is hand-flying.
  // GPU relief reads texel centres, north up. Sample the same bytes and bilinear
  // footprint here; the surrounding high-water safety envelope is not a ground level.
@@ -1438,7 +1451,6 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  grainMap.magFilter=T.LinearFilter;grainMap.minFilter=T.LinearMipmapLinearFilter
  grainMap.anisotropy=Math.min(4,layer.r.capabilities.getMaxAnisotropy())
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
- const nearby=localGround(T,canvas);
  const mapReady=()=>canvas.dispatchEvent(new Event('tidal-survey-ready'));
  const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady,cpu?.classes);
  const canopy=publicTeaching&&!alpine?standSurvey(true,mapReady,undefined,undefined,cpu?.stand):null
@@ -1865,7 +1877,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.eye.value=ground+72;localFloor=ground;p.descent=1;
   }else if(alpine||p.descent>0){
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
-   const groundAt=r=>survey.sample(u+r*dx,v+r*dy,terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1))
+   const groundAt=r=>survey.sample(u+r*dx,v+r*dy,cameraEnvelope(u+r*dx,v+r*dy)*(alpine?5.5:1))
    const floor=groundAt(0),target=Math.max(floor,groundAt(.19)-8,groundAt(.38)-18)
    localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,3,dt)):target
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
@@ -1897,7 +1909,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    const finer=close&&!!survey.revision&&Math.min(ex,ey,1-ex,1-ey)>(surveyGrid ? .003 : .015);
    if(finer!==surveyGrid){surveyGrid=finer;remeshSurveyFan(floorGeometry,surveyGrid)}
   }
-  p.renderEye=chase // reusable render-only receipt; not a measured point, never serialized
+  chase.birdHeightM=subjectHeight;p.renderEye=chase // reusable render-only receipt; not a measured point, never serialized
   if(publicTeaching&&p.weather)p.visualClearanceM=un.eyeAGL.value=Math.max(0,un.eye.value-sampleFloor(un.origin.value.x,un.origin.value.y));
   if(updateDome(up,un.eye.value))dome.needsUpdate=true
   canvas.dataset.eye=String(Math.round(un.eye.value))

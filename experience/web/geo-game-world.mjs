@@ -57,7 +57,7 @@ export async function nativeGameWorld(canvas,{lost}){
   const now=performance.now(),bird={lat:p.lat,lon:p.lon,heightM:birdH}
   const ch=arm.step({heading,pitch,look,roll,rangeScale:p.range??1,aspect:w/h,dt:oldEyeTime===undefined?0:(now-oldEyeTime)*.001},
    geographicEyeSweep(bird,ground,p.manual?makeTreeSweep(bird,wood.field,wood.floor,false,true):null))
-  oldEyeTime=now;p.renderEye=ch;const eyeLon=p.lon+ch.eye.east/mper,eyeLat=p.lat+ch.eye.north/111195,eyeH=birdH+ch.eye.up,s=p.sun,ms=p.ms;
+  oldEyeTime=now;ch.birdHeightM=birdH;p.renderEye=ch;const eyeLon=p.lon+ch.eye.east/mper,eyeLat=p.lat+ch.eye.north/111195,eyeH=birdH+ch.eye.up,s=p.sun,ms=p.ms;
   p.visualClearanceM=Math.max(0,eyeH-ground(eyeLon,eyeLat));time+=dt
   pose.set([eyeLon,eyeLat,eyeH,heading,pitch,.66,p.lat,s.up,s.az]);pose.set(lens(pitch,look,roll,w/h),9)
   optic.set([(eyeLon-15)/18*1120,(eyeLat-51)/9*1000,wx.driftEastKm,wx.driftNorthKm,wx.cloudCover,wx.wetness,wx.rainMmH,1,wx.cloudBaseM*.001,smooth(-.16,.18,s.up),Math.exp(-((s.up+.046)**2)/.012),(ms-Date.UTC(2014,8,30,17))/3600000*Math.PI/12+p.lon*rad])
