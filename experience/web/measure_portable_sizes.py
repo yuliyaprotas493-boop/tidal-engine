@@ -1,6 +1,6 @@
 """Measure actual offline public artifacts; the 20 MB reference is informational only.
 
-The three calls below run the normal --demo --music packer. Pillow's four validated
+The four calls below run the normal --demo --music packer. Pillow's four validated
 map encodings are shared only within this process. No private records or network.
 """
 from filecmp import cmp
@@ -10,6 +10,7 @@ import os, runpy, sys
 
 WEB=Path(__file__).resolve().parent
 MUSIC=('bgm-escort-v3.ogg','bgm-sunshine-loop.ogg')
+SITES=('default','riisa','koeru','tatra')
 REFERENCE=20_000_000
 # Measured at #84; fixed historical comparison, not the preceding commit.
 BASELINE={'default':19_517_048,'riisa':19_928_496,'koeru':20_021_060}
@@ -28,9 +29,11 @@ def measure(directory, sources):
 
 def report(site,sizes):
     total=sum(sizes.values())
+    change=(f'change vs #84: {total-BASELINE[site]:+,}' if site in BASELINE
+            else 'no #84 baseline recorded for this site')
     return '\n'.join([f'{site} package (actual bytes, not online initial transfer):',
           *(f'  {k}: {v:,}' for k,v in sizes.items()),
-          f'  TOTAL: {total:,}; change vs #84: {total-BASELINE[site]:+,}; '
+          f'  TOTAL: {total:,}; {change}; '
           f'vs 20 MB reference (not a limit): {total-REFERENCE:+,} bytes'])
 
 
@@ -39,7 +42,7 @@ def main():
     reports=[]
     try:
         with TemporaryDirectory(prefix='tidal-public-size-') as d:
-            for site in ('default','riisa','koeru'):
+            for site in SITES:
                 base=Path(d)/site;base.mkdir()
                 sys.argv=[str(WEB/'pack_private.py'),'--demo',str(base/'demo.html'),'--music']
                 if site!='default':sys.argv.append('--terrain='+site)
