@@ -64,6 +64,8 @@ float tileBlend(vec2 st){
 uniform sampler2D detailMap,cover,relief,biomes,grainMap,materials,woodland;
 uniform float handNear;
 uniform vec2 wind;
+uniform vec4 marineSlope; // wind direction in east/north and up-/cross-wind slope variances
+uniform vec3 marineBeam;  // direct solar transmission to sea level, linear RGB
 uniform vec4 cloudFrame; // [mean base km, depth km, near-layer weight, unused]
 uniform vec4 weatherAir;   // coverage, wetness, rainfall mm/hour, public simulation gate
 uniform float eyeAGL,wxBaseM;
@@ -398,6 +400,9 @@ void main(){
  vec4 layers=texture2D(biomes,warped);
  float mask=texture2D(cover,warped).r;
  float wet=smoothstep(.27,.86,mask);
+ // Use the original regional water weight BEFORE finer inland or wetland data
+ // can substitute different water. Values 48/56 exist only inside marine spans.
+ float originalWater=layers.g;
  // 近处按真实分类采样。远处和未下载区域回到区域底图。
  vec2 localUV=(uv0-detailBounds.xy)*detailBounds.zw;
  vec4 patchData=texture2D(detailMap,localUV);
@@ -721,14 +726,51 @@ void main(){
   // and cloud cover gate the reflection; it disappears at night.
   if(cloudSun.z>0.){
   vec3 halfDir=normalize(sun-d+vec3(0.,.0001,0.));
+  // 48 = ocean/unclassified; 56 = ocean corroborated by WorldCover 80;
+  // 64 = inland water/known land. Cross-fade at the eroded reference coastline.
+  float marine=weatherAir.w*smoothstep(45.8,47.8,mask*255.)*(1.-smoothstep(56.3,63.8,mask*255.))*smoothstep(.973,.999,originalWater);
+  // When a pixel still resolves wavelets, keep the existing moving broken reflection.
+  // Blend to the statistical distribution as its ground footprint covers many facets.
+  float unresolved=smoothstep(.8,4.2,1000.*footprintKm),direct=0.;
+  if(marine<1.||unresolved<1.){
   vec2 facet=(halfDir.xz/max(.03,halfDir.y))-n.xz;
   float rough=(.075+.033*coarse)*mix(1.,.67+.065*weatherSight.w,weatherAir.w),rough2=rough*rough;
   float distribution=rough2/(rough2+dot(facet,facet));
   float normalView=max(.035,-dot(d,n)),normalSun=max(.01,sun.y);
   float narrow=.36+.64*mix(.5,smoothstep(-.24,.31,ripple.x-ripple.y),grain);
   vec3 sunlight=mix(vec3(1.,.53,.21),vec3(1.,.94,.83),smoothstep(.015,.37,sun.y));
-  lake+=sunlight*min(1.15,distribution*distribution*fresnel*1.8/(normalView+normalSun))*
-         narrow*cloudSun.z*(1.-band*.86);
+  direct=min(1.15,distribution*distribution*fresnel*1.8/(normalView+normalSun))*narrow;
+  lake+=sunlight*(direct*cloudSun.z*(1.-band*.86)*(1.-marine));
+  }
+  if(marine>0.){
+   float farGlint=0.;
+   if(unresolved>0.&&halfDir.y>.10){
+   // Required reflecting facet in earth-fixed axes; do not turn wind with the camera.
+   vec2 slope=world(vec2(halfDir.x,-halfDir.z))/halfDir.y-slopes;
+   vec2 axis=marineSlope.xy,zc=vec2(dot(slope,axis),dot(slope,vec2(-axis.y,axis.x)));
+   float e=.5*dot(zc*zc,1./marineSlope.zw);
+   if(e<19.){
+    float hy2=halfDir.y*halfDir.y;
+    float pdf=.15915494*inversesqrt(marineSlope.z*marineSlope.w)*exp(-e);
+    float v=max(.002,-d.y),l=max(.002,sun.y),k=.48*sqrt(marineSlope.z+marineSlope.w);
+    float voh=clamp(dot(-d,halfDir),0.,1.),f0=1.-voh;
+    float fres=.0204+.9796*f0*f0*f0*f0*f0;
+    float radiance=fres*pdf*l/max(.0001,4.*hy2*hy2*(v+(1.-v)*k)*(l+(1.-l)*k));
+    // Shared exposure shoulder of unbounded glint, no change to the horizon or camera.
+    farGlint=.74*radiance/(1.+1.08*radiance);
+   }
+   }
+   direct=mix(direct,farGlint,unresolved);
+   if(direct>.00001){
+    // Sky reflection samples the reflected VIEW ray; direct glint instead follows
+    // the SUN ray. Match the real-time deck seen from the water (not the bird).
+    vec2 beamUV=mat2(.013,-.002,.003,.011)*(p+cloudSun.xy*cloudLevel()+wind);
+    float lod=clamp(log2(max(2.,footprintKm*21.)),1.,7.);
+    float mass=.79*textureLod(materials,beamUV,lod).b+.21*textureLod(materials,beamUV*2.39+.21,lod+1.26).b;
+    float cloudOpacity=cloudDeck(mass)*smoothstep(.06,.46,weatherAir.x)*(1.-exp(-max(0.,sun.y)*(10.+10.*mass)));
+    lake+=marine*marineBeam*(direct*cloudSun.z*(1.-.98*cloudOpacity));
+   }
+  }
   }
   float bank=1.-smoothstep(.018,.19,abs(coast-.39));
   vec3 reeds=mix(vec3(.06,.054,.029),vec3(.24,.196,.09),textureFine)*light;
@@ -976,7 +1018,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  // Display colours only: codes remains the original classification for route
  // lookup and observation. No extra full-size raster/texture/physics buffers.
  const applySea=m=>{
-  if(!disposed&&m?.applySea(codes,wet,packed,palette[80],width,height)){
+  if(!disposed&&m?.applySea(codes,wet,packed,palette[80],width,height,publicTeaching)){
    mask.needsUpdate=true;biomes.needsUpdate=true
   }
  }
@@ -1040,6 +1082,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const survey=surveyGround(T,un,canvas,publicTeaching&&!alpine,mapReady,cpu)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
+ un.marineSlope={value:new T.Vector4(1,0,.012,.012)};un.marineBeam={value:new T.Vector3(1,1,1)};
  un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
@@ -1447,6 +1490,14 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(weather){
    un.pathExtinction.value=groundPathExtinction(weather,un.eyeAGL.value);
    const e=weather.windEastMps,n=weather.windNorthMps;
+   if(!alpine&&up>-.00465){
+    // Cox–Munk Gaussian core. Teaching wind is an illustration, not an observed 10-m wind.
+    const w=Math.hypot(e,n),speed=Math.min(14,Math.max(1,w)),q=w>1e-6?1/w:0;
+    un.marineSlope.value.set(q?e*q:1,n*q,.00316*speed,.003+.00192*speed);
+    // Same direct optical depths as the sky LUT, evaluated at the WATER not at camera altitude.
+    const sy=Math.max(.001,up),am=Math.min(34,1/(sy+.15*(sy*57.3+3.885)**(-1.253)));
+    un.marineBeam.value.set(Math.exp(-.00816*am),Math.exp(-.018305*am),Math.exp(-.039735*am));
+   }
    if(riverWaveState&&un.publicEncoding.value.z>0.)riverWaveState(e,n,layer.flock.time+dt,un.riverWaves.value);
    wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
    wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';
