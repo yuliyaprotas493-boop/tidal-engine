@@ -85,3 +85,15 @@ test('loss retains the orthophoto bitmap, real exit closes it once, shared terra
   api.dispose();c.dispatchEvent(new Event('webglcontextlost'));assert.equal(img.closed,1);assert.equal(tx.releases,2)
  }finally{if(savedMap===undefined)delete globalThis.maps;else globalThis.maps=savedMap;if(decode===undefined)delete globalThis.createImageBitmap;else globalThis.createImageBitmap=decode}
 })
+
+test('only saturated measured ground may omit the regional CPU fallback',()=>{
+ const s=sheets[0],dem=new Uint8Array(2*s.W*s.H).fill(62),un={},canvas={dataset:{}};
+ const api=surveyGround(T,un,canvas,true,()=>{},{key:s.key,dem,tail:new Uint8Array()});
+ for(const opacity of [0,.5,.999999,1])for(const x of [-.01,0,.013,.021,.5,.979,.987,1.01]){
+  un.publicEncoding.value.z=opacity;const u=s.x+x/s.ix,v=s.y+.5/s.iy,skip=api.coversFloor(u,v);
+  assert.equal(skip,opacity===1&&x>.02&&x<.98);
+  assert.equal(Math.fround(api.sample(u,v,376.031)),Math.fround(api.sample(u,v,skip?0:376.031)));
+ }
+ api.dispose();assert.equal(api.coversFloor(s.x+.5/s.ix,s.y+.5/s.iy),false);
+ const closed=surveyGround(T,{},canvas,false);closed.update(24.98,58.48,true,23);assert.equal(closed.coversFloor(s.x+.5/s.ix,s.y+.5/s.iy),false);closed.dispose();
+});

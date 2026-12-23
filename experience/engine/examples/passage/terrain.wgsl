@@ -1,5 +1,5 @@
 override SRGB_ATTACHMENT:bool=false;
-struct Frame { eye:vec4f, dimensions:vec4f, optics:vec4f, classes:vec4f, sun:vec4f, clipFromCamera:mat4x4f, placement:vec4f, wx:vec4f, wx2:vec4f, drawArea:vec4f };
+struct Frame { eye:vec4f, dimensions:vec4f, optics:vec4f, classes:vec4f, sun:vec4f, clipFromCamera:mat4x4f, placement:vec4f, wx:vec4f, wx2:vec4f, drawArea:vec4f, skyMoment:vec4f, beam:vec4f };
 @group(0) @binding(0) var dem:texture_2d<f32>;
 @group(0) @binding(1) var habitat:texture_2d<u32>;
 @group(0) @binding(2) var shore:texture_2d<u32>;
@@ -58,7 +58,9 @@ fn tint(t:u32)->vec3f{
  let diffuse=clamp(dot(nu,normalize(f.sun.xyz))-f.sun.y,-.16,.16);
  let irradiance=mix(vec3f(.146,.218,.32),vec3f(1.03,.99,.93),f.wx2.y)+f.wx2.z*vec3f(.25,.092,.054);
  let bog=mix(vec3f(.073,.072,.030),vec3f(.170,.132,.060),.55*grove+.45*fineMat)*(.80+.25*coarse+.13*fineMat);
- let mat=mix(ground*(.67+.46*coarse+.24*fine)*irradiance*(1.+diffuse*2.)*(1.-.17*f.wx.y*f.wx.w),bog,ids.w);
+ // ESA wetland is an albedo, not an emissive surface. It receives the same
+ // day/night, wetness and terrain-normal lighting as its neighbouring dry soil.
+ let mat=mix(ground*(.67+.46*coarse+.24*fine),bog,ids.w)*irradiance*(1.+diffuse*2.)*(1.-.17*f.wx.y*f.wx.w);
  let air=dome(-eyeDir,0.);
  let col=mix(mix(mat,waterCol,water),air,1.-exp(-dist/17000.));return vec4f(srgb(col),1.);
 }
@@ -256,12 +258,29 @@ fn birdDirect(normal:vec3f,view:vec3f,l:vec3f,c:vec3f,base:vec3f,rough:f32,f0:f3
  let day=clamp((y+.16)/.34,0.,1.);let dusk=exp(-((y+.035)*(y+.035))/.007);
  let lower=vec3f(.16+.36*day,.17+.28*day,.22+.13*day);
  let upper=vec3f(.49+.28*day+.19*dusk,.63+.22*day,.90+.05*day);
- let irradiance=mix(lower,upper,.5+.5*norm.y)*(1.18+.32*day);
+ var irradiance=mix(lower,upper,.5+.5*norm.y)*(1.18+.32*day);
  let cover=smoothstep(.37,.90,f.wx.x)*(.89+.11*clamp(f.wx.z/4.8,0.,1.));
  let cloudDirect=1.-.88*cover*(1.-smoothstep(f.wx2.x*1000.-80.,f.wx2.x*1000.+150.,f.eye.y));
- let c=vec3f(1.,.86-.4*dusk,.7-.51*dusk)*clamp(y*8.,0.,2.3)*cloudDirect;
+ var c=vec3f(1.,.86-.4*dusk,.7-.51*dusk)*clamp(y*8.,0.,2.3)*cloudDirect;
  let geomRough=max(abs(dpdx(n)),abs(dpdy(n)));let rough=min(1.,max(.0525,m.x)+max(geomRough.x,max(geomRough.y,geomRough.z)));let f0=clamp(m.w,0.,1.);
- let rim=normalize(vec3f(sun.x,.38+.22*abs(y),sun.z));let rimColor=vec3f(.43+.64*dusk,.64+.12*dusk,1.-.49*dusk)*(1.17*(1.-day));
- let lit=base*irradiance*.318309886+birdDirect(norm,view,sun,c,base,rough,f0)+birdDirect(norm,view,rim,rimColor,base,rough,f0);
+ var legacyRim=vec3f(0.);
+ if(f.beam.w>.5 && f.wx.w>.5){
+  // Match the normal flight scene: keep authored daylight, then fade into the
+  // cosine-integrated real sky as the sun drops. No invented lamp at night.
+  if(y<.24){
+  let weight=1.-smoothstep(.045,.24,y);
+  let luma=dot(f.skyMoment.rgb,vec3f(.2126,.7152,.0722));
+  let chroma=.54*(.60+.40*cloudDirect);
+  let sky=9.*(.72+.28*cloudDirect)*mix(vec3f(luma),f.skyMoment.rgb,chroma);
+  let lean=clamp(f.skyMoment.w,0.,.5)*weight*cloudDirect;
+  let skyN=normalize(vec3f(sun.x*lean,1.,sun.z*lean));
+  irradiance=mix(irradiance,mix(sky*vec3f(.21,.19,.17),sky,.5+.5*dot(norm,skyN)),weight);
+  c=mix(c,vec3f(1.,.86,.70)*f.beam.rgb*2.3*smoothstep(-.00465,.00465,y)*cloudDirect,weight);
+  }
+ }else{
+  let rim=normalize(vec3f(sun.x,.38+.22*abs(y),sun.z));let rimColor=vec3f(.43+.64*dusk,.64+.12*dusk,1.-.49*dusk)*(1.17*(1.-day));
+  legacyRim=birdDirect(norm,view,rim,rimColor,base,rough,f0);
+ }
+ let lit=base*irradiance*.318309886+birdDirect(norm,view,sun,c,base,rough,f0)+legacyRim;
  return vec4f(srgb(birdAgX(lit)),1.);
 }

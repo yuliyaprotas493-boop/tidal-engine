@@ -534,6 +534,12 @@ export function forestSun(T,U,tex,rootField,floor,canopy,renderer,{region:STAND,
  const N=256,L=woodL;U.woodSunRect={value:new T.Vector4()};U.woodSunGain={value:0};
  let owned=null,last='',count=0,prior=null;
  function release(){if(prior){if(U.siteCast.value===owned?.target.texture)U.siteCast.value=prior;prior=null;}U.woodSunGain.value=0;}
+ // The shadow tile is rendered from live tree silhouettes. Unlike a data texture it
+ // cannot upload itself after context recovery, even when its geographic key is unchanged.
+ const canvas=renderer?.domElement;let lost=false;
+ function retire(){release();if(owned){owned.target.dispose();owned.geo.dispose();owned.mat.dispose();owned=null}last='';count=0;}
+ const onLost=()=>{lost=true;retire()},onRestored=()=>{lost=false;last=''};
+ canvas?.addEventListener?.('webglcontextlost',onLost);canvas?.addEventListener?.('webglcontextrestored',onRestored);
  function init(){
   const target=new T.WebGLRenderTarget(N,N,{format:T.RedFormat,type:T.UnsignedByteType,depthBuffer:false,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
   target.texture.generateMipmaps=false;
@@ -561,7 +567,7 @@ export function forestSun(T,U,tex,rootField,floor,canopy,renderer,{region:STAND,
  }
  function reserve(z,n){if(n<=z.cap)return;let cap=64;while(cap<n)cap*=2;if(z.cap)z.geo.dispose();z.cap=cap;for(const name of ['crown','detail','root']){const a=new T.InstancedBufferAttribute(new Float32Array(4*cap),4);a.setUsage(T.DynamicDrawUsage);z.geo.setAttribute(name,a);z[name]=a;}}
  function update(u,v,h,solar,weather,version){
- if(!canopy?.active||U.siteCastPower.value>.001||weather?.source!=='teaching-simulation'||!Number.isFinite(weather.cloudBaseM)||!Number.isFinite(weather.cloudCover)||!Number.isFinite(weather.rainMmH)||!Number.isFinite(solar?.az)||!Number.isFinite(solar?.up)||!Number.isFinite(h)||h>60||solar.up<.19)return;
+ if(lost||!canopy?.active||U.siteCastPower.value>.001||weather?.source!=='teaching-simulation'||!Number.isFinite(weather.cloudBaseM)||!Number.isFinite(weather.cloudCover)||!Number.isFinite(weather.rainMmH)||!Number.isFinite(solar?.az)||!Number.isFinite(solar?.up)||!Number.isFinite(h)||h>60||solar.up<.19)return;
  const lon=15+18*u,lat=51+9*v,bd=Math.min((lon-STAND.west)*111200*Math.cos(lat*Math.PI/180),(STAND.east-lon)*111200*Math.cos(lat*Math.PI/180),(lat-STAND.south)*111200,(STAND.north-lat)*111200);
  const direct=cloudDirectRatio(weather,U.eye.value),gain=Math.max(0,Math.min(1,bd/110))*Math.max(0,Math.min(1,(direct-.12)/.88))*Math.min(1,(solar.up-.19)*5)*Math.min(1,(60-h)/20);if(gain<.035)return;
  const [ix,iy,cu,cv]=woodSunGrid(u,v,woodSx),Sx=woodSx,Sy=woodSy;
@@ -590,7 +596,7 @@ export function forestSun(T,U,tex,rootField,floor,canopy,renderer,{region:STAND,
  }
  last=key;U.woodSunGain.value=count?gain:0;if(count){prior=U.siteCast.value;U.siteCast.value=owned.target.texture;}
  }
- return {update,release,dispose(){release();if(owned){owned.target.dispose();owned.geo.dispose();owned.mat.dispose()}}}
+ return {update,release,dispose(){canvas?.removeEventListener?.('webglcontextlost',onLost);canvas?.removeEventListener?.('webglcontextrestored',onRestored);retire()}}
 }
 
 // A fallen side limb, flaking wood and curled leaves at a shared living-tree root,

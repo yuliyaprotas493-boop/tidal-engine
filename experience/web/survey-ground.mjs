@@ -197,6 +197,8 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null,al
    if(!active.tested){const mask=wetRootMask(active.tail,active.s.key,meta);active.tested=true;active.roots=mask?{mask}:null}
    return active.roots},
   water(u,v){if(alpine)return false;if(sub&&fit.value.w>.98&&un.publicEncoding.value.z>.75){const p=sub.p;let x=(u-p.x)*p.ix,y=(v-p.y)*p.iy;if(Math.min(x,y,1-x,1-y)>.02)return mappedWater(sub.rg,p,u,v)}return !!active&&un.publicEncoding.value.z>.75&&mappedWater(active.a,active.s,u,v)},
+  // No regional contribution only after full acquisition and outside the entire 2% feather.
+  coversFloor(u,v){if(!active||un.publicEncoding.value.z!==1)return false;const s=active.s,x=(u-s.x)*s.ix,y=(v-s.y)*s.iy;return x>=.02&&x<=.98&&y>=.02&&y<=.98},
   sample(u,v,regional){if(!active)return regional;const {s,a}=active;const z=localHeight(a,s,(u-s.x)*s.ix,(v-s.y)*s.iy,regional,un.publicEncoding.value.z);if(!sub)return z;const p=sub.p;return localHeight(sub.rg,p,(u-p.x)*p.ix,(v-p.y)*p.iy,z,fit.value.w*un.publicEncoding.value.z)},
   // Safe conservative bound for short camera sweeps inside the detail window.
   // Returning too high only activates the real CPU surface test, never lifts the bird.

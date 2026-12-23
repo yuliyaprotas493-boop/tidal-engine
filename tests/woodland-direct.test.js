@@ -30,3 +30,15 @@ test('a mixed deployment never statically requires the new optional export',()=>
  assert.match(text,/woodlandOptics\.forestSun\?\.\(/);
  assert.doesNotMatch(text,/import\s*\{[^}]*\bforestSun\b[^}]*\}\s*from ['"]\.\/passage-woodland.js/)
 })
+test('a restored device recomputes the same forest shadow lattice, without drawing or reacquiring assets during loss',async()=>{
+ const {forestSun}=await woods(),{STAND}=await import('../experience/web/stand-survey.mjs');
+ const u=(24.9864-15)/18,v=(58.48829-51)/9,T={Vector4:class{}},target=new EventTarget(),prior={};
+ const U={siteCast:{value:prior},siteCastPower:{value:0},eye:{value:30}};
+ const sun={az:2,up:.7},weather={source:'teaching-simulation',cloudBaseM:850,cloudCover:0,rainMmH:0};
+ let queries=0;const x=forestSun(T,U,{}, {around(){queries++;return[]}},()=>20,{active:true},{domElement:target},{region:STAND,direct:()=>1});
+ const frame=()=>{x.release();x.update(u,v,6,sun,weather,1)};
+ frame();frame();assert.equal(queries,1);
+ target.dispatchEvent(new Event('webglcontextlost'));frame();frame();assert.equal(queries,1);assert.equal(U.siteCast.value,prior);
+ target.dispatchEvent(new Event('webglcontextrestored'));frame();frame();assert.equal(queries,2);
+ x.dispose();assert.equal(U.woodSunGain.value,0);assert.equal(U.siteCast.value,prior)
+})

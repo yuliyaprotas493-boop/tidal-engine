@@ -244,7 +244,11 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
  const grain=img?.data instanceof Uint8Array&&img.data.length===512*512*2&&img.width===512&&img.height===512&&
   tex.format===T.RGFormat&&tex.type===T.UnsignedByteType&&tex.magFilter===T.LinearFilter&&
   tex.wrapS===T.RepeatWrapping&&tex.wrapT===T.RepeatWrapping&&!tex.flipY?img.data:null
- const rad2=new Float32Array(256),rows=[]
+ const rad2=new Float32Array(256),rows=[];
+ const meadowKeep=alpine?Uint8Array.from({length:256},(_,i)=>{
+  const m=Math.min(1,Math.max(0,(i/255-.195)/(.76-.195)));
+  return Math.min(255,Math.ceil(255*(.37+.63*m*m*(3-2*m)))+3);
+ }):null
  function thresholds(h){
   const t=Math.min(1,Math.max(0,(Math.max(0,2*h-1)-29)/25)),coverage=1-t*t*(3-2*t)
   for(let b=0;b<256;b++){
@@ -266,9 +270,10 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
   return rows[j]=codes
  }
  un.grassPhase={value:new T.Vector3()};un.grassFlow={value:new T.Vector2()}
- un.sedgeSeason={value:0}
+ un.sedgeSeason={value:0};un.meadowMonth??={value:-2};un.meadowScreen??={value:360}
  const vertex=(wet=false)=>`
   ${wet?'uniform float sedgeSeason;':''}
+  ${alpine?'uniform float meadowMonth,meadowScreen;':''}
   attribute vec2 plot;
   attribute float organ;
   uniform vec3 grassPhase;
@@ -289,7 +294,13 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
    vec2 st=origin+en*.001*scaleUV;
    float ground=groundHeight(st,en*.001);
    vec2 uv=groundKm(st);
-   float cluster=textureLod(materials,${wet?"uv*vec2(.85,1.24)":"uv*.51"},0.).g;
+   ${alpine?`    vec2 geo=(st*vec2(2.4,1.8)+vec2(.8,-2.6))*vec2(12000.,-12000.);
+    vec2 edge1=min(geo-vec2(24044.,21028.),vec2(24108.,21076.)-geo);
+    vec2 edge2=min(geo-vec2(25198.,21375.),vec2(25278.,21455.)-geo);
+    bool hala=min(edge1.x,edge1.y)>=0.;
+    bool trueMeadow=meadowMonth>=0.&&(hala||min(edge2.x,edge2.y)>=0.);
+`:''}
+   float cluster=textureLod(materials,${wet?"uv*vec2(.85,1.24)":alpine?"(trueMeadow?uv*vec2(.36,.137):uv*.51)":"uv*.51"},0.).g;
    float vigor=.44+.73*cluster+.57*seed.g;
    float cover=(1.-smoothstep(27.,54.,dist))*(1.-smoothstep(29.,54.,eyeAGL));
    ${alpine?'cover*=1.-smoothstep(1620.,1850.,ground);':`
@@ -318,8 +329,31 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
     vec3 cured=mix(vec3(.113,.088,.039),vec3(.227,.191,.084),leaf);
     pigment=mix(green,cured,straw)*(.81+.30*seed.g);
    `:''}
+   ${alpine?`
+    float crownWidth=1.;
+    if(trueMeadow){
+      float stand=cluster;
+      float projected=.032*projectionMatrix[1][1]*.5*meadowScreen/max(1.,length(vec2(dist,eyeAGL)));
+      float resolved=smoothstep(.36,1.15,projected);
+      float mound=smoothstep(.195,.76,seed.g);
+      if(thinning>mix(.12+.56*mound,.37+.63*mound,resolved)){gl_Position=vec4(2.,2.,2.,1.);return;}
+      crownWidth=mix(2.18,1.22,resolved)*(.72+.45*mound);
+      float l=clamp(position.y*2.4,0.,1.),tall=smoothstep(.30,.74,stand);
+      float fringe=smoothstep(.35,.86,.67*stand+.33*seed.g);
+      // Native grass, not a new mesh. Short turf and taller tufts exchange
+      // continuously; only the Hala summer sample has dark inflorescences.
+      bool isStem=gl_VertexID>=27&&gl_VertexID<=29;
+      bool flower=hala&&meadowMonth>.1&&group<fringe*.26*meadowMonth&&dist<48.;
+      if((bloom||isStem)&&!flower){gl_Position=vec4(2.,2.,2.,1.);return;}
+      float dry=smoothstep(.36,.82,.53*seed.g+.33*(1.-stand)+.14*organ);
+      vec3 turf=mix(vec3(.089,.137,.052),vec3(.170,.149,.063),dry);
+      float direction=.40+.56*abs(dot(axis,world(vec2(sun.x,-sun.z))));
+      pigment=turf*(.53+.56*l)*(.85+.20*seed.g+.20*direction*l*daylight);
+      if(bloom)pigment=mix(turf,vec3(.395,.142,.288),.60+.24*seed.g);
+      vigor=(.40+.31*tall+.58*mound+.19*seed.r)*mix(.93,1.11,fringe);
+    }`:''}
    vec2 gust=grassFlow*(.6+.38*sin(grassPhase.z*2.31+dot(uv,vec2(535.,127.)))+.17*sin(grassPhase.z*4.+angle));
-   vec2 off=mat2(axis,vec2(-axis.y,axis.x))*position.xz+gust*t*t;
+   vec2 off=mat2(axis,vec2(-axis.y,axis.x))*position.xz${alpine?'*crownWidth':''}+gust*t*t;
    ${wet?'off*=.79+.67*cluster+.25*seed.r;':''}
    en+=off;
    float y=ground-eye+position.y*vigor*cover-.03*(1.-cover);
@@ -417,6 +451,10 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow){
      const e=(x0+i)*em,r2=e*e+n2
      if(codes&&(h>=15||r2>30*30)&&r2>rad2[codes[(sx+i)&511]])continue
      const habitat=herbage((cx+i+.5)*step/dx,v);if(!habitat)continue
+     if(habitat===91&&codes&&meadowKeep){
+      const c=(sx+i)&511,mass=grain[2*(((sy+j)&511)*512+c)+1];
+      if(codes[c]>meadowKeep[mass])continue;
+     }
      if(habitat===90&&!(fringe&&fringe((cx+i+.5)*step/dx,v))){if(((cx+i)&1)||((cy+j)&1))continue;if(!sedge)sedge=wetBlades();sedge.xy[sedgeCount++]=i;sedge.xy[sedgeCount++]=j;continue}
      offsets[at++]=i;offsets[at++]=j
     }
@@ -475,4 +513,35 @@ export function alpineCover(T,un,canvas,enabled,redraw){
   })().catch(()=>{if(!closed)canvas.dataset.alpineCover='regional-fallback';retry=performance.now()+30000}).finally(()=>{if(pending===ctl)pending=null})
  }
  return {update,sample,dispose(){closed=true;pending?.abort();raw=null;texture?.dispose()}}
+}
+
+// ESA WorldCover 2021 native cell centres. Exact grass support; unknown/water,
+// scree, snow and forest centres get no meadow roots. Density THROUGH a mixed
+// boundary is illustrative, not a surveyed individual plant distribution.
+const meadowBoxes=[[24044,21028,64,48,'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAAAAAAAAAD8AAAAAAAAAP8AAAAAAACA/wAAAAAAAMD/AAAAAAAA4P8AAAAAAAD//wAAAAAAwP//AAAAAADg//8AAAAAAPj//wAAAAB4/v9/AAAAwP///z8AAADg////HwAAAOD///8AAAAA4P//fwAAAACA//8HAAAAAID//wcAAAAAgP//AwAAAACA//8BAAAAAID//wEAAAAAwP//AQAAAADg//8BAAAAAOD//wEAAAAA8P//AwAAAAD4//8BAAAAAP7//wEAAADw////AQAAAPj///8AAADg////fwAAAOD///8/AAAA4P///z8AAADg////HwAAAOD///8PAAAAgI///wcAAADAD/7/AwAAAOAf/wcAAAAA8P//BwAAAAD4//8DAAAAAP7/PwAAAAAA/v8fAAAAAID//wMAAAAA'],
+[25198,21375,80,80,'AQAA4AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPgBAAAAAAAAAAD4AQAAAABwAAAA+AEAAAAA/AAAAPgAAAAAAP4AAAB4MAAAAAD/AAAAAD4AAAAA/wMAAAD+AAAAgP8DAAAASAAAAID/AwAAAAB4AADA/wMAAAAAIAAA4P8BgA8AAIAAAPD/AcA/AAAAAAD4/wHg/wAAAAAA+P8B8P8AAAAAAPj/Afj/AAAAAAD4/wH8/wAAAAAA+P8D//8AAAAAAPj/g///AAAAAAD4/8///wAAAAAA+P/v//8AAAAAAPz/////AAAAAAD8/////wEAAAAA/P////8BAAAAAPz/////AQAAAADw/////wEAAAAA8P////8BAAAAAID/////AAAAAACA/////wMAAAAAgP////8DAAAAAID/////AwAAAACA/////wcAAAAAAB6A//kHAAAAAAAAAP/gBwAAAAAAAAB+wAcAAAAAAAAAPsAfAAAAAAAAAB7AHwAAAAAAAAAAwH8AAAAAAAAAAAB/AAAAAAAAAAAA/AAAAAAAAAAAAPwAAAAAAAAAAAD8AQAAADgAAAAA/AAAAAAeAAAAAPwAAAAADgAAAAB8AAAAAAdgAAAAfAAAAIAD/wEAAHAAAACAA/8BAAAgAAAAwM//AQAAAAAAAPD//wEAAIADAADw//8AAAAAAgAA8P9/AAAAAH4AAPj/HwAAAAB+AAD8/wcAAAAA/gEA/P8DAAAAAPwBAPD/AAAAAADwAQDwfwAAAIAPwAAAgD8AAACAHwAAAAAQAAAAgB8AAAAAAAAAAAAPAAAAAADgAAAABAAAAAAA8AEAAAAAAAAAAPgBAAAAAAA=']];
+export function meadowGrass(u,v,published){
+ const x=(.8+2.4*u)*12000,y=(2.6-1.8*v)*12000;
+ for(const b of meadowBoxes){
+  const i=x-b[0],j=y-b[1],W=b[2],H=b[3];
+  if(i<0||j<0||i>=W||j>=H)continue;if(published&4095)return false;
+  if(!b[5]){
+   const bytes=Uint8Array.from(atob(b[4]),s=>s.charCodeAt(0));
+   const bit=(x,y)=>x<0||x>=W||y<0||y>=H?0:(bytes[(x+W*y)>>3]>>((x+W*y)&7))&1;
+   const mask=b[5]=new Uint16Array(W*H);
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(bit(x,y)){
+    let m=0;for(let k=0;k<9;k++)m|=bit(x+k%3-1,y+Math.floor(k/3)-1)<<k;
+    mask[y*W+x]=m;
+   }
+  }
+  const ix=Math.floor(i),iy=Math.floor(j),mask=b[5][iy*W+ix];
+  if(!mask)return false;
+  if(mask===511)return i>=1&&j>=1&&i<W-1&&j<H-1?91:true;
+  const fx=i-ix,fy=j-iy,dx=(fx+.5)%1,dy=(fy+.5)%1,n=Number(fx>=.5)+3*Number(fy>=.5);
+  let f=(((mask>>n)&1)*(1-dx)+((mask>>(n+1))&1)*dx)*(1-dy)+(((mask>>(n+3))&1)*(1-dx)+((mask>>(n+4))&1)*dx)*dy;
+  f=Math.max(0,Math.min(1,(f-.50)/.50));f=f*f*(3-2*f);
+  // Stable in the full ground frame and identical when turning or revisiting.
+  let h=Math.imul(Math.floor(u*174000/.49),374761393)^Math.imul(Math.floor(v*200000/.49),668265263);h=Math.imul(h^(h>>>13),1274126177);
+  return (h>>>0)/4294967296<f;
+ }return null;
 }
