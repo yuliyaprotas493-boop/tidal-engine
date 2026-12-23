@@ -104,8 +104,15 @@ export function flockGame(box){
     const role={solo:'独飞',approach:'接近雁阵',member:'跟队飞行',leader:'领飞'}[wild.role]
     if(!done)hint.textContent=running?role+' · '+(wild.role==='solo'?'靠近同伴并与它同向飞行':wild.role==='leader'?'保持在队首':'可追至队首领飞'):'已暂停'
     $('flockStats').textContent='实际跟群 '+percent+'% / 目标 60%　最近同伴 '+Math.round(wild.distance)+' m'
+    const relay=wild.relay
+    if(relay){
+     if(!done&&running&&!relay.count&&wild.role==='member'&&relay.phase==='idle'&&!(p.clearance<35))hint.textContent='加速 W 到队首领稳，再减速 S 退到侧后换领'
+     if(!done&&running&&s.aligned&&relay.phase!=='idle')hint.textContent=relay.phase==='exchange'?'同伴正在接领 · 守住侧后方':'你已领稳 · 用 S 略减速，退到同伴侧后方交班'
+     if(relay.count)$('flockStats').textContent+='　换领 '+relay.count+' 次'
+     hud.dataset.relay=relay.phase
+    }else delete hud.dataset.relay
     hud.dataset.role=wild.role
-   }else delete hud.dataset.role
+   }else {delete hud.dataset.role;delete hud.dataset.relay}
    hud.dataset.aligned=String(s.aligned)
    hud.dataset.offset=s.x.toFixed(2)
    hud.dataset.boost=String(s.boost)
