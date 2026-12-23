@@ -282,7 +282,9 @@ def build():
      a,b,c,dx,dz=cached_single(k)
      for vi,angle in enumerate([0,30,60,90]):
       th=np.deg2rad(angle);cs=np.cos(th);sn=np.sin(th)
-      mat=np.array([[cs,sn,0],[-sn,cs,0],[0,0,1.]])
+      # The ray enters at low depth then advances through the crown.
+      # At +90° its world Y must decrease: the observer is above the shoots.
+      mat=np.array([[cs,-sn,0],[sn,cs,0],[0,0,1.]])
       delta=np.array([26,32,32])-mat@np.array([32,32,32])
       def warp(x):return affine_transform(x,mat,offset=delta,order=1,mode='constant')
       fields=np.array([warp(x) for x in [a,b,c,dx,dz]])
