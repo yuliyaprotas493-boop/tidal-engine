@@ -1133,7 +1133,7 @@ function escortMesh(scene,un,detail){
  g.setAttribute('slotId',new T.Float32BufferAttribute(ids,1))
  g.setAttribute('tone',new T.Float32BufferAttribute(tones,1))
  const angle={value:0},bank={value:0},worldFrame={value:false}
- const orient=Array.from({length:7},()=>new T.Vector3(1,0,0))
+ const bodyEuler=new T.Euler(0,0,0,'YXZ'),orient=Array.from({length:7},()=>new T.Quaternion())
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
  const nearPoint=new T.Vector3()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
@@ -1144,7 +1144,7 @@ function escortMesh(scene,un,detail){
    uniform vec4 slots[7];
    uniform float angle,bank;
    uniform bool worldFrame,calibrated;
-   uniform vec3 orient[7];
+   uniform vec4 orient[7];
    uniform vec3 anchor;
    varying float ink;
    void main(){
@@ -1161,9 +1161,9 @@ function escortMesh(scene,un,detail){
     v.z+=wrist*(.047+.13*s.w);
     v.y-=.053*s.w;
     if(worldFrame){
-     vec3 a=orient[int(slotId)];
-     v.xy=mat2(cos(a.z),-sin(a.z),sin(a.z),cos(a.z))*v.xy;
-     v.xz=mat2(a.x,-a.y,a.y,a.x)*v.xz;
+     vec4 a=orient[int(slotId)];
+     // Precomputed once per bird. Same Y-X-Z as the rig, no per-vertex trig.
+     v+=2.*cross(a.xyz,cross(a.xyz,v)+a.w*v);
      v+=s.xyz+anchor;
     }else{
      v+=s.xyz;
@@ -1201,7 +1201,7 @@ function escortMesh(scene,un,detail){
    bank.value=wild.slots[0].bank;let visible=false
    for(const q of wild.slots){
     const i=q.id,attitude=heading-q.heading
-    orient[i].set(Math.cos(attitude),Math.sin(attitude),q.bank)
+    orient[i].setFromEuler(bodyEuler.set(q.pitchBody||0,attitude,-q.bank,'YXZ'))
     projectWorldOffset(screenPoint,q.east,q.up,q.north,chase)
     const x=screenPoint.x-anchor.x,z=screenPoint.z-anchor.z
     const stroke=flockMotion.wildWingStroke?.(q,time,weather,strokes[i])
@@ -1294,11 +1294,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   raster.width=width;raster.height=height;ctx.drawImage(dem.image,0,0)
   pixels=ctx.getImageData(0,0,width,height).data
  }else pixels=new Uint8Array(width*height*4)
- const wet=new Uint8Array(codes.length)
+ let wet=new Uint8Array(codes.length)
  // 一次写完四个独立权重。查表和输出共享同样的字节序，不假定机器为小端。
  const ink=new Uint8Array(256*4)
  ink[10*4]=ink[80*4+1]=ink[50*4+2]=ink[40*4+3]=255
- const palette=new Uint32Array(ink.buffer),packed=new Uint32Array(pixels.buffer,pixels.byteOffset,codes.length)
+ const palette=new Uint32Array(ink.buffer)
+ let packed=new Uint32Array(pixels.buffer,pixels.byteOffset,codes.length)
  if(alpine){
   // Packed B/A were unused by the alpine terrain/forest. Copy terrain class,
   // east and north differences before replacing red heights with forest weights.
@@ -1320,10 +1321,13 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    }
    pixels[j]=codes[i]===10?255:0;pixels[j+1]=0
   }
- }else for(let i=0;i<codes.length;i++){
-  const k=codes[i]
-  wet[i]=k===90?255:k===0?0:64
-  packed[i]=palette[k]
+ }else fillRegional(wet, packed)
+ function fillRegional(w, layers){
+  for(let i=0;i<codes.length;i++){
+   const k=codes[i]
+   w[i]=k===90?255:k===0?0:64
+   layers[i]=palette[k]
+  }
  }
  // 湿地与无覆盖区域使用单通道过滤，原分类仍供航迹查表。
  const mask=new T.DataTexture(wet,width,height,T.RedFormat)
@@ -1334,10 +1338,35 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  biomes.magFilter=T.LinearFilter;biomes.minFilter=T.LinearMipmapLinearFilter
  // Display colours only: codes remains the original classification for route
  // lookup and observation. No extra full-size raster/texture/physics buffers.
- const applySea=m=>{
-  if(!disposed&&m?.applySea(codes,wet,packed,palette[80],width,height,publicTeaching)){
-   mask.needsUpdate=true;biomes.needsUpdate=true
+ // These two regional arrays are reproducible from the canonical class raster.
+ // Keep them until *both actual GPU uploads* and the optional shoreline update;
+ // if Three later needs a re-upload (including context restore), rebuild once.
+ let uploaded=0,seaSettled=false
+ function releaseCopies(){
+  if(!alpine&&seaSettled&&uploaded===3){wet=null;pixels=null;packed=null;uploaded=0}
+ }
+ if(!alpine){
+  function data(key){
+   if(!wet){
+    wet=new Uint8Array(codes.length);pixels=new Uint8Array(codes.length*4);packed=new Uint32Array(pixels.buffer)
+    fillRegional(wet, packed)
+    seaReady?.applySea(codes,wet,packed,palette[80],width,height,publicTeaching)
+    // A single texture may be rebound independently. Do not retain its unused partner.
+    queueMicrotask(()=>{if(seaSettled){wet=null;pixels=null;packed=null;uploaded=0}})
+   }
+   return key===1?wet:pixels
   }
+  for(const [texture,key] of [[mask,1],[biomes,2]]){
+   Object.defineProperty(texture.image,'data',{get:()=>data(key),enumerable:true,configurable:true})
+   texture.onUpdate=()=>{uploaded|=key;releaseCopies()}
+  }
+ }
+ const applySea=m=>{
+  if(disposed)return
+  if(m?.applySea(codes,wet,packed,palette[80],width,height,publicTeaching)){
+   uploaded=0;mask.needsUpdate=true;biomes.needsUpdate=true
+  }
+  seaSettled=true;releaseCopies()
  }
  if(seaReady)applySea(seaReady)
  else sea?.then(applySea)
@@ -1722,7 +1751,11 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
   rootFloor?.release();
-  survey.update(p.lon,p.lat,p.inspectFrame===true,p.manual?p.altitude:p.habitatCamera?72+sampleFloor((p.lon-15)/18,(p.lat-51)/9):NaN);const groundRevision=survey.revision+(alpine?':hab'+un.tatraReady.value:'');if(terrainRevision!==groundRevision){terrainRevision=groundRevision;trees.field.clear()}requestSite(p.lon,p.lat);landSheet.update(p.lon,p.lat,p.inspectFrame===true);street.update(p)
+  survey.update(p.lon,p.lat,p.inspectFrame===true,p.manual?p.altitude:p.habitatCamera?72+sampleFloor((p.lon-15)/18,(p.lat-51)/9):NaN);const groundRevision=survey.revision+(alpine?':hab'+un.tatraReady.value:'');if(terrainRevision!==groundRevision){terrainRevision=groundRevision;trees.field.clear()}requestSite(p.lon,p.lat)
+  // The authored lowland valley is fixed at launch; selection must know its centre
+  // before either geographic photo request starts. Flight position is unmodified.
+  const sheetFrame=valleyActive?(valleyReady?valleyFrame:{x:(p.lon-15)/18,y:(p.lat-51)/9}):null
+  landSheet.update(p.lon,p.lat,p.inspectFrame===true,sheetFrame);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
   un.density.value=density

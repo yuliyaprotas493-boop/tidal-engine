@@ -249,7 +249,7 @@ export function wildWingStroke(bird,time,weather,out={}){
  const tail=weather.windEastMps*Math.sin(bird.heading)+weather.windNorthMps*Math.cos(bird.heading)
  if(!Number.isFinite(tail)||!Number.isFinite(bird.bank))return null
  const i=bird.id
- wingStroke(i,time-.29*Math.ceil(i/2),i===0?0:i%2?1:-1,Math.tanh(tail/8),bird.bank,0,out)
+ wingStroke(i,time-.29*Math.ceil(i/2),i===0?0:i%2?1:-1,Math.tanh(tail/8),bird.bank,bird.climbPower??0,out)
  return out
 }
 

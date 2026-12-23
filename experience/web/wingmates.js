@@ -115,7 +115,7 @@ export function nearWingmates(layer,bytes,dither){
    const footprint=Math.min(screenPx,Math.max(.54*screenPx,screenPx*360/Math.max(360,layer.canvas.height)))
    const high=a.high===undefined?footprint>=174:a.high?footprint>148:footprint>=194
    a.high=high;a.mesh.geometry=high?resources.geo:resources.middle
-   a.spatial.position.copy(point);a.spatial.rotation.set(0,attitude,-q.bank,'YXZ')
+   a.spatial.position.copy(point);a.spatial.rotation.set(q.pitchBody||0,attitude,-q.bank,'YXZ')
    const row=Math.ceil(q.id/2),side=q.id===0?0:q.id%2?1:-1,t=time-.29*row
    const phase=stroke?.phase??(t*(21+q.id*.16)+q.id*2.4)
    const glide=stroke?.glide??T.MathUtils.clamp((Math.sin(.91*t+side*.45)-.55)*3,0,1)
