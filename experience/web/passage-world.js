@@ -1389,23 +1389,12 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  else sea?.then(applySea)
 
  // 固定大小的高程预览用于低空镜头避地。只取周边最高值，不更改定位。
- // The whole-map envelope belongs only to the cinematic descent camera.
- // Manual, meadow and habitat cameras sample native DEM windows instead.
- let preview=null
- function cameraEnvelope(u,v){
-  if(nearby.envelope)return nearby.envelope(dem.image,u,v)
-  // Cached older local-ground module: defer its original dense fallback.
-  if(!preview){
-   raster.width=1536;raster.height=1280
-   ctx.drawImage(dem.image,0,0,1536,1280)
-   const rgba=ctx.getImageData(0,0,1536,1280).data
-   const terrain=new Uint8Array(1536*1280)
-   for(let i=0;i<terrain.length;i++)terrain[i]=rgba[4*i]
-   raster.width=raster.height=1
-   preview=terrain
-  }
-  return terrainEnvelope(preview,1536,1280,u,v)
- }
+ raster.width=1536;raster.height=1280
+ ctx.drawImage(dem.image,0,0,1536,1280)
+ const rgba=ctx.getImageData(0,0,1536,1280).data
+ const terrain=new Uint8Array(1536*1280)
+ for(let i=0;i<terrain.length;i++)terrain[i]=rgba[4*i]
+ raster.width=raster.height=1
  // Cache a few native-resolution DEM windows only while the player is hand-flying.
  // GPU relief reads texel centres, north up. Sample the same bytes and bilinear
  // footprint here; the surrounding high-water safety envelope is not a ground level.
@@ -1876,7 +1865,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.eye.value=ground+72;localFloor=ground;p.descent=1;
   }else if(alpine||p.descent>0){
    const dx=Math.sin(p.yaw)*un.scaleUV.value.x,dy=Math.cos(p.yaw)*un.scaleUV.value.y
-   const groundAt=r=>survey.sample(u+r*dx,v+r*dy,cameraEnvelope(u+r*dx,v+r*dy)*(alpine?5.5:1))
+   const groundAt=r=>survey.sample(u+r*dx,v+r*dy,terrainEnvelope(terrain,1536,1280,u+r*dx,v+r*dy)*(alpine?5.5:1))
    const floor=groundAt(0),target=Math.max(floor,groundAt(.19)-8,groundAt(.38)-18)
    localFloor=dt?Math.max(floor,T.MathUtils.damp(localFloor,target,3,dt)):target
    un.eye.value=alpine?Math.max(altitude,localFloor+108):T.MathUtils.lerp(altitude,localFloor+155,p.descent??0)
