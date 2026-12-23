@@ -170,7 +170,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   })
  }
  function updateCaption(p){
-  const text=(pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失')+' ｜ '+$('insetPlot').dataset.mapSource
+  const text=(pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失')+' ｜ '+$('insetPlot').dataset.mapSource+(view===screen&&screen.dataset.landform==='river-valley'?' ｜ 原地理底图，非生成河谷':'')
   if($('insetText').textContent!==text)$('insetText').textContent=text
  }
  function releaseMap(){paintMap?.dispose();mapPending=paintMap=null;$('insetAttribution').hidden=true}
@@ -328,7 +328,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     screen.dataset.flockTarget=look.target??'';screen.dataset.followAssist=assistId??''
    }else{delete screen.dataset.flockRole;delete screen.dataset.flockTarget}
    if(album.requested){
-    const kind=(pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
+    const kind=(p.sceneHabitat?"生成河谷 · 手飞模拟":pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
     // 只恢复观察模式；游戏进度与体力不可被照片倒带。
     album.record(view,stamp,kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions})
    }
@@ -336,7 +336,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     if(p.avoid||Number.isFinite(p.terrainSpeed))recoverGround(pilot,p.avoid?p.altitude:null,p.terrainSpeed)
     pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
     readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?'已自然归队':assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
-    if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米')
+    if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米'+(p.sceneHabitat?' · '+cover:''))
     screen.dataset.motion=[pilot.airspeed,pilot.vz,pilot.flightPitch,pilot.glideBlend].map(x=>Number(x??0).toFixed(3)).join(',')
     screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
    }else delete screen.dataset.flight
@@ -372,7 +372,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   companions=on
   escort.setAttribute('aria-pressed',String(on))
   escort.textContent=on?'切回单飞':'模拟雁阵'
-  $('passageID').textContent=habitat?'里萨湿地 · 教学模拟':alpine?'塔特拉山 · 模拟航线':(demo?'教学模拟 · 非实测':'白额雁　/　3104')+(view!==screen?' · 航图':on?' · 雁阵与风为模拟':'')
+  $('passageID').textContent=playingGame&&view===screen?(mountainFlight?'雁阵挑战 · 生成河谷':'雁阵挑战 · 原地形模拟'):habitat?'里萨湿地 · 教学模拟':alpine?'塔特拉山 · 模拟航线':(demo?'教学模拟 · 非实测':'白额雁　/　3104')+(view!==screen?' · 航图':on?' · 雁阵与风为模拟':'')
  }
  escort.onclick=()=>{formation(!companions);view.focus();redraw()}
  const shot=$('passageShot')
@@ -632,7 +632,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     if(valley)$('passageID').textContent='雪山草甸 · 塔特拉山 · 模拟'
     $('passageCredits').textContent='AWS Terrain Tiles / Mapzen · ESA WorldCover 2021 地类参考；植被、雪况与航线为模拟'
    }else if(view===screen)$('passageCredits').textContent=credits
-   if(playingGame)$('passageID').textContent='雁阵挑战 · 模拟'
+   if(playingGame){
+    $('passageID').textContent=mountainFlight?'雁阵挑战 · 生成河谷':'雁阵挑战 · 原地形模拟'
+    if(mountainFlight)$('passageCredits').textContent='三维河道、河岸和林地为生成地貌，非当地实景。M 航图显示该坐标的原地理底图。'
+   }
    if(habitat){$('passageID').textContent='里萨湿地 · 75秒公开教学 · 非实测';$('passageCredits').textContent='Soomaa · RMK Riisa / ESA WorldCover 2021 · 公开教学，非2014年实测。草地、湿地和水面按当前位置读取；鸟群和天气为模拟'}
    if(touring&&view===screen){
     shot.textContent=steady.matches?'第三人称':'自动跟飞'

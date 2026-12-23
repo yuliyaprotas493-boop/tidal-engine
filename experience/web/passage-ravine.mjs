@@ -71,3 +71,16 @@ export function valleyStand(frame,u,v){
  const patch=sin(e*6+n*4)+.76*sin(n*13-e*8)+.43*sin(e*37+n*19)+.3*sin(e*54-n*79)
  return patch>-.23?10:30
 }
+
+// Interpret the visible teaching scene without changing the geographic chart or research records.
+// The small, textured shore wiggles by up to 42 m; report a shore zone, not a made-up exact line.
+export function sceneHabitat(frame,u,v,geographic){
+ const e=(u-frame.x)*1120,n=(v-frame.y)*1000,d=hypot(e,n)
+ if(d>=27)return null
+ const x=e*frame.w-n*frame.z,y=e*frame.z+n*frame.w,bank=bankAt(x,y)
+ const blend=1-smooth(19,27,d),water=1-smooth(-.045,.045,bank)
+ const stand=valleyStand(frame,u,v)
+ const marked=bank<-.045?'水面':bank<=.045?'河岸':stand===10?'森林':stand===30?'草地':stand===80?'河滩':'开阔地'
+ return {source:'generated-ravine',geographic,blend,water,wooded:stand===10?1:stand===30?.25:stand===80?0:null,
+  label:blend===1?marked:'河谷过渡带'}
+}

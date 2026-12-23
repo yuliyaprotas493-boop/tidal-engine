@@ -14,8 +14,12 @@ export function acousticScene(p,cover,simulation){
  const breeze=unit((mean-0.4)/10),bursts=unit((gust-mean)/6)
  const agl=Number.isFinite(p.visualClearanceM)?p.visualClearanceM:p.clearance
  const low=Number.isFinite(agl)?1/(1+Math.pow(Math.max(0,agl)/32,1.65)):0
- const wooded=cover==='森林'?1:cover==='灌丛'?.64:cover==='草地'||cover==='湿地'?.25:cover==='农田'?.15:0
- const water=cover==='水面'?1:cover==='湿地'?.18:0
+ const local=p.sceneHabitat?.source==='generated-ravine'?p.sceneHabitat:null
+ // In the 19–27 km transition, mix the two sources at the same weight as the visual terrain.
+ if(local)cover=local.geographic
+ let wooded=cover==='森林'?1:cover==='灌丛'?.64:cover==='草地'||cover==='湿地'?.25:cover==='农田'?.15:0
+ let water=cover==='水面'?1:cover==='湿地'?.18:0
+ if(local){const t=unit(local.blend);water+=(unit(local.water)-water)*t;wooded+=((local.wooded==null?wooded*(1-local.water):unit(local.wooded))-wooded)*t}
  const heading=num(p.yaw)+num(p.side)
  // Weather is the direction air travels TO; sound of incoming wind lies upwind.
  v.windPan=mean>0?-.52*(east*Math.cos(heading)-north*Math.sin(heading))/mean*breeze:0
