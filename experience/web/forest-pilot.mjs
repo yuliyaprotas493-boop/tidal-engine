@@ -47,6 +47,56 @@ export function forestSafety(field,sampleFloor,alpine=false){
  return {move,clear(){lastChoice=0}}
 }
 
+// The seven near-ground teaching companions share one local timber broad phase.
+ // Use the *rendered* stem rings and rigid forks, not tree-cover pixels or leaf
+ // sprays. No query, prefetch or new blocker in the air above the local woods.
+export function makeFlockTimber(field,floor,alpine=false){
+ const cell=9,bin=(x,z)=>x*65536+z,scale=111195
+ let source=null,sx=0,boxes=null,expires=0,visit=0
+ function collect(p,time){
+  const frame=pointFrame({...p,altitude:p.heightM},alpine),bins=new Map()
+  for(const m of field.around(frame.u,frame.v,80)){
+   // A site list is cheap. Expand the real ring/fork geometry lazily, once
+   // for sites touched by an actual swept corridor; never for the whole stand.
+   const w=1.5+1.25*m.s.R, xs=Math.floor((m.x-w)/cell),xe=Math.floor((m.x+w)/cell),
+    zs=Math.floor((m.z-w)/cell),ze=Math.floor((m.z+w)/cell)
+   for(let x=xs;x<=xe;x++)for(let z=zs;z<=ze;z++){const k=bin(x,z);let a=bins.get(k);if(!a)bins.set(k,a=[]);a.push(m)}
+  }
+  source=p; sx=scale*Math.cos(p.lat*rad);boxes=bins;expires=time+1.35
+ }
+ const test=(p,enabled,time=performance.now()*.001)=>{
+  if(!enabled||!p||!Number.isFinite(p.heightM))return null
+  const f=pointFrame({...p,altitude:p.heightM},alpine)
+  if(p.heightM-floor(f.u,f.v)>82)return null
+  let dx=source?(p.lon-source.lon)*sx:0,dz=source?(source.lat-p.lat)*scale:0
+  if(!source||dx*dx+dz*dz>28*28||time>expires){collect(p,time);dx=dz=0}
+  const boxesNow=boxes
+  if(!boxesNow.size)return null
+  return (a,b,r)=>{
+   const A=[dx+a.east,p.heightM+a.up,dz-a.north],B=[dx+b.east,p.heightM+b.up,dz-b.north]
+   let t=1;const stamp=++visit
+   const lo=Math.min(A[1],B[1])-r,hi=Math.max(A[1],B[1])+r
+   const xmin=Math.floor(Math.min(A[0],B[0])/cell),xmax=Math.floor(Math.max(A[0],B[0])/cell),
+    zmin=Math.floor(Math.min(A[2],B[2])/cell),zmax=Math.floor(Math.max(A[2],B[2])/cell)
+   for(let x=xmin;x<=xmax;x++)for(let z=zmin;z<=zmax;z++){
+    const bag=boxesNow.get(bin(x,z));if(bag)for(const m of bag){
+     if(m.seen===stamp)continue;m.seen=stamp
+     if(lo>m.s.g+1.1*m.s.H+1||hi<m.s.g-.12*m.s.H-1)continue
+     const seg=m.segments??=trunkSegments(m.s,m.x,m.z),h=firstTrunk(A,B,r,seg);if(h)t=Math.min(t,h.t)
+    }
+   }
+   return t
+  }
+ }
+ // Initial state only: do not perturb the exact per-slot cache origin.
+ test.nearStart=p=>{
+  const f=pointFrame({...p,altitude:p.heightM},alpine)
+  return p.heightM-floor(f.u,f.v)<=82&&field.around(f.u,f.v,40).length>0
+ }
+ return test
+
+}
+
 // geocamera/world adapter. The caller's vectors are E/U/N offsets from the
 // actual BIRD, not the old heading-relative mesh or the previous camera.
 // Terrain height supplied here is visual world elevation, never a research value.

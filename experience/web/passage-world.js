@@ -19,6 +19,7 @@ import {localGround,terrainEnvelope,divePitchFloor} from './local-ground.mjs'
 import * as flockMotion from './passage.mjs'
 import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,passageWind,escortSlot,visibleGroves,groveCapacity} from './passage.mjs'
 import {readStemRows} from './tree-sites.mjs'
+import * as forestQueries from './forest-pilot.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {riisaStudyCover} from './study-cover.mjs'
 import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
@@ -546,7 +547,10 @@ void main(){
  // Unclassified marshes, narrower streams and unknown historical levels are not inferred.
  float measuredWeight;vec2 measured=surveyAt(uv0,measuredWeight);
  float shoreM=(measured.g-.5)*32.;
- float bankWeight=measuredWeight*smoothstep(-15.,-8.,shoreM);
+ // G=0 saturates at ≥16 m outside a mapped shore: keep lower-resolution habitat there.
+ // Every non-saturated code already locates a real side of that bank. Fading the
+ // whole dry 8–15 m strip back to coarse water paints false ponds on firm land.
+ float bankWeight=measuredWeight*smoothstep(0.,1./255.,measured.g);
  float edgeAA=clamp(fwidth(shoreM)*.55,.60,5.);
  float mappedWet=smoothstep(-edgeAA,edgeAA,shoreM);
  layers.g=mix(layers.g,mappedWet,bankWeight);
@@ -2021,7 +2025,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  return {render,coverAt,codes,width,height,flockGround:publicTeaching?solidAt:null,
   // All lengths in metres; sweep receives offsets from the geographic bird (east/up/north).
   moveForest:forest.move,
-  treeSweep:trees.sweep,
+  treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,
   dispose(){
   disposed=true;alpCover.dispose();trees.disposeWind?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
