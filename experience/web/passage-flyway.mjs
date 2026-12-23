@@ -46,3 +46,31 @@ export function easeVisitor(state,slot,pass,dy,pilot,dt){
  state.roll+=(Math.max(-.15,Math.min(.15,(state.side-prev)/step*.05))-state.roll)*(1-Math.exp(-step*4));
  return state;
 }
+
+// Public October wetland lesson: an authored hunter, not telemetry or a recorded sighting.
+// ESA WorldCover 2021 native grassland cell (648,450). Never use the player's ground class
+// as a stand-in for the field under a remote animal.
+const FIELD_LAT=58.491458333333334,FIELD_LON=24.976041666666667,FIELD_E=111320*Math.cos(FIELD_LAT*Math.PI/180);
+const clamp01=x=>Math.min(1,Math.max(0,x)),ss=x=>{const t=clamp01(x);return t*t*(3-2*t)};
+function ramp(t,k){const x=Math.max(0,t);return x<k?x*x/(2*k):x-k*.5}
+function rampDx(t,k){return clamp01(t/k)}
+export function riisaRaptor(lat,lon,utc,up,w,agl,sampleCover){
+ if(w?.source!=='teaching-simulation'||!Number.isFinite(utc)||!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(up)||!Number.isFinite(agl)||up<.13||agl<0||agl>220)return null;
+ if(Math.abs(lat-FIELD_LAT)>.013||Math.abs(lon-FIELD_LON)>.025||w.monthUTC!==new Date(utc).getUTCMonth()+1||![9,10].includes(w.monthUTC))return null;
+ const wind=Math.hypot(w.windEastMps,w.windNorthMps);if(!Number.isFinite(wind)||!Number.isFinite(w.rainMmH)||!Number.isFinite(w.visibilityKm)||w.rainMmH>1.5||w.visibilityKm<3||wind>15)return null;
+ const sec=utc/1000,epoch=Math.floor(sec/1200),s=mod(sec,1200)-350;if(Math.abs(s)>135||sampleCover?.(FIELD_LON,FIELD_LAT)!==30)return null;
+ // A continuous approach, a brief wind-facing kite, then depart. Legs/feet have an
+ // independent near-vertical hover pose. The hunting location does not track the player.
+ const beta=Math.sin(epoch*2.39996)*.55,a=1.04+.18*beta,ce=Math.sin(a),cn=Math.cos(a);
+ const before=-s-5,after=s-11,inSpeed=10.3,outSpeed=13.5,into=inSpeed*ramp(before,12),away=outSpeed*ramp(after,16);
+ const x=into*ce-away*.93+2.2*Math.sin(.18*s+beta);
+ const n=into*cn+away*.37+1.7*Math.sin(.21*s+.8+beta);
+ const ve=-inSpeed*rampDx(before,12)*ce-outSpeed*rampDx(after,16)*.93+.396*Math.cos(.18*s+beta);
+ const vn=-inSpeed*rampDx(before,12)*cn+outSpeed*rampDx(after,16)*.37+.357*Math.cos(.21*s+.8+beta);
+ const e=x-(lon-FIELD_LON)*FIELD_E,nn=n-(lat-FIELD_LAT)*111320;
+ if(Math.hypot(e,nn)>275)return null;
+ const slow=ss((6-Math.hypot(ve,vn))/5),aero=ss((wind-2.6)/3.7);
+ return {east:e,north:nn,ag:36+.9*Math.sin(.13*s+beta)+Math.min(12,away*.035),heading:Math.atan2(ve-w.windEastMps,vn-w.windNorthMps),
+  ve,vn,bank:.15*Math.sin(.18*s+beta)*(1-slow),hover:slow*aero,beat:.17+.45*slow*(1-aero)+.16*Math.sin(.47*s+beta)**2,
+  time:s+140,epoch};
+}

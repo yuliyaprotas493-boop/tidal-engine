@@ -1,4 +1,5 @@
-import {groundPathExtinction,cloudDirectRatio} from './passage-weather.mjs'
+import * as sceneWeather from './passage-weather.mjs'
+const {groundPathExtinction,cloudDirectRatio,riverWaveState}=sceneWeather
 import {localRain} from './passage-rain.js'
 import {roadDetail} from './passage-streets.js'
 import {surveyGround,surveyShader,combinedFootprints,remeshSurveyFan} from './survey-ground.mjs'
@@ -14,8 +15,9 @@ import {readStemRows} from './tree-sites.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
 import {riisaStudyCover} from './study-cover.mjs'
 import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
-import {standSurvey} from './stand-survey.mjs'
-import {drawWoodland} from './passage-woodland.js'
+import {standSurvey,STAND} from './stand-survey.mjs'
+import * as woodlandOptics from './passage-woodland.js'
+const {drawWoodland}=woodlandOptics
 import * as T from 'three'
 import {makeChaseArm,projectWorldOffset} from './passage-camera.js'
 import {FlightLayer} from '../flight-studio/flock.js'
@@ -53,6 +55,7 @@ uniform vec2 origin,scaleUV,heading,roadPhase;
 uniform vec4 detailBounds,detailWeights;
 uniform vec2 tileGrid;
 uniform sampler2D siteCast;uniform vec4 siteCastRect;uniform float siteCastPower;
+uniform vec4 woodSunRect;uniform float woodSunGain;
 uniform sampler2D contact;
 uniform vec2 contactOrigin;
 uniform float lowPass;
@@ -63,6 +66,7 @@ float tileBlend(vec2 st){
 uniform sampler2D detailMap,cover,relief,biomes,grainMap,materials,woodland;
 uniform float handNear;
 uniform vec2 wind;
+uniform vec4 cloudFrame; // [mean base km, depth km, near-layer weight, unused]
 uniform vec4 weatherAir;   // coverage, wetness, rainfall mm/hour, public simulation gate
 uniform float eyeAGL,wxBaseM;
 uniform vec4 weatherSight; // visibility above/within low mist, depth m, wind m/s
@@ -109,15 +113,70 @@ float groundHeight(vec2 st,vec2 offset){
 // 地面与天空在远裁剪处使用同一个散射极限，消除天际接缝。
 vec3 airglow(vec3 d){return vec3(.0017,.003,.005)*exp(-21.*abs(d.y+.01))*(1.-daylight);}
 vec3 skyBase(vec3 d){return domeAt(d,max(0.,d.y))+afterglow(d);}
-vec3 throughDeck(vec3 direction,float distKm,vec3 terrain){
- if(weatherAir.w<.5||weatherAir.x<.22||direction.y>-.018||eye*.001<cloudLevel()-.05)return terrain;
+vec3 sheetFar(vec3 direction,float distKm,vec3 terrain,out float T){ T=1.;
+ if(weatherAir.w<.5||weatherAir.x<.22||direction.y>=-.0001||eye*.001<cloudLevel()-.05)return terrain;
  float intercept=(cloudLevel()-eye*.001)/direction.y;
  if(intercept<=.02||intercept>=distKm)return terrain;
+ // Distant lit cloud tops inherit the transmission of the clear-air path
+ // from the eye. The water/land behind already includes its own longer path.
+ float trans=exp(-2.995732*intercept/max(1.,weatherSight.x));
+ if(trans<.004)return terrain;
  vec2 station=groundKm(origin)+wind+world(vec2(direction.x,-direction.z))*intercept;
  float opacity=cloudDeck(clouds(station))*smoothstep(.0,.22,distKm-intercept);
  vec3 top=mix(vec3(.019,.031,.061),vec3(.62,.70,.75),daylight);
  top+=twilight*vec3(.09,.039,.022)*max(0.,dot(direction,sun));
- return mix(terrain,top,opacity*(.56+.25*weatherAir.x));}
+ float alpha=opacity*(.56+.25*weatherAir.x)*trans;T=1.-alpha;return mix(terrain,top,alpha);}
+// Cross a finite illustrative liquid-water layer, not an opaque plane at one altitude.
+// Its vertical density follows 6u(1-u); its cumulative integral is smoothstep(u).
+// grazing rays are limited to the range where a local weather column is representative.
+#define SKY_CLOUD_MEDIA
+vec3 opticalCloud(vec3 dir,float distKm,vec3 under,out float T){T=1.;
+ if(weatherAir.w<.5||weatherAir.x<.22)return under;
+ float base=cloudFrame.x,eyeKm=eye*.001,thick=cloudFrame.y,crossing=cloudFrame.z;
+ if(crossing<.0001)return sheetFar(dir,distKm,under,T);
+ vec3 farModel=crossing>.9999?under:sheetFar(dir,distKm,under,T);float farT=T;T=mix(farT,1.,crossing);
+ vec2 centre=groundKm(origin)+wind;
+ vec2 course=world(vec2(dir.x,-dir.z));
+ // A single bounded, continuous estimate of the station along the ray.
+ // Sampling the established 2-D cloud mass varies the base and cap together;
+ // no camera-facing noise curtain and no new atlas.
+ float stationKm=clamp((base+.43*thick-eyeKm)*dir.y/(dir.y*dir.y+.0036),0.,6.);
+ vec2 first=centre+course*stationKm;
+ float mass=clouds(first);
+ base+=.33*(.53-mass)-.046;
+ thick*=.74+.52*mass;
+ float full=min(distKm,18.),a=0.,b=full;
+ if(abs(dir.y)<.00002){
+  if(eyeKm<=base||eyeKm>=base+thick)return mix(farModel,under,crossing);
+ }else{
+  float d0=(base-eyeKm)/dir.y,d1=(base+thick-eyeKm)/dir.y;
+  a=max(0.,min(d0,d1));b=min(full,max(d0,d1));
+ }
+ if(b<=a)return mix(farModel,under,crossing);
+ float u=clamp((eyeKm+a*dir.y-base)/thick,0.,1.),v=clamp((eyeKm+b*dir.y-base)/thick,0.,1.);
+ // Exact interval-mean of the parabola; cancellation-free at a horizontal sightline.
+ float profile=max(0.,3.*(u+v)-2.*(u*u+u*v+v*v));
+ float shape=mass,wet=cloudDeck(shape);float tau=(b-a)*profile*wet*(8.+14.*weatherAir.x);
+ float extinction=(1.-exp(-tau))*exp(-2.995732*a/max(1.,weatherSight.x));
+ // Duller undersides; upwelling skylight and real solar azimuth determine the
+ // passing cloud's colour. Zero emitted light or purchased/observed weather.
+ float mean=tau<.15?.5-tau/12.:1./tau-1./(exp(min(32.,tau))-1.);
+ float level=mix(u,v,mean),facing=clamp(dot(dir,sun),0.,1.);
+ vec3 ambient=mix(vec3(.017,.026,.043),vec3(.32,.40,.48),daylight);
+ vec3 top=mix(vec3(.021,.031,.052),vec3(.65,.72,.77),daylight);
+ // The sunward column is the complement of the integrated 6u(1-u)
+ // profile. Only the true sun can supply an upper-edge forward lobe.
+ // Its spherical mean is zero; thick interiors remain diffuse.
+ float column=tau>0.?thick*(8.+14.*weatherAir.x)*wet:0.;
+ float sunT=exp(-column*(1.-level*level*(3.-2.*level))/max(.06,sun.y))*smoothstep(-.01,.16,sun.y);
+ float directional=1.+.16*sunT*(3.*facing*facing*facing-.375);
+ ambient*=1.10-.20*shape;top*=directional*(1.04-.08*shape);
+ vec3 medium=mix(ambient,top,smoothstep(.0,.92,level));
+ medium+=twilight*(.15+.85*facing)*vec3(.080,.032,.018);
+ T=mix(farT,1.-extinction,crossing);return mix(farModel,mix(under,medium,extinction),crossing);
+}
+vec3 throughDeck(vec3 d,float km,vec3 color){float T;return opticalCloud(d,km,color,T);}
+
 
 
 `
@@ -172,6 +231,7 @@ void main(){
   float veilDay=daylight*(1.-smoothstep(.10,.72,h));
   col+=veilDay*(vec3(.144,.198,.251)+vec3(.62,.65,.68)*(.31+.69*veil)*exp(-1.48*h));
  }
+ col=throughDeck(d,300.,col);
  gl_FragColor=vec4(col,1.);
  #include <colorspace_fragment>
 }`
@@ -389,9 +449,12 @@ const points=[[2,5730],[1,3779],[2,5905],[1,3294],[2,6205],[1,3459],[2,6405],[1,
 }
 
 const ground=`
+varying vec3 measuredSlope;
+uniform vec4 riverWaves;
 ${birdReceiver}
 ${landForms}
 ${studyHabitatGLSL}
+uniform vec4 rootBedRect;uniform vec2 rootBedPhase;uniform float rootBedPower;
 uniform sampler2D fieldOptics,landmarks,siteRoad;
 uniform vec4 landRect;
 uniform float opticalReady,landGrade;uniform vec4 roadRect;uniform float landmarkReady;
@@ -401,6 +464,19 @@ void main(){
  vec3 d=normalize(v);
  float dist=length(v);
  float footprintKm=length(fwidth(p));
+ // The cloud layer is a premultiplied radiance and a scene transmittance.
+ // If the transmittance rounds to zero, no land light reaches this pixel;
+ // do not shade every leaf/field/river/roof behind opaque overcast.
+ bool inCloudPass=cloudFrame.z>.0001&&weatherAir.w>.5&&weatherAir.x>=.22;
+ float cloudT=1.;vec3 cloudLight=vec3(0.);
+ if(inCloudPass){
+  cloudLight=opticalCloud(d,dist,vec3(0.),cloudT);
+  if(cloudT==0.){
+   gl_FragColor=vec4(cloudLight,1.);
+   #include <colorspace_fragment>
+   return;
+  }
+ }
  float grain=1.-smoothstep(.008,.09,footprintKm);
  float fine=mix(.5,noise(p*32.),grain),coarse=noise(p*.91);
  vec2 bend=vec2(noise(p*4.),noise(p*6.+7.))-.5;
@@ -477,7 +553,7 @@ void main(){
  vec2 sheetUV=(uv0-landRect.xy)*landRect.zw;
  vec2 sheetEdge=min(sheetUV,1.-sheetUV);
  float border=min(sheetEdge.x,sheetEdge.y);
- if(opticalReady>.001&&border>0.){
+ if(rootBedPower<=0.&&opticalReady>.001&&border>0.){
   measuredLand=opticalReady*smoothstep(.0,.061,border)*(1.-smoothstep(5.6,8.4,dist));
   vec3 coefficients=texture2D(fieldOptics,sheetUV,-.42).rgb;
   if(landGrade>1.5){
@@ -494,6 +570,27 @@ void main(){
    float lum=max(.02,dot(coefficients,vec3(.24,.67,.09)));
    signature=pow(clamp(coefficients/lum,vec3(.57),vec3(1.36)),vec3(1.52))*(.069+.196*smoothstep(.28,.69,lum));
    measuredLand*=.62*localMap*smoothstep(.035,.30,marks.g);
+  }
+ }
+ // Needles, stem contact and ground litter meet at the actual rendered simulated tree positions.
+ // This is a near-field teaching material: no extra sampler, no land class inferred.
+ if(rootBedPower>.0&&forest>.05&&dist<.044){
+  vec2 tuv=(uv0-rootBedRect.xy)*rootBedRect.zw+.5; float ede=.5-max(abs(tuv.x-.5),abs(tuv.y-.5));
+  if(ede>0.){
+   vec2 t=texture2D(fieldOptics,tuv).rg;
+   vec2 m=rootBedPhase+world(vec2(v.x,-v.z))*scaleUV*vec2(rootBedRect.z*64.,rootBedRect.w*64.);
+   // A calibrated 2m temperate duff scan modulates only simulated root-bound deposits.
+   // Preserve scene luminance. Neither the image nor individual tree roots are surveyed Riisa observations.
+   vec2 du=m*.50;
+   vec3 raw=textureGrad(siteRoad,du,dFdx(du),dFdy(du)).rgb;
+   float flecks=dot(raw,vec3(.29,.56,.15)),localL=max(.001,dot(c,vec3(.2126,.7152,.0722)));
+   float root=t.x,contact=smoothstep(.12,.88,t.y),edge=smoothstep(.08,.86,root+.22*(flecks-.54));
+   float organic=clamp((flecks-.52)*2.4,-.39,.48);
+   vec3 litterTint=mix(vec3(.94,.79,.64),vec3(.73,.88,.62),clamp((raw.g-raw.r)*3.3+.31+.19*organic,0.,1.));
+   float baseLight=localL*(.95+.74*organic)*(1.-.27*contact);
+   vec3 humus=litterTint*(baseLight/max(.18,dot(litterTint,vec3(.2126,.7152,.0722))));
+   float influence=(.49+.23*edge+.14*contact)*smoothstep(0.,.13,ede)*(1.-smoothstep(.023,.044,dist))*(1.-smoothstep(8.,16.,eyeAGL));
+   c=mix(c,humus,rootBedPower*forest*influence);
   }
  }
  // Different physical parcels, woodland margins, roads and drainage lines
@@ -619,6 +716,11 @@ void main(){
                 (.00075*(roughTree-.4)+measuredLand*.0011*signal);
  vec3 normal=normalize(cross(dFdx(reliefPoint),dFdy(reliefPoint)));
  if(normal.y<0.)normal=-normal;
+ if(measuredSlope.z>.001){
+  vec3 nm=normalize(vec3(measuredSlope.x,measuredSlope.z,measuredSlope.y));
+  normal=normalize(mix(normal,nm,measuredWeight*measuredSlope.z*(1.-smoothstep(.43,1.1,dist))));
+ }
+
  // Never remove diffuse skylight when a bank intercepts the direct beam.
  float skyShadow=cloudLoss(p,reliefPoint.y,sun);
  float moonShadow=lunarPower>.002?cloudLoss(p,reliefPoint.y,lunarDir):0.;
@@ -702,12 +804,25 @@ void main(){
    // Water capillaries are metres, not the regional 10–20 m noise wavelength.
    // Water orientation is earth-fixed, with a filtered footprint at distance.
    vec2 metres=(uv0-publicRect.xy)/scaleUV*1000.;
+   // An older cached weather module still renders the established water path.
+   if(${typeof riverWaveState==='function'?'weatherAir.w>.5':'false'}){
+    // Fixed east/north coordinates: a moving eye or a turn must not turn the river.
+    vec2 axis=vec2(.92387953,.38268343),crossAxis=vec2(-axis.y,axis.x);
+    // A filtered metre-scale phase envelope breaks endless, parallel crests.
+    // Evaluate a packet on the existing noise atlas; no extra map or draw pass.
+    float packet=textureLod(grainMap,(metres*.39+.5)/512.,max(0.,log2(max(.001,footprintKm*390.)))).r;
+    vec2 phase=vec2(dot(metres,axis)*4.35,dot(metres,crossAxis)*6.90)+ripple*4.+(packet-.5)*vec2(5.6,-4.2);
+    vec2 keep=1.-smoothstep(vec2(.65),vec2(2.90),fwidth(phase));
+    vec2 s=(cos(phase)*riverWaves.xz+sin(phase)*riverWaves.yw)*keep*(.42+.91*packet);
+    slopes+=bankWeight*mappedWet*(1.-smoothstep(.20,.40,dist))*(s.x*axis+s.y*crossAxis);
+   }else{
    vec2 flow=normalize(vec2(.7,.3)+.18*wind);
    vec2 axes=vec2(dot(metres,flow),dot(metres,vec2(-flow.y,flow.x)));
    vec2 phase=vec2(dot(axes,vec2(4.2,1.1)),dot(axes,vec2(1.4,-6.8)))+wind*7.;
    vec2 signal=cos(phase)*(1.-smoothstep(vec2(.65),vec2(2.9),fwidth(phase)));
    vec2 tangent=.042*signal.x*vec2(.967,.253)+.026*signal.y*vec2(.202,-.979);
    slopes+=bankWeight*mappedWet*(1.-smoothstep(.20,.40,dist))*(flow*tangent.x+vec2(-flow.y,flow.x)*tangent.y);
+   }
   }
   slopes*=mix(1.,.47+.115*weatherSight.w+min(.38,weatherAir.z*.09),weatherAir.w);
   // Keep the water texture's east/north slopes fixed in the world as the
@@ -809,6 +924,10 @@ void main(){
   float loss=max(.57*occlusion,.70*canopyCast*cloudSun.z*groundSun);
   c*=1.-lowPass*loss*(1.-water)*(1.-smoothstep(.8,1.2,dist));
  }
+ if(woodSunGain>.01&&dist<.14&&forest>.1&&water<.75){
+  vec2 woodUV=(uv0-woodSunRect.xy)*woodSunRect.zw+.5; float border=min(min(woodUV.x,1.-woodUV.x),min(woodUV.y,1.-woodUV.y));
+  if(border>.0){float occ=texture2D(siteCast,woodUV).r*woodSunGain*(1.-water)*smoothstep(.1,.7,forest)*smoothstep(0.,.16,border)*clamp(groundSun,0.,1.); c*=mix(vec3(1.),vec3(.59,.66,.71),occ);groundSun*=1.-occ;}
+ }
  c*=directBirdTransmission(v,dist,water,groundSun);
  // Apply one transmission along the path, not five independent full-screen
  // washes. The loose weather field is illustrative: no claim of 2014 weather.
@@ -829,7 +948,7 @@ void main(){
  vec3 panorama=mix(lowAir,c,exp(-aerosol-pocket));
  // No second sky lookup before the far blend; downward rays reuse the horizon.
  if(dist>35.)panorama=mix(panorama,d.y<=0.?lowAir:skyBase(d)+airglow(d),smoothstep(35.,50.,dist));
- gl_FragColor=vec4(throughDeck(d,dist,panorama),1.);
+ gl_FragColor=vec4(inCloudPass?cloudLight+cloudT*panorama:throughDeck(d,dist,panorama),1.);
  #include <colorspace_fragment>
 }`
 // 一个网格绘制七只远景雁。翼根和腕关节分段弯曲，不复制主鸟骨架。
@@ -872,7 +991,7 @@ function escortMesh(scene,un,detail){
  const anchor=new T.Vector3(),screenPoint=new T.Vector3(),viewRotation=new T.Quaternion(),viewInverse=new T.Quaternion(),viewAngles=new T.Euler()
  const nearPoint=new T.Vector3()
  const mesh=new T.Mesh(g,new T.ShaderMaterial({
-  side:T.DoubleSide,uniforms:{nearFade:{value:fades},slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
+  side:T.DoubleSide,uniforms:{observerMist:un.observerMist,flockIrradiance:un.flockIrradiance,nearFade:{value:fades},slots:{value:slots},angle,bank,worldFrame,orient:{value:orient},anchor:{value:anchor},daylight:un.daylight,twilight:un.twilight},
   vertexShader:`
    attribute float slotId,tone;
    varying float mateFade; uniform float nearFade[7];
@@ -908,11 +1027,13 @@ function escortMesh(scene,un,detail){
     gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);
    }`,
   fragmentShader:`
-   uniform float daylight,twilight;
+   uniform vec4 observerMist;uniform float daylight,twilight,flockIrradiance;
    varying float ink,mateFade;
    void main(){
     if(mateFade>0.&&${companionDither}<mateFade)discard;
-    gl_FragColor=vec4(ink*(vec3(.028,.039,.055)+twilight*.026+daylight*.18),1.);
+    vec3 color=ink*flockIrradiance*(vec3(.028,.039,.055)+twilight*.026+daylight*.18);
+    float path=observerMist.a/gl_FragCoord.w;
+    gl_FragColor=vec4(mix(observerMist.rgb,color,exp(-path*path)),1.);
     #include <colorspace_fragment>
    }`
  }))
@@ -1104,12 +1225,13 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const survey=surveyGround(T,un,canvas,publicTeaching,mapReady,cpu,alpine)
  un.vertical={value:alpine?2805:510};un.handNear={value:0}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
- un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
+ un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const gooseShadow=poseShadow(T,un,layer,mask,canvas);
+ un.rootBedRect={value:new T.Vector4()};un.rootBedPhase={value:new T.Vector2()};un.rootBedPower={value:0};
  const optics=passageLight(layer,un)
- const landSheet=landReference(T,un,layer.r,canvas,publicTeaching&&!alpine,mapReady)
+ const landSheet=landReference(T,un,layer.r,canvas,publicTeaching&&!alpine,mapReady,()=>rootFloor?.release())
  un.landmarks={value:mask};un.landmarkReady={value:0}
  let siteMap=null,siteRequested=false,seenAt=-Infinity,epoch=0,retry=0
  function requestSite(lon,lat){
@@ -1139,7 +1261,40 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const dome=new T.DataTexture(skyPixels,nx,ny)
  dome.minFilter=dome.magFilter=T.LinearFilter;dome.generateMipmaps=false;dome.needsUpdate=true
  un.skyRadiance={value:dome}
- const updateDome=skyView(skyPixels)
+ un.cloudFrame={value:new T.Vector4()};un.observerMist={value:new T.Vector4()};
+ const publicFog=publicTeaching?new T.FogExp2(0,0):null;if(publicFog)layer.scene.fog=publicFog;
+ let coarseCloud=null; // 64-squared B-only local read of the already decoded cloud atlas, first crossing only.
+ function nearbyCloud(u,v){
+  if(!coarseCloud){const src=document.createElement('canvas');src.width=src.height=64;
+   const ctx=src.getContext('2d',{willReadFrequently:true});if(!ctx)return .50;
+   ctx.drawImage(materials.image,0,0,64,64);const data=ctx.getImageData(0,0,64,64).data;
+   coarseCloud=new Uint8Array(4096);for(let i=0;i<4096;i++)coarseCloud[i]=data[4*i+2];
+  }
+  const x=u*64-.5,y=(1-v)*64-.5,ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+  const off=(a,b)=>coarseCloud[((iy+b)&63)*64+((ix+a)&63)]/255;
+  return (1-fy)*((1-fx)*off(0,0)+fx*off(1,0))+fy*((1-fx)*off(0,1)+fx*off(1,1));
+ }
+ function localCloud(w,day){
+  const cf=un.cloudFrame.value,mist=un.observerMist.value;mist.w=0;if(publicFog)publicFog.density=0;
+  if(!w){cf.z=0;return}
+  const base=.001*w.cloudBaseM,eye=.001*un.eye.value,cover=w.cloudCover,sm=T.MathUtils.smoothstep;
+  const thick=.095+.225*sm(cover,.22,.94),near=sm(eye,base-.22,base-.04)*(1-sm(eye,base+thick+.11,base+thick+.46));
+  cf.set(base,thick,near,0);
+  if(!near||cover<.22||eye<base-.17||eye>base+thick+.21)return;
+  const pos=un.origin.value,scale=alpine?[174,200]:[1120,1000];
+  const x=pos.x*scale[0]+w.driftEastKm,y=pos.y*scale[1]+w.driftNorthKm,tu=.013*x+.003*y,tv=-.002*x+.011*y;
+  const mass=.79*nearbyCloud(tu,tv)+.21*nearbyCloud(2.39*tu+.21,2.39*tv+.21);
+  const lower=base+.33*(.53-mass)-.046,u=(eye-lower)/(thick*(.74+.52*mass));
+  if(u<=0||u>=1)return;
+  const shift=(.53-cover)*.65,wet=sm(mass,.39+shift,.65+shift);
+  const k=.001*near*6*u*(1-u)*wet*(8+14*cover);
+  const level=sm(u,0,.92),shade=1.10-.20*mass,sky=(a,b)=>a+(b-a)*day;
+  const color=(a,b,c,d)=>sky(a,b)*shade*(1-level)+sky(c,d)*level;
+  mist.set(color(.017,.32,.021,.65),color(.026,.40,.031,.72),color(.043,.48,.052,.77),k);
+  publicFog.color.setRGB(mist.x,mist.y,mist.z);publicFog.density=k;
+ }
+ un.flockIrradiance={value:1}
+ const subjectDome={ready:false},updateDome=skyView(skyPixels,publicTeaching?subjectDome:null)
  un.siteRoad={value:contact};un.roadRect={value:new T.Vector4()};
  const street=roadDetail(T,un,canvas,publicTeaching&&!alpine);
  const village=settlements(layer.scene,un,common,canvas,publicTeaching&&!alpine)
@@ -1188,6 +1343,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let surveyGrid=false;
  surface(floorGeometry,`
  varying vec3 v;
+ ${alpine?'':'varying vec3 measuredSlope;'}
  uniform vec2 optics;
  ${alpine?'varying vec2 viewSlope;':''}
  void main(){
@@ -1205,6 +1361,17 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    float high=smoothstep(1.54,2.06,h)*smoothstep(1.,3.3,r)*(1.-smoothstep(14.,36.,r));
    h+=high*(clamp(residual*.38,-.031,.034)+.057*micro);
   }`:''}
+  ${alpine?'':`measuredSlope=vec3(0.);
+   // Sample over physical metres, not a single projected screen pixel.
+   // Fixed baseline suppresses false contour steps in filtered UNORM data.
+   vec2 gq=(st-publicRect.xy)*publicRect.zw;
+   if(publicEncoding.z>0.&&r<1.3&&min(min(gq.x,gq.y),min(1.-gq.x,1.-gq.y))>.023){
+    float metres=4.5;vec2 eps=scaleUV*(.001*metres);
+    vec2 grade=vec2(surveyedGround(st+vec2(eps.x,0.),h*1000.)-surveyedGround(st-vec2(eps.x,0.),h*1000.),
+                    surveyedGround(st+vec2(0.,eps.y),h*1000.)-surveyedGround(st-vec2(0.,eps.y),h*1000.))/(2.*metres);
+    measuredSlope=vec3(-dot(grade,vec2(heading.y,-heading.x)),dot(grade,heading),1.);
+   }`}
+
   ${alpine?` vec2 raw=textureLod(biomes,st,0.).ba*255.-128.;
  vec2 slope=-.0055*raw*scaleUV*vec2(textureSize(relief,0));
  viewSlope=vec2(dot(slope,vec2(heading.y,-heading.x)),-dot(slope,heading));`:''}
@@ -1220,9 +1387,14 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  const groveCover=(u,v)=>canopy?.active&&canopy.code(u,v)===1?20:publicCover(u,v)
  let canopyRevision=0
  let terrainRevision=''
- const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
+ const trees=drawWoodland(T,surface,groveCapacity,new URLSearchParams(location.search).get('woodland')==='volume',{alpine,canopy,weather:Boolean(un.weatherAir),grain,meta:stemMetadata,redrawBed:mapReady,habitatShader:publicTeaching&&!alpine?studyGroveGLSL:'',habitat:()=>study.uniforms.studyBlend.value>.0?studyAt:null,footprints,floor:sampleFloor,eye:()=>un.eye.value,
     cover:(u,v)=>{if(u<0||v<=0||u>=1||v>1)return 0;return (!alpine&&groveCover(u,v))||codes[Math.floor((1-v)*height)*width+Math.floor(u*width)]}
  }),cells=trees.positions
+ // A previous cached woodland module can still draw every tree: only omit
+ // the optional sunlight pass, rather than rejecting the entire module graph.
+ un.woodSunRect={value:new T.Vector4()};un.woodSunGain={value:0};
+ let rootFloor=null;
+ const canopyLight=typeof cloudDirectRatio==='function'?woodlandOptics.forestSun?.(T,un,woodland,trees.field,sampleFloor,canopy,layer.r,{region:STAND,direct:cloudDirectRatio}):null;
  const forest=forestSafety(trees.field,sampleFloor,alpine)
  trees.sweep=(bird,enabled=false)=>makeTreeSweep(bird,trees.field,sampleFloor,alpine,enabled)
  let lastNear=-1
@@ -1308,7 +1480,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   vec3 c=base*(vec3(.054,.09,.16)+daylight*(.32+.58*max(0.,dot(n,sun)))+twilight*.13);
   c+=base*vec3(.17,.32,.61)*lunarPower*max(0.,dot(n,lunarDir));
   if(!roof&&annex<.5)c+=vec3(1.,.47,.14)*windows*mix(.32,lit,detail)*(1.-daylight)*.63;
-  gl_FragColor=vec4(mix(vec3(.034,.042,.056),c,fade),1.);
+  gl_FragColor=vec4(throughDeck(normalize(point),length(point)*.001,mix(vec3(.034,.042,.056),c,fade)),1.);
   #include <colorspace_fragment>
  }`,-1)
 
@@ -1325,6 +1497,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  let density=1,lag=0,previousStamp=null,localFloor=0
  const steady=matchMedia('(prefers-reduced-motion: reduce)').matches
  function render(p,dt,look,pitch,elapsed){
+  rootFloor?.release();
   survey.update(p.lon,p.lat,p.inspectFrame===true);if(terrainRevision!==survey.revision){terrainRevision=survey.revision;trees.field.clear()}requestSite(p.lon,p.lat);landSheet.update(p.lon,p.lat,p.inspectFrame===true);street.update(p)
   const quality=budget(elapsed)
   density=T.MathUtils.damp(density,quality,3,dt)
@@ -1453,6 +1626,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   if(weather){
    un.pathExtinction.value=groundPathExtinction(weather,un.eyeAGL.value);
    const e=weather.windEastMps,n=weather.windNorthMps;
+   if(riverWaveState&&un.publicEncoding.value.z>0.)riverWaveState(e,n,layer.flock.time+dt,un.riverWaves.value);
    wind.cross=e*Math.cos(p.yaw)-n*Math.sin(p.yaw);wind.tail=e*Math.sin(p.yaw)+n*Math.cos(p.yaw);
    wind.label=Math.abs(wind.cross)>Math.abs(wind.tail)?(wind.cross>0?'左侧来风':'右侧来风'):wind.tail>0?'顺风':'逆风';
    un.wind.value.set(weather.driftEastKm,weather.driftNorthKm);
@@ -1461,6 +1635,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
   turf?.(dt,weather)
+  localCloud(weather,day);
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
   const turn=steady?0:lag
   escort(!!p.escort,layer.flock.time+dt,wind,p.pilot?T.MathUtils.clamp(p.bank,-1,1):turn,p.side-follow,p.pilot,p.effort??0,p.wildFlock,heading,pitch,look,roll,p.range,w/h,h,dt,chase)
@@ -1475,11 +1650,17 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   const groveCount=visibleGroves(cells.array,codes,width,height,un.origin.value.x,un.origin.value.y,
    un.scaleUV.value.x,un.scaleUV.value.y,heading,pitch,roll,w/h,un.eye.value,1.12+1.45*density,alpine?null:groveCover,alpine)
   const clearance=p.manual?p.clearance:(alpine||p.descent>0?un.eye.value-localFloor:Infinity)
-  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h)
+  const rootFloorReady=publicTeaching&&!alpine&&(p.displayMode==='detail'||p.displayMode==='large')&&clearance<27&&canopy?.active&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999;
+  const nearCount=trees.update(groveCount,un.origin.value.x,un.origin.value.y,un.scaleUV.value.x,un.scaleUV.value.y,clearance,density,heading+look,pitch,roll,w/h,rootFloorReady)
   if(nearCount!==lastNear){
    lastNear=nearCount;canvas.dataset.nearGroves=String(nearCount);canvas.dataset.nearTriangles=String(nearCount*8)
   }
-  village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,source===p.sun?p:{...p,sun:source})
+  if(rootFloorReady&&clearance<16){
+   rootFloor??=trees.rootBed?.(un);rootFloor?.update(un.origin.value.x,un.origin.value.y,clearance,terrainRevision+':'+canopyRevision);
+  }
+  canopyLight?.release();
+  village.update(p.lon,p.lat,heading);village.solarFootprint(layer.r,source===p.sun?p:{...p,sun:source});
+  if(canopyLight&&publicTeaching&&!alpine&&p.displayMode!=='speed'&&(!saving||p.displayMode!=='auto'||p.inspectFrame)&&study.uniforms.studyBlend.value>.999&&un.publicEncoding.value.z>.999)canopyLight.update(un.origin.value.x,un.origin.value.y,clearance,p.sun,weather,terrainRevision+":"+canopyRevision);
   if(alpine)canvas.dataset.houses='0'
   else{
    houses.setDrawRange(0,p.descent>.05?faces.length:shellCount)
@@ -1500,26 +1681,40 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }else un.lowPass.value=0
   // The optional public lesson does not evaluate private positions or fetch remote bird data.
   // Use the bird's true geodetic anchor, not the offset third-person camera origin.
-  let visitors=0;
+  let visitors=0,hunterCount=0;
   if(publicTeaching&&!alpine&&(p.manual||p.habitatCamera)&&weather&&up>=-.064&&Math.floor(p.lat)===58&&Math.floor(p.lon)===24){
    // The normal night flight and private paths do not fetch even the tiny ecological predicate.
    if(!marshTest&&!marshLoading&&performance.now()>=marshRetryAt){
-    marshLoading=true;import('./passage-flyway.mjs').then(m=>{if(!disposed)marshTest=m.riisaPassage})
+    marshLoading=true;import('./passage-flyway.mjs').then(m=>{if(!disposed)marshTest=m})
      .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false;if(marshTest)wildlifeReady()})
    }
-   const pass=marshTest?.(p.lat,p.lon,p.ms,up,weather,subjectHeight-sampleFloor(birdU,birdV))
-   if(pass&&!marshFlock&&!marshLoading&&performance.now()>=marshRetryAt){
+   const agl=subjectHeight-sampleFloor(birdU,birdV);
+   const pass=marshTest?.riisaPassage(p.lat,p.lon,p.ms,up,weather,agl),hunter=marshTest?.riisaRaptor?.(p.lat,p.lon,p.ms,up,weather,agl,study.sample)
+   if((pass||hunter)&&!marshFlock&&!marshLoading&&performance.now()>=marshRetryAt){
     marshLoading=true;import('./passage-flyway.js').then(m=>{if(!disposed)marshFlock=m.wetlandFlock(layer,wildlifeReady)})
       .catch(()=>{marshRetryAt=performance.now()+60000}).finally(()=>{marshLoading=false;if(marshFlock)wildlifeReady()})
    }
-   if(marshFlock)visitors=marshFlock.draw(pass,chase,(east,north)=>sampleFloor(birdU+.001*east*un.scaleUV.value.x,birdV+.001*north*un.scaleUV.value.y),subjectHeight,heading,p.manual?p:null,dt)
-  }else if(marshFlock)marshFlock.draw(null)
+   if(marshFlock){const groundAt=(east,north)=>sampleFloor(birdU+.001*east*un.scaleUV.value.x,birdV+.001*north*un.scaleUV.value.y);
+    visitors=marshFlock.draw(pass,chase,groundAt,subjectHeight,heading,p.manual?p:null,dt);
+    hunterCount=marshFlock.drawRaptor?.(hunter,chase,groundAt,subjectHeight,heading,p.manual?p:null,dt)??0
+   }
+  }else if(marshFlock){marshFlock.draw(null);marshFlock.drawRaptor?.(null)}
+  if(hunterCount){if(!canvas.dataset.meadowRaptor)canvas.dataset.meadowRaptor='1'}else if(canvas.dataset.meadowRaptor)delete canvas.dataset.meadowRaptor
   if(visitors){if(+canvas.dataset.wetlandBirds!==visitors)canvas.dataset.wetlandBirds=String(visitors)}
   else if(canvas.dataset.wetlandBirds)delete canvas.dataset.wetlandBirds
-  const transmission=cloudDirectRatio(weather,un.eye.value)
-  gooseShadow.stage(publicTeaching&&p.manual,p.clearance,transmission);
-  optics.begin(p,heading,w,h,transmission)
-  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,flightPose:p.manual?p:null,sunTransmission:transmission,follow,roll,side:p.side,rangeScale:p.range,chase})
+  const birdSun=cloudDirectRatio(weather,un.eye.value);
+  const env=weather&&subjectDome.ready&&layer.acceptsDomeLight?subjectDome:null;
+  if(env){
+   env.blend=1-T.MathUtils.smoothstep(up,.045,.24);
+   // The daylight hemisphere uses about 1.25 linear light units while this
+   // LUT integrates to ~0.14 (luminance); match those exposure conventions,
+   // rather than making a second key light or independently lifting blacks.
+   env.scale=9*(.72+.28*birdSun);
+   un.flockIrradiance.value=1+env.blend*(Math.min(1,env.scale*env.y/1.25)-1);
+  }else un.flockIrradiance.value=1;
+  gooseShadow.stage(publicTeaching&&p.manual,p.clearance,birdSun);
+  optics.begin(p,heading,w,h,birdSun)
+  layer.draw({w,h,alt:1140,dt,drift:p.escort?wind.cross/95:0,steer:bank,lift:p.pilot?.boost?1:p.effort??0,coast:!!p.pilot&&!p.pilot.boost&&p.pilot.aligned&&p.effort<0,hover:false,yaw:p.yaw,look,pitch,hour:5.2+day*4,solar:un.sun.value,skyDome:env,flightPose:p.manual?p:null,sunTransmission:birdSun,follow,roll,side:p.side,rangeScale:p.range,chase})
   optics.finish()
   return (survey.water(u,v)?names[80]:!alpine&&names[studyAt(u,v)||nearby.sample(u,v)])||coverAt(p)
  }
@@ -1528,7 +1723,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,
   dispose(){
-  disposed=true;optics.dispose();gooseShadow.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})

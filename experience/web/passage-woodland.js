@@ -43,7 +43,11 @@ export function drawWoodland(T,surface,capacity,wide=false,inputs){
  vec4 woodlandAir(vec3 eyeRay){
   if(weatherAir.w<=.5||dot(eyeRay,eyeRay)<=3600.)return vec4(0.,0.,0.,1.);
   float km=max(0.,length(eyeRay)*.001-.060),tr=exp(-airDepth(km,.026));
-  vec3 dir=normalize(eyeRay);return vec4((horizon(dir)+airglow(dir))*(1.-tr),tr);
+  vec3 dir=normalize(eyeRay),c=(horizon(dir)+airglow(dir))*(1.-tr);
+  #ifdef SKY_CLOUD_MEDIA
+  float optics;c=opticalCloud(dir,length(eyeRay)*.001,c,optics);tr*=optics;
+  #endif
+  return vec4(c,tr);
  }
 `:'vec4 woodlandAir(vec3 eyeRay){return vec4(0.,0.,0.,1.);}'
  const vertex=`${inputs.habitatShader||''}
@@ -245,6 +249,7 @@ float standHash(ivec2 k,uint salt){uint h=(uint(k.x)+salt)*0x045d9f3bu^(uint(k.y
   geo.setAttribute('position',new T.Float32BufferAttribute(shape[0],3));geo.setAttribute('pinePos',new T.Float32BufferAttribute(shape[1],3));geo.setAttribute('birchPos',new T.Float32BufferAttribute(shape[2],3));geo.setAttribute('partData',new T.Float32BufferAttribute(part,4));geo.setIndex(I);geo.setAttribute('grove',nearStem);geo.setAttribute('profile',profile);geo.setAttribute('stemArc',coverArc);geo.setAttribute('groundTangent',bedSlope);geo.instanceCount=0;return geo
  }
  const closeGeom=youngWood()
+ let debris=null
  const barkVertex=`${weatherDecl}
  ${canopyPass}
  varying vec4 canopyAir;
@@ -344,7 +349,7 @@ if(sp>.78){
  function upload(attr,count){
   if(count){attr.clearUpdateRanges();attr.addUpdateRange(0,count);attr.needsUpdate=true}
  }
- function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect){
+ function update(n,u,v,sx,sy,clearance,density,yaw,pitch,roll,aspect,allowLitter=false){
   // Partition the already culled cells in place. The contact-shadow pass still
   // receives all n cells exactly once. At cruising height no near loop runs.
   let far=n,used=0,stems=0
@@ -379,7 +384,9 @@ if(sp>.78){
    upload(standAttr,inputs.canopy.active?far:capacity);hadSurvey=inputs.canopy.active
   }
   const view=clearance<72?treeFrustum(yaw,pitch,roll,aspect,Math.tan(.33),cameraPlanes):null
+  if(!debris&&allowLitter&&clearance<27&&inputs.canopy?.active)debris=woodlandDebris(T,surface,inputs);debris?.begin(sx,sy,allowLitter?clearance:Infinity,view);
   if(clearance<72)for(const {s,x,z} of field.around(u,v,35)){
+   debris?.put(s,x,z);
    if(stems>=26*64 || Math.hypot(x,z,s.g+.52*s.H-inputs.eye())>29)continue
    const box=dims[s.sp];if(!treeInView(view,x,s.g+box.centre*s.H-inputs.eye(),z,box.radius*s.R,box.halfHeight*s.H))continue
    // Sample only the current visible near stem, once while it lives in the
@@ -391,10 +398,247 @@ if(sp>.78){
    bedSlope.array[2*stems]=slope[0];bedSlope.array[2*stems+1]=slope[1];
    nearStem.setXYZW(stems,x,s.g,z,s.sp);profile.setXYZW(stems,s.R,s.H,s.phase,s.colour);coverArc.setXYZW(stems,...s.arc);stems++
   }
+  debris?.end();
   closeGeom.instanceCount=stems;upload(bedSlope,2*stems);upload(nearStem,4*stems);upload(profile,4*stems);upload(coverArc,4*stems);upload(pattern,4*used);
   farGeometry.instanceCount=far;nearGeometry.instanceCount=used
   upload(positions,2*far);upload(near,4*used)
   return used
  }
- return {positions,update,field,closeGeom}
+ return {positions,update,field,closeGeom,rootBed:inputs.canopy?(un=>makeRootBed(T,un,field,inputs)):null}
+}
+
+// Cached ground irradiance from this forest's actual rendered stem sites and
+// species projections. Not an observation of sunlight or the 2014 route.
+// 84 m square, 0.328125 m/texel. The center advances in whole 64-pixel
+// steps on a single fixed WGS84 lattice, not in camera-latitude-dependent meters.
+const woodL=84, woodStep=woodL/4, woodSy=1/1000755;
+
+export function woodSunGrid(u,v,woodSx){
+ const ix=Math.round(u/woodSx/woodStep),iy=Math.round(v/woodSy/woodStep);
+ return [ix,iy,ix*woodStep*woodSx,iy*woodStep*woodSy]
+}
+export function forestSun(T,U,tex,rootField,floor,canopy,renderer,{region:STAND,direct:cloudDirectRatio}){
+ const woodSx=1/(2001510*Math.cos((STAND.south+STAND.north)*Math.PI/360));
+ const N=256,L=woodL;U.woodSunRect={value:new T.Vector4()};U.woodSunGain={value:0};
+ let owned=null,last='',count=0,prior=null;
+ function release(){if(prior){if(U.siteCast.value===owned?.target.texture)U.siteCast.value=prior;prior=null;}U.woodSunGain.value=0;}
+ function init(){
+  const target=new T.WebGLRenderTarget(N,N,{format:T.RedFormat,type:T.UnsignedByteType,depthBuffer:false,stencilBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+  target.texture.generateMipmaps=false;
+  const geo=new T.InstancedBufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0,-1,-1,1,1,-1,1,1,1,1,-1,1,1],3));geo.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
+  const un={atlas:{value:tex},axis:{value:new T.Vector2()}};
+  const mat=new T.ShaderMaterial({uniforms:un,transparent:true,side:T.DoubleSide,forceSinglePass:true,depthTest:false,depthWrite:false,vertexShader:`
+   attribute vec4 crown,detail,root;uniform vec2 axis;uniform sampler2D atlas;varying vec2 tile;varying float kind;void main(){
+    vec2 a=vec2(axis.y,-axis.x),b=axis;
+    vec2 p;kind=position.z;
+    if(kind<.5){
+      float i=detail.x;vec4 hull=texelFetch(atlas,ivec2(120+int(i),833),0);
+      // Cap only empty corners. The far/small branches must retain their widest mip footprint.
+      vec2 spare=vec2(.48*84./256.)/max(crown.zw,vec2(.003));
+      vec2 uv=mix(max(vec2(0.),hull.xy-spare),min(vec2(1.),hull.zw+spare),position.xy*.5+.5);
+      p=crown.xy+(uv.x*2.-1.)*crown.z*a+(uv.y*2.-1.)*crown.w*b;
+      tile=(vec2(mod(i,12.),1.-floor(i/12.))*64.+uv*63.+vec2(.5,64.5))/vec2(768.,834.);
+    }else{
+      float t=.5+.5*position.y; p=root.xy+axis*(t*root.z)+a*(position.x*mix(root.w,root.w*.62,t));tile=position.xy;
+    }gl_Position=vec4(p*(2./84.),0.,1.);
+   }`,fragmentShader:`uniform sampler2D atlas;varying vec2 tile;varying float kind;void main(){
+    float t=kind<.5?.76*texture2D(atlas,tile).a:.94*(1.-smoothstep(.52,1.,abs(tile.x)));
+    gl_FragColor=vec4(1.,1.,1.,t);
+   }`});
+  const mesh=new T.Mesh(geo,mat);mesh.frustumCulled=false;const scene=new T.Scene();scene.add(mesh);owned={un,target,geo,mat,scene,cam:new T.Camera(),saved:new T.Color(),cap:0};return owned;
+ }
+ function reserve(z,n){if(n<=z.cap)return;let cap=64;while(cap<n)cap*=2;if(z.cap)z.geo.dispose();z.cap=cap;for(const name of ['crown','detail','root']){const a=new T.InstancedBufferAttribute(new Float32Array(4*cap),4);a.setUsage(T.DynamicDrawUsage);z.geo.setAttribute(name,a);z[name]=a;}}
+ function update(u,v,h,solar,weather,version){
+ if(!canopy?.active||U.siteCastPower.value>.001||weather?.source!=='teaching-simulation'||!Number.isFinite(weather.cloudBaseM)||!Number.isFinite(weather.cloudCover)||!Number.isFinite(weather.rainMmH)||!Number.isFinite(solar?.az)||!Number.isFinite(solar?.up)||!Number.isFinite(h)||h>60||solar.up<.19)return;
+ const lon=15+18*u,lat=51+9*v,bd=Math.min((lon-STAND.west)*111200*Math.cos(lat*Math.PI/180),(STAND.east-lon)*111200*Math.cos(lat*Math.PI/180),(lat-STAND.south)*111200,(STAND.north-lat)*111200);
+ const direct=cloudDirectRatio(weather,U.eye.value),gain=Math.max(0,Math.min(1,bd/110))*Math.max(0,Math.min(1,(direct-.12)/.88))*Math.min(1,(solar.up-.19)*5)*Math.min(1,(60-h)/20);if(gain<.035)return;
+ const [ix,iy,cu,cv]=woodSunGrid(u,v,woodSx),Sx=woodSx,Sy=woodSy;
+ const k=180/Math.PI,iaz=Math.round(solar.az*k*2),iel=Math.round(Math.asin(solar.up)*k*2);
+ const az=iaz*.5/k,el=iel*.5/k;
+ const key=ix+'/'+iy+'/'+iaz+'/'+iel+'/'+version;
+ if(key!==last){count=0;const rt=1/Math.tan(el),dx=-Math.sin(az),dy=-Math.cos(az),cand=rootField.around(cu,cv,Math.min(180,L*.72+34*rt+12));
+  if(cand.length){const z=owned||init();reserve(z,cand.length);const M=L/2;
+   for(const {s} of cand){const x=(s.u-cu)/Sx,y=(s.v-cv)/Sy,hs=s.R/10,vs=s.H/52,halfA=32*hs,halfB=32*Math.hypot(hs,rt*vs);
+    if(halfA<.15||halfB<.15)continue;const ex=Math.abs(dy)*halfA+Math.abs(dx)*halfB,ey=Math.abs(dx)*halfA+Math.abs(dy)*halfB;
+    let shift=rt*s.H*.5,cx=x+dx*shift,cy=y+dy*shift;
+    if(Math.abs(cx)>M+ex+3||Math.abs(cy)>M+ey+3)continue;
+    shift=rt*(s.g+.37+.5*s.H-floor(cu+cx*Sx,cv+cy*Sy));if(shift<0)continue;cx=x+dx*shift;cy=y+dy*shift;
+    if(Math.abs(cx)>M+ex||Math.abs(cy)>M+ey)continue;
+    const idx=(s.sp*2+(s.colour>=.5?1:0))*4+Math.min(3,Math.round(Math.atan2(hs,rt*vs)*6/Math.PI));z.crown.setXYZW(count,cx,cy,halfA,halfB);z.detail.setXYZW(count,idx,0,0,0);
+    // The basal bole of the existing tree template begins below the ground.
+    z.root.setXYZW(count,x,y,Math.max(0,.38*s.H)*rt,.057*s.R);count++;
+   }
+   if(count){for(const a of [z.crown,z.detail,z.root]){a.clearUpdateRanges();a.addUpdateRange(0,count*4);a.needsUpdate=true}
+    z.geo.instanceCount=count;z.un.axis.value.set(dx,dy);const old=renderer.getRenderTarget(),alpha=renderer.getClearAlpha(),auto=renderer.autoClear;renderer.getClearColor(z.saved);
+    try{renderer.autoClear=false;renderer.setRenderTarget(z.target);renderer.setClearColor(0,0);renderer.clear(true,false,false);renderer.render(z.scene,z.cam)}
+    finally{renderer.setRenderTarget(old);renderer.setClearColor(z.saved,alpha);renderer.autoClear=auto}
+    U.woodSunRect.value.set(cu,cv,1/(Sx*L),1/(Sy*L));
+   }
+  }
+ }
+ last=key;U.woodSunGain.value=count?gain:0;if(count){prior=U.siteCast.value;U.siteCast.value=owned.target.texture;}
+ }
+ return {update,release,dispose(){release();if(owned){owned.target.dispose();owned.geo.dispose();owned.mat.dispose()}}}
+}
+
+// A fallen side limb, flaking wood and curled leaves at a shared living-tree root,
+// not surveyed fallen timber. Object units: metres. No image or alpha cards.
+function woodlandDebris(T,surface,input){
+ const g=new T.InstancedBufferGeometry(),P=[],N=[],C=[],I=[];
+ const rnd=k=>{let x=Math.sin(k*63.347+5.912)*3812.156;return x-Math.floor(x)};
+ function v(p,n,c){P.push(...p);N.push(...n);C.push(...c);return P.length/3-1}
+ const norm=p=>{const k=Math.hypot(...p)||1;return p.map(x=>x/k)};
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const spine=t=>[.32+4.3*t, .04+.08*Math.sin(1.2+6*t)+.19*Math.sin(Math.PI*t), .24*Math.sin(3.6*t)-.39*t*t];
+ function tube(centres,radii,code,seed,faces){
+   const rows=[];
+   for(let j=0;j<centres.length;j++){
+    const a=centres[Math.max(0,j-1)],b=centres[Math.min(centres.length-1,j+1)],p=centres[j],axis=norm(b.map((x,i)=>x-a[i]));
+    const side=norm(cross([0,1,0],axis)),up=norm(cross(axis,side)),row=[];
+    for(let k=0;k<faces;k++){const angle=6.28318530718*(k+.17)/faces,ca=Math.cos(angle),sn=Math.sin(angle);
+     const n=side.map((x,i)=>ca*x+sn*up[i]),r=radii[j]*(.88+.20*rnd(seed+3*k)+.04*rnd(k+17*j));
+     const pt=p.map((x,i)=>x+r*n[i]);if(j===0||j===centres.length-1)for(let i=0;i<3;i++)pt[i]+=(rnd(k+seed)-.48)*r*.93*axis[i];
+     row.push(v(pt,n,[code,.72+.31*rnd(seed+k),j/(centres.length-1)]));
+    }rows.push(row);
+    if(j){const prev=rows[j-1];for(let k=0;k<faces;k++){let l=(k+1)%faces;I.push(prev[k],row[k],prev[l],prev[l],row[k],row[l])}}
+   }
+   // The snapped end is ragged and dry, not a factory-sawn circular disc.
+   const ctr=v(centres[0],[-1,.02,0],[2,.80,0]);for(let k=0;k<faces;k++)I.push(ctr,rows[0][(k+1)%faces],rows[0][k]);
+ }
+ tube([0,.14,.35,.54,.78,1].map(spine),[.118,.127,.101,.078,.043,.014],0,170,8);
+ for(let j=0;j<7;j++){const t=.15+.115*j,a=spine(t),sign=j%2===0?1:-1,L=(1-t)*(.54+.44*rnd(j+13))+.24;
+  const b=[a[0]+.40*L,.08+.24*rnd(j+2),a[2]+sign*.40*L],c=[a[0]+.93*L,.05+.22*rnd(j+91),a[2]+sign*.82*L];
+  tube([a,b,c],[.052*(1-t)+.014,.025*(1-t)+.01,.004],0,202+j,5);
+  if(j%2===0){tube([b,[b[0]+.29*L,b[1]+.10,b[2]+sign*.06],[c[0]+.06,.08,c[2]-sign*.23]],[.016,.009,.002],0,252+j,4)}
+ }
+ const limbIndexCount=I.length;
+ // Distinct folds cast their own small face shading, no painted leaf-shaped quads.
+ for(let i=0;i<48;i++){const island=i%4,t=rnd(113+i),m=spine([.20,.48,.67,.97][island]);
+  const ang=6.283*rnd(329+i),rad=Math.sqrt(t)*[1,.76,1.2,.65][island],x=m[0]+Math.cos(ang)*rad,z=m[2]+Math.sin(ang)*rad*.44;
+  const yaw=6.283*rnd(537+i),l=.023+.044*rnd(833+i),w=(.32+.25*rnd(1181+i))*l,s=Math.sin(yaw),c=Math.cos(yaw);
+  const y=.013+.012*rnd(i+994),mott=.46+.62*rnd(i+1717),col=[1,mott,rnd(i+2130)];
+  const p=(dx,dy,dz)=>[x+c*dx-s*dz,y+dy,z+s*dx+c*dz],ids=[[l,.005,0],[-.10*l,.012,-w],[-l,-.002,0],[-.15*l,.003,w],[0,.013+.012*rnd(i),0]].map(([dx,dy,dz])=>v(p(dx,dy,dz),norm([.11*s,.94,.20*c]),col));
+  I.push(ids[0],ids[1],ids[4],ids[1],ids[2],ids[4],ids[2],ids[3],ids[4],ids[3],ids[0],ids[4]);
+ }
+ // Small forest-floor shoots. Leaves meet a real stem; species identity is not inferred from the LiDAR.
+ // Four patches, uneven in size and height. Long-lived root litter follows the surface, not today's shadow.
+ for(let k=0;k<4;k++){
+  const cx=[.32,1.64,2.68,3.12][k],cz=[.54,-.39,.34,-.3][k];
+  for(let j=0;j<[4,3,3,2][k];j++){
+   const key=4209+k*173+j*13,angle=6.283*rnd(key),radius=Math.sqrt(rnd(key+2))*(.51+.34*rnd(key+1));
+   const x=cx+Math.cos(angle)*radius,z=cz+Math.sin(angle)*radius,H=.135+.26*rnd(key+3)+.09*(k===0),dx=(rnd(key+4)-.5)*.21,dz=(rnd(key+6)-.5)*.21;
+   const hpos=t=>[x+dx*t*t,.004+t*H,z+dz*t*t]; 
+   tube([hpos(0),hpos(.55),hpos(1)],[.008,.004,.001],3,key,3);
+   for(let j2=0;j2<5;j2++){const hh=(j2+.90)/6,ap=hpos(hh),az=angle+j2*2.4;
+    const ca=Math.cos(az),sa=Math.sin(az),len=.04+.045*rnd(key+3*j2),W=len*(.30+.12*rnd(key+j2)),edge=.009+.025*rnd(key+j2+300);
+    const local=(l,y,w)=>[ap[0]+ca*l-sa*w,ap[1]+y,ap[2]+sa*l+ca*w],
+      co=[4,.66+.30*rnd(key+17*j2),.18+.68*rnd(key+31*j2)];
+    const ids=[[0,0,0],[.51*len,edge,-W],[len,edge*.72,0],[.53*len,edge*.69,W],[.52*len,edge+.005,0]].map(([l,y,w])=>v(local(l,y,w),norm([-.19*ca,1.,-.17*sa]),co));
+    I.push(ids[0],ids[1],ids[4],ids[1],ids[2],ids[4],ids[2],ids[3],ids[4],ids[3],ids[0],ids[4]);
+   }
+  }
+ }
+ g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('debrisNormal',new T.Float32BufferAttribute(N,3));g.setAttribute('debrisKind',new T.Float32BufferAttribute(C,3));g.setIndex(I);
+ const max=96,attr=(k,n)=>{let a=new T.InstancedBufferAttribute(new Float32Array(max*n),n);a.setUsage(T.DynamicDrawUsage);g.setAttribute(k,a);return a};
+ const site=attr('fallenSite',4),pose=attr('fallenPose',4),bed=attr('fallenGround',4);g.instanceCount=0;
+ surface(g,`
+ attribute vec4 fallenSite,fallenPose,fallenGround;attribute vec3 debrisNormal,debrisKind; varying vec3 soilPigment;varying float sunCos,hemi;
+ void main(){
+  float cs=fallenPose.x,sn=fallenPose.y,sz=fallenPose.z;
+  float woodTone=floor(fallenPose.w+.25),microSink=2.4*(fallenPose.w-woodTone)*float(debrisKind.x==1.||debrisKind.x>=3.);
+  if(fallenSite.z>.74&&debrisKind.x!=3.&&debrisKind.x!=4.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  vec2 rel=vec2(cs*position.x-sn*position.z,sn*position.x+cs*position.z)*sz;
+  float t=clamp(position.x/4.62,0.,1.), yy=mix(mix(fallenGround.x,fallenGround.y,min(1.,2.*t)),fallenGround.z,max(0.,2.*t-1.));
+  vec2 en=fallenSite.xy+rel;vec3 pos=vec3(dot(en,vec2(heading.y,-heading.x)),yy-eye+(position.y+fallenSite.w*position.z-microSink)*sz,-dot(en,heading));
+  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
+  vec3 n=debrisNormal;vec2 rn=vec2(cs*n.x-sn*n.z,sn*n.x+cs*n.z);
+  vec3 vnorm=vec3(dot(rn,vec2(heading.y,-heading.x)),n.y,-dot(rn,heading));
+  hemi=max(.0,n.y);sunCos=max(0.,dot(vnorm,sun));
+  if(debrisKind.x<.5){vec3 bark=mix(vec3(.089,.055,.033),vec3(.115,.102,.078),woodTone);
+   vec3 rotten=vec3(.18,.122,.064);soilPigment=mix(bark,rotten,.42*smoothstep(.74,.99,debrisKind.y));
+   soilPigment=mix(soilPigment,vec3(.075,.096,.039),.56*hemi*step(.52,debrisKind.y)*(.46+.44*debrisKind.z));}
+  else if(debrisKind.x<1.5){soilPigment=mix(vec3(.10,.061,.028),vec3(.244,.176,.073),debrisKind.z)*debrisKind.y;}
+  else if(debrisKind.x<2.5)soilPigment=vec3(.19,.135,.072);
+  else soilPigment=mix(vec3(.048,.075,.035),vec3(.118,.144,.057),debrisKind.z)*(.73+.27*hemi);
+  soilPigment*=debrisKind.y*fallenGround.w;
+ }`,`
+ varying vec3 soilPigment;varying float sunCos,hemi;
+ void main(){
+  float closed=weatherAir.w*smoothstep(.35,.91,weatherAir.x);
+  vec3 sky=mix(vec3(.12,.17,.23),vec3(.48,.53,.58),daylight)*(.51+.32*hemi);
+  vec3 dir=mix(vec3(1.01,.85,.66),vec3(1.,.97,.91),daylight)*sunCos*daylight*(1.-closed)*.48;
+  vec3 c=soilPigment*(sky+dir)*(1.-weatherAir.w*weatherAir.y*.16);
+  gl_FragColor=vec4(c,1.);
+  #include <colorspace_fragment>
+ }`,-1);
+ let n=0,active=false,su,sv,view,hab,ceiling,limbsOnly=false,microFade=0;
+ const cache=new WeakMap();
+ return {begin(sx,sy,clearance,frustum){n=0;view=frustum;ceiling=clearance;limbsOnly=clearance>=16;microFade=Math.min(1,Math.max(0,(clearance-12)/4));g.setDrawRange(0,limbsOnly?limbIndexCount:I.length);hab=input.habitat?.();su=sx*.001;sv=sy*.001;active=clearance<27&&input.canopy?.active&&!!hab},
+  put(s,x,z){if(!active||n>=max||(limbsOnly&&s.colour>.74)||s.H<5||s.R<.7||Math.abs(x)>32||Math.abs(z)>32)return;
+   let k=cache.get(s);if(k===undefined){const rand=rnd(7.396*s.phase+15.74*s.colour);
+    k=null;if(rand>.45&&input.canopy.code(s.u,s.v)>1&&hab(s.u,s.v)===10&&input.cover(s.u,s.v)===10){
+     const a=6.283*rnd(s.phase*5.1+s.k*.5),cs=Math.cos(a),sn=Math.sin(a),sc=.58+.70*rnd(s.phase*7.2+s.R),runs=[0,2.31*sc,4.62*sc],floor=[];
+     let land=true;for(const d of runs){const u=s.u+su*cs*d,v=s.v+sv*sn*d;if(hab(u,v)!==10||input.cover(u,v)!==10){land=false;break}floor.push(input.floor(u,v))}
+     if(land){const a=-su*sn,b=sv*cs,crossSlope=.5*(input.floor(s.u+a,s.v+b)-input.floor(s.u-a,s.v-b));
+      k={cs,sn,sc,floor,crossSlope,albedo:s.sp===2?1:.0,shade:.67+.18*s.colour}}
+    }cache.set(s,k)}if(!k)return;
+   const dist=Math.hypot(x,z,input.eye()-k.floor[0]);if(dist>31)return;
+   const upper=Math.max(...k.floor),lower=Math.min(...k.floor);
+   if(!treeInView(view,x+2.31*k.sc*k.cs,(upper+lower)/2+.14*k.sc-input.eye(),z-2.31*k.sc*k.sn,3.8*k.sc,(upper-lower)/2+.63*k.sc))return;
+   // Sink into the litter instead of popping at the end of the close range.
+   const fade=Math.min(1,Math.max(0,(dist-25)/6,(ceiling-18)/9));const sink=.62*fade*fade*k.sc;
+   site.setXYZW(n,x,-z,s.colour,k.crossSlope);pose.setXYZW(n,k.cs,k.sn,k.sc,k.albedo+.25*microFade);bed.setXYZW(n,k.floor[0]-sink,k.floor[1]-sink,k.floor[2]-sink,k.shade);n++},
+  end(){g.instanceCount=n;for(const a of [site,pose,bed])if(n){a.clearUpdateRanges();a.addUpdateRange(0,n*4);a.needsUpdate=true}}
+ };
+}
+
+// Metric root-bound floor field, generated from the SAME illustrative tree site objects.
+// RG: retained litter/root substrate, flattened debris bed. Not a soil or deadwood survey.
+export function makeRootBed(T,U,field,input){
+ const W=160,P=.40,L=W*P,X=2001510*Math.cos(58.49*Math.PI/180),Y=1000755;
+ const pix=new Uint8Array(W*W*2),texture=new T.DataTexture(pix,W,W,T.RGFormat);
+ texture.minFilter=texture.magFilter=T.LinearFilter;texture.generateMipmaps=false;texture.unpackAlignment=1;
+ let last='',previous=null,previousRoad=null,occupied=false;
+ let photo=null,asked=false,disposed=false;
+ function studyPhoto(){if(asked)return;asked=true;
+  const path=globalThis.maps?globalThis.maps.rootBedMaterial:new URL('riisa-forest-duff.webp',import.meta.url).href;
+  if(!path)return; // A mixed or older offline pack has no external origin or fallback.
+  new T.TextureLoader().load(path,t=>{
+  if(disposed){t.dispose();return} t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;photo=t;input.redrawBed?.()
+ },undefined,()=>{})}const rnd=k=>{let x=Math.sin(k*63.347+5.912)*3812.156;return x-Math.floor(x)};
+ function release(){if(previous){if(U.fieldOptics.value===texture)U.fieldOptics.value=previous;previous=null}if(previousRoad){if(U.siteRoad.value===photo)U.siteRoad.value=previousRoad;previousRoad=null}U.rootBedPower.value=0}
+ // An oriented compact ellipse in ground metres; stable as the pilot moves across cache cells.
+ function stamp(x,z,cs,sn,a,b,g,channel){
+  const ex=Math.abs(a*cs)+Math.abs(b*sn),ez=Math.abs(a*sn)+Math.abs(b*cs),cx=x/P+W*.5-.5,cy=z/P+W*.5-.5;
+  const lo=Math.max(0,Math.ceil(cx-ex/P)),hi=Math.min(W-1,Math.floor(cx+ex/P)),by=Math.max(0,Math.ceil(cy-ez/P)),ty=Math.min(W-1,Math.floor(cy+ez/P)); 
+  for(let iy=by;iy<=ty;iy++){let dz=(iy-cy)*P;
+   for(let ix=lo;ix<=hi;ix++){let dx=(ix-cx)*P, u=(cs*dx+sn*dz)/a,v=(-sn*dx+cs*dz)/b,rr=u*u+v*v;
+    if(rr>=1)continue;const n=2*(iy*W+ix)+channel,t=1-rr;
+    pix[n]+=Math.round((255-pix[n])*g*t*t*(3-2*t));
+   }
+  }
+ }
+ function update(u,v,agl,revision){
+  if(agl>=34||!input.canopy?.active||!input.habitat?.())return;
+  const cx=Math.round(u*X/(16*P)),cy=Math.round(v*Y/(16*P)),cu=cx*16*P/X,cv=cy*16*P/Y, key=cx+':'+cy+':'+revision;
+  if(key!==last){
+   pix.fill(0);occupied=false;const sample=input.habitat();
+   for(const {s,x,z} of field.around(cu,cv,55)){
+    if(Math.abs(x)>L*.5+10||Math.abs(z)>L*.5+10||sample(s.u,s.v)!==10||input.canopy.code(s.u,s.v)<=1)continue;
+    occupied=true;const cs=Math.cos(s.phase),sn=Math.sin(s.phase),r=Math.min(6.8,Math.max(.5,s.R*(.72+.28*s.colour)));
+    stamp(x,-z,cs,sn,r*1.16,r*.81,.62,0);
+    // A second asymmetrical tongue of litter extends thinly under the lower bough.
+    stamp(x+cs*r*.51,-z+sn*r*.51,cs,sn,r*(.73+.46*s.colour),r*.52,.46,0);
+    stamp(x,-z,1,0,Math.max(.23,.24*r),Math.max(.23,.25*r),.70,1);
+    const rand=rnd(7.396*s.phase+15.74*s.colour);if(s.H<5||s.R<.7||rand<=.45||s.colour>.74)continue;
+    const t=6.283*rnd(s.phase*5.1+s.k*.5),a=Math.cos(t),b=Math.sin(t),sc=.58+.70*rnd(s.phase*7.2+s.R);
+    let valid=true;for(const d of [2.31*sc,4.62*sc]){const U=s.u+d*a/X,V=s.v+d*b/Y;if(sample(U,V)!==10||input.cover(U,V)!==10){valid=false;break}}
+    if(valid){stamp(x+a*2.4*sc,-z+b*2.4*sc,a,b,2.7*sc,.56*sc,.91,1);stamp(x+a*2.1*sc-b*.18,-z+b*2.1*sc+a*.18,a,b,2.4*sc,.88*sc,.54,0)}
+   }
+   texture.needsUpdate=true;last=key;
+  }
+  if(!occupied)return;studyPhoto();if(!photo)return;previousRoad=U.siteRoad.value;U.siteRoad.value=photo;
+  previous=U.fieldOptics.value;U.fieldOptics.value=texture;U.rootBedRect.value.set(cu,cv,X/L,Y/L);U.rootBedPhase.value.set((u*X)%2048,(v*Y)%2048);U.rootBedPower.value=1;
+ }
+ return {release,update,dispose(){disposed=true;release();photo?.dispose();texture.dispose()}};
 }

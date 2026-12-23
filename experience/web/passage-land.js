@@ -9,11 +9,12 @@ const quick=[25.961,58.978,26.026,59.022]
 function near([w,s,e,n],x,y,pad){
  return x>w-1.95*pad&&x<e+1.95*pad&&y>s-pad&&y<n+pad
 }
-export function landReference(T,un,r,canvas,allowed,ready){
+export function landReference(T,un,r,canvas,allowed,ready,releaseBed){
  const empty=un.cover.value
  un.fieldOptics={value:empty};un.opticalReady={value:0}
  un.landRect={value:new T.Vector4()};un.landGrade={value:0}
- const active=allowed&&!globalThis.maps&&/^https?:/.test(import.meta.url)
+ const packed=globalThis.maps
+ const active=allowed&&(packed?packed.sitePhoto?.site==='koeru':/^https?:/.test(import.meta.url))
  const reduced=globalThis.navigator?.connection?.saveData===true
  const maxSide=Math.min(r.capabilities.maxTextureSize,
   (globalThis.navigator?.deviceMemory||8)<4?1536:4096)
@@ -29,12 +30,19 @@ export function landReference(T,un,r,canvas,allowed,ready){
  }
  async function read(region,preview,signal){
   const name=preview?'koeru.webp':region.id+'-land.webp'
+  let blob
+  if(packed){
+   const {packedOrthophoto}=await import('./passage-orthophoto.js')
+   blob=await packedOrthophoto('koeru',allowed)
+  }else{
   const url=new URL('./cartography/topo/'+name,import.meta.url)
   const req=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'})
   if(!req.ok)throw Error('Public land material unavailable')
+  blob=await req.blob()
+  }
   const options={imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'none'}
   if(!preview&&region.size>maxSide)Object.assign(options,{resizeWidth:maxSide,resizeHeight:maxSide,resizeQuality:'high'})
-  const img=await createImageBitmap(await req.blob(),options)
+  const img=await createImageBitmap(blob,options)
   if(signal.aborted){img.close();return}
   const tex=new T.Texture(img);tex.flipY=false;tex.minFilter=T.LinearMipmapLinearFilter
   tex.magFilter=T.LinearFilter;tex.anisotropy=Math.min(8,r.capabilities.getMaxAnisotropy())
@@ -42,6 +50,7 @@ export function landReference(T,un,r,canvas,allowed,ready){
   const [w,s,e,n]=preview?quick:region.box
   // One existing sampler, one live material. Always register the geographic
   // rectangle before the frame that first binds the corresponding samples.
+  releaseBed()
   detach()
   un.landRect.value.set((w-15)/18,(s-51)/9,18/(e-w),9/(n-s))
   un.fieldOptics.value=tex;un.landGrade.value=preview?1:2
@@ -55,12 +64,12 @@ export function landReference(T,un,r,canvas,allowed,ready){
   if(region.id==='koeru'&&un.landGrade.value===0){
    try{await read(region,true,signal)}catch{/* the two inputs are independent */}
   }
-  if(signal.aborted||reduced&&un.landGrade.value>0)return
+  if(packed||signal.aborted||reduced&&un.landGrade.value>0)return
   try{await read(region,false,signal)}
   catch{if(!signal.aborted)retryAfter=performance.now()+45000}
  }
  function update(lon,lat,still){
-  if(!active)return
+  if(!active||packed&&!near(quick,lon,lat,.035)){if(selected)clear();return}
   if(selected&&!near(selected.box,lon,lat,.061))clear()
   if(!selected)selected=regions.find(s=>near(s.box,lon,lat,.028))
   if(!selected)return

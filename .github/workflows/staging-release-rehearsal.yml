@@ -1,0 +1,42 @@
+name: staging-only online release rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: 'Previous approved main commit (40 hex digits). No deployment is performed.'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts && npm test
+        working-directory: tools/release-stage
+      - name: Check lineage and compile immutable static preview
+        env:
+          OLD: ${{ inputs.previous }}
+          NEW: ${{ github.sha }}
+        run: |
+          set -eu
+          [[ "$OLD" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$OLD" "$NEW"
+          node tools/release-stage/stage.mjs --repo=. --old="$OLD" --new="$NEW" --out="$RUNNER_TEMP/tidal-preview/tidal-engine"
+          cat "$RUNNER_TEMP/tidal-preview/tidal-engine/stage-report.json"
+      # Store the small receipt only. No weekly buildup of multi-MB preview artifacts;
+      # no Pages write permission, publishing credentials, or production cutover.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-release-size-receipt
+          path: ${{ runner.temp }}/tidal-preview/tidal-engine/stage-report.json
+          retention-days: 2
+

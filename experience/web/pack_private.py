@@ -23,6 +23,10 @@ files+=[studio/n for n in ['flock.js','ecology.mjs']]
 files+=list((studio/'lib').glob('*.js'))
 def name(path):
     return 'three' if path.name=='three.module.min.js' else 'tidal-'+path.name
+terrain_args=[a.removeprefix('--terrain=') for a in sys.argv[3:] if a.startswith('--terrain=')]
+if terrain_args and (not public or len(terrain_args)!=1 or terrain_args[0] not in ('riisa','koeru','tatra')):
+    raise SystemExit('--terrain=riisa, --terrain=koeru or --terrain=tatra requires a public teaching pack')
+if terrain_args:files.append(web/'passage-orthophoto.js')
 imports={}
 for path in files:
     code=path.read_text()
@@ -62,12 +66,13 @@ if with_music:
             with dst.open('xb') as f:f.write(src.read_bytes())
 maps={k:map_asset(k) for k in ('land','relief','surface','tatra')}
 # Optional single survey for portable teaching; never in a private package.
-terrain_args=[a.removeprefix('--terrain=') for a in sys.argv[3:] if a.startswith('--terrain=')]
-if terrain_args and (not public or len(terrain_args)!=1 or terrain_args[0] not in ('riisa','koeru','tatra')):
-    raise SystemExit('--terrain=riisa, --terrain=koeru or --terrain=tatra requires a public teaching pack')
 if terrain_args:
+    from offline_images import site_photo
     k=terrain_args[0];maps[k+'Ground']=uri((web/(k+'-ground.bin.gz')).read_bytes(),'application/gzip')
+    if k!='tatra':maps['sitePhoto']=site_photo(web,k,public)
+    if public and k=='riisa':maps['rootBedMaterial']=uri((web/'riisa-forest-duff.webp').read_bytes(),'image/webp')
 if public:
+    maps['meadowRaptor']=uri((web/'wildlife/rough-legged-hawk.glb.gz').read_bytes(),'application/gzip')
     maps['wetlandGoose']=uri((web/'wildlife/barnacle-goose.glb.gz').read_bytes(),'application/gzip')
     maps['musicSidecar']=with_music
     maps['streets']=uri((web/'koeru-streets.bin.gz').read_bytes(),'application/gzip')
@@ -97,6 +102,8 @@ doc='''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewp
 <style>body{margin:0;background:#081323}button,select{font:inherit}*{box-sizing:border-box}</style>'''
 doc+='<!-- '+(studio/'lib/LICENSE').read_text()+' -->'
 if public:doc+='<!-- '+(web/'vendor/fflate-LICENSE.txt').read_text()+' -->'
+if terrain_args and terrain_args[0]!='tatra':
+    doc+='<meta name="dc.rights" content="Orthophoto: Republic of Estonia Land and Spatial Development Board (Maa- ja Ruumiamet), foto. Retrieved 2026-12-22; capture date unknown. https://geoportaal.maaruum.ee/opendata-licence">'
 if public:from offline_modules import portable_importmap
 doc+=(portable_importmap(imports) if public else '<script type="importmap">'+json.dumps(dict(imports=imports))+'</script>')+ui
 if public:

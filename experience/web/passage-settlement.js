@@ -150,6 +150,9 @@ uniform sampler2D relief;uniform float vertical;uniform vec4 siteCastRect;unifor
   vec3 light=mix(vec3(.055,.09,.15),vec3(.32,.405,.48),daylight)+direct*mix(vec3(.91,.52,.26),vec3(.84,.80,.67),smoothstep(.04,.30,sun.y));
   vec3 dir=normalize(point);float dist=length(point)*.001;
   vec3 c=albedo*(light+daylight*cover*vec3(.035,.038,.040)); c=mix(c,horizon(dir)+airglow(dir),1.-exp(-airDepth(dist,.043)));
+  #ifdef SKY_CLOUD_MEDIA
+  c=throughDeck(dir,dist,c);
+  #endif
   gl_FragColor=vec4(c,1.);
   #include <colorspace_fragment>
  }`})

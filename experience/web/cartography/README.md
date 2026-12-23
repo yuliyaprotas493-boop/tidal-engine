@@ -31,3 +31,7 @@ Rebuild with the same NumPy, SciPy and Pillow environment as the chart: `python 
 ### Tatra mountain detail
 
 [Terrain Tiles / Mapzen](https://registry.opendata.aws/terrain-tiles/) retrieved 2026-12-22 UTC, [data attribution and licences](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The regional z10 terrain remains the fallback. The public mountain scene uses a 1344 × 1200 grid at approximately 25 m spacing from 36 Terrarium z12 tiles, 19.88–20.34 E, 49.085–49.355 N. Build with `python ../survey-tools/bake_tatra_detail.py PATH_TO_EXTERNAL_CACHE`. Heights are rounded to integer metres, not a statement of accuracy. The red and green channels together contain height, not bank distance. The CPU and GPU sample the same grid; distant ridge emphasis is visual only. Snow, trees and both flights are illustrative and not navigation or ecological data.
+
+### Offline teaching packs
+
+Public offline packs explicitly built with `--terrain=koeru` or `--terrain=riisa` include only their own fixed orthophoto. The M chart can show its actual (~5 m) source within the bounds above. In Koeru both the map and 3D field material share one encoded source; contemporary image tone is used only over mapped arable parcels, never as a whole-scene texture. Default packs, private replays, missing images and areas outside coverage retain the appropriate base layers. No coordinates are transmitted.

@@ -13,7 +13,27 @@ test('teaching land survey is a fixed geometry-only derivative with attribution,
  for(const group of ['fields','woods','roads','tracks','water','buildings'])assert(new RegExp('<path id="'+group+'" d="M[0-9]').test(svg))
  assert(!/<script|href=|foreignObject|sys_id|latitude|longitude/i.test(svg));assert(credits.includes('opendata-licence'));assert(credits.includes('2026-12-22'));assert(svg.length<500000)
 })
-test('offline package includes the interactive chart code and embeds no private/remote cartography',()=>{
+test('private and unselected default packages never stage the public site photo',()=>{
  const pack=fs.readFileSync(path.join(root,'pack_private.py'),'utf8')
- assert(pack.includes("'passage-cartography.js'"));assert(!pack.includes("web/'cartography'"))
+ assert(pack.includes("'passage-cartography.js'"))
+ const r=require('node:child_process').spawnSync('python3',['-c',`from pathlib import Path
+from offline_images import site_photo
+web=Path('/nonexistent')
+assert site_photo(web,'koeru',False) is None and site_photo(web,'riisa',False) is None
+assert site_photo(web,None,True) is None and site_photo(web,'../x',True) is None
+`],{cwd:root,encoding:'utf8'});assert.equal(r.status,0,r.stderr)
+})
+test('public fixed-site orthophoto is shared once; other-site and private lookups cannot obtain it',async()=>{
+ const {packedOrthophoto}=await import('../experience/web/passage-orthophoto.js')
+ for(const site of ['koeru','riisa']){
+  const original=fs.readFileSync(path.join(root,'cartography/topo',site+'.webp'))
+  const pack={sitePhoto:{site,webp:original.toString('base64')}}
+  const first=packedOrthophoto(site,true,pack)
+  assert.equal(packedOrthophoto(site,true,pack),first)
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()),original)
+  assert.equal(packedOrthophoto(site,false,pack),null)
+  assert.equal(packedOrthophoto(site==='riisa'?'koeru':'riisa',true,pack),null)
+  assert.equal(packedOrthophoto(site,true,{}),null)
+ }
+ assert.equal(packedOrthophoto('../anything',true,{}),null)
 })

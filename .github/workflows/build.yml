@@ -147,6 +147,7 @@ jobs:
             experience/web/wingmate-pose.wasm
             experience/web/passage-flyway.mjs
             experience/web/wildlife/barnacle-goose.glb.gz
+            experience/web/wildlife/rough-legged-hawk.glb.gz
             experience/web/wingmates.js
             experience/web/bird-render-input.js
             experience/web/wingmate.idx
@@ -170,6 +171,7 @@ jobs:
             experience/web/cartography/credits.html
             experience/web/koeru-wood-roofs.bin.gz
             experience/web/woodland.webp
+            experience/web/riisa-forest-duff.webp
             experience/web/estonia-structure.webp
             experience/web/koeru-streets.bin.gz
             experience/web/tutorial-villages.glb.gz

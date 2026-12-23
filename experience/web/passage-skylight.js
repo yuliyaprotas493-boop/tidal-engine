@@ -4,7 +4,24 @@
 // compact approximation, not a full multiple-scattering or lunar solver.
 const nx=48,ny=32
 const smooth=(value,min,max)=>{const x=Math.min(1,Math.max(0,(value-min)/(max-min)));return x*x*(3-2*x)}
-export function skyView(skyPixels){
+// Cosine-weighted radiance of the same upper hemisphere seen by the camera.
+// 32 equal-solid-angle samples in (azimuth,sin(elevation)), once per LUT change.
+// The signed first azimuthal moment describes a broad light lobe, not a second sun.
+function diffuseDome(pixels,out){
+ let r=0,g=0,b=0,toward=0,away=0
+ for(let j=0;j<4;j++){
+  const mu=(j+.5)/4,hor=Math.sqrt(1-mu*mu),row=Math.round(Math.sqrt(mu)*(ny-1)),w=2*mu/32
+  for(let i=0;i<8;i++){
+   const cs=Math.cos((i+.5)*Math.PI/4),col=Math.round(Math.sqrt((1-cs)*.5)*(nx-1)),at=4*(row*nx+col)
+   const rr=1.7*(pixels[at]/255)**2,gg=1.7*(pixels[at+1]/255)**2,bb=1.7*(pixels[at+2]/255)**2
+   r+=w*rr;g+=w*gg;b+=w*bb
+   const d=(.2126*rr+.7152*gg+.0722*bb)*cs*hor
+   toward+=Math.max(0,d);away+=Math.max(0,-d)
+  }
+ }
+ out.r=r;out.g=g;out.b=b;out.y=.2126*r+.7152*g+.0722*b;out.lean=(toward-away)/Math.max(.00001,toward+away);out.ready=true
+}
+export function skyView(skyPixels,irradiance=null){
  if(!(skyPixels instanceof Uint8Array)||skyPixels.length!==nx*ny*4)throw Error('wrong sky table size')
  const blueSky=[.073,.202,.462],horizonGrey=[.40,.51,.63],horizonWarm=[.72,.35,.14]
  const nightZenith=[.007,.014,.029],nightHorizon=[.012,.025,.053]
@@ -43,6 +60,10 @@ export function skyView(skyPixels){
     }
     skyPixels[(j*nx+i)*4+3]=255
    }
+  }
+  if(irradiance){
+   diffuseDome(skyPixels,irradiance)
+   irradiance.directR=beam[0];irradiance.directG=beam[1];irradiance.directB=beam[2]
   }
   return true
  }

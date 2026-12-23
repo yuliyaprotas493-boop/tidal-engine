@@ -98,11 +98,15 @@ fn sky_at(d:vec3f)->vec3f{
 struct SkyVertex{@builtin(position) pos:vec4f,@location(0) ray:vec3f};
 @vertex fn sky_vs(@builtin(vertex_index) i:u32)->SkyVertex{
  let t=vec2f(f32((i<<1u)&2u),f32(i&2u))*2.-1.;
- let side=t.x*f.optics.w/f.optics.z;let up=t.y/f.optics.z;
- // Physical east/up/north ray; pitch and heading from the same Three camera.
- let forward=f.optics.y-up*f.optics.x;
+ // Reconstruct a direction from the same clip transform as the ground, trees and bird.
+ // Rows 0–1 include projection scale; homogeneous W is the forward direction.
+ let m=f.clipFromCamera;
+ let right=vec3f(m[0].x,m[1].x,m[2].x);
+ let up=vec3f(m[0].y,m[1].y,m[2].y);
+ let forward=vec3f(m[0].w,m[1].w,m[2].w);
+ let d=forward+right*(t.x/dot(right,right))+up*(t.y/dot(up,up));
  var o:SkyVertex;o.pos=vec4f(t,1.,1.);
- o.ray=vec3f(side*f.dimensions.z+forward*f.eye.w,f.optics.x+up*f.optics.y,forward*f.dimensions.z-side*f.eye.w);return o;
+ o.ray=vec3f(d.x*f.dimensions.z-d.z*f.eye.w,d.y,-d.x*f.eye.w-d.z*f.dimensions.z);return o;
 }
 @fragment fn sky_fs(v:SkyVertex)->@location(0) vec4f{return vec4f(srgb(sky_at(normalize(v.ray))),1.);}
 fn shoreAt(px:vec2i)->f32{

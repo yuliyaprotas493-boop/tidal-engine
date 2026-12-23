@@ -14,6 +14,7 @@ ap.add_argument('--chromium')
 ap.add_argument('--swiftshader', action='store_true')
 ap.add_argument('--deny-adapter', action='store_true')
 ap.add_argument('--delay-ms', type=float, default=0)
+ap.add_argument('--mip-proof', action='store_true', help='Report the Wasm linear memory and hashes of actual texture uploads. Do not time this mode.')
 args = ap.parse_args()
 
 class PublicFiles(http.server.SimpleHTTPRequestHandler):
@@ -35,6 +36,26 @@ try:
         page = browser.new_page(viewport={'width': 480, 'height': 300}, reduced_motion='reduce')
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
+        if args.mip_proof:
+            assert not args.deny_adapter, '--mip-proof requires a graphics device'
+            page.add_init_script("""{
+                const p=window.probeMips={writes:[],digests:[]};
+                for(const k of ['instantiate','instantiateStreaming']){
+                    const previous=WebAssembly[k];WebAssembly[k]=async function(...args){
+                        const v=await previous.apply(this,args),ex=(v.instance||v).exports;
+                        if(ex?.acquire_survey_device)p.linear=ex.memory;return v;
+                    };
+                }
+                const write=GPUQueue.prototype.writeTexture;
+                GPUQueue.prototype.writeTexture=function(dst,source,layout,extent){
+                    const label=dst.texture.label,level=dst.mipLevel||0;
+                    if(['Shared surface / cloud atlas','Shared optical canopy atlas','Ground grain, same bytes as production woodland'].includes(label)){
+                        p.writes.push([label,level,source.byteLength,p.linear?.buffer.byteLength]);
+                        p.digests.push(crypto.subtle.digest('SHA-256',source).then(b=>[label,level,[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')]));
+                    }
+                    return write.apply(this,arguments);
+                };
+            }""")
         if args.deny_adapter:
             page.add_init_script("""{window.deniedAt=null;GPU.prototype.requestAdapter=async function(){
                 window.deniedAt??=performance.now();return null;}}""")
@@ -56,6 +77,12 @@ try:
         else:
             assert stats['renderer'] == 'rust-wgpu', stats
             assert sum(r[0] == 'white-fronted-goose.glb' for r in stats['resources']) == 1, stats
+        if args.mip_proof:
+            mips = page.evaluate("""async()=>({uploads:probeMips.writes,sha256:await Promise.all(probeMips.digests),
+                wasmLinearBytes:probeMips.linear.buffer.byteLength})""")
+            assert len(mips['uploads']) == len(mips['sha256']) == 31
+            assert all(isinstance(x[3], int) and x[3] > 0 for x in mips['uploads'])
+            stats['mipProof'] = mips
         print(json.dumps(stats, indent=2))
         browser.close()
 finally:

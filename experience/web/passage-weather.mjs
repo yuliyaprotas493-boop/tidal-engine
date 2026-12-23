@@ -70,3 +70,21 @@ export function cloudDirectRatio(weather,altM){
  const below=1-smooth(weather.cloudBaseM-80,weather.cloudBaseM+150,altM)
  return 1-.88*cover*below
 }
+
+// Near-water gravity-wave slopes, not measured waves or historical water levels.
+// Two fixed EN axes; splitting the local wind between them avoids rotating a
+// whole kilometre of wave phase when the wind changes. The odd sine coefficient
+// reverses propagation continuously through a lull. Visual time is in seconds,
+// independent of the route's calendar speed (a paused frame never advances).
+export function riverWaveState(east,north,seconds,out){
+ const speed=Math.hypot(east,north)
+ if(!(speed>.05)||!Number.isFinite(seconds)||!Number.isFinite(speed))return out.set(0,0,0,0)
+ const a=.9238795325,b=.3826834324
+ const e=(east*a+north*b)/speed,n=(-east*b+north*a)/speed
+ const gain=.043*smooth(.05,6.5,speed)
+ // Deep-water gravity-wave dispersion. Wavelengths 1.44 and 0.91 m;
+ // amplitude is illustrative, not an inference about channel depth.
+ const t=seconds, A=t*Math.sqrt(9.81*4.35), B=t*Math.sqrt(9.81*6.90)
+ return out.set(gain*Math.abs(e)*Math.cos(A),gain*e*Math.sin(A),
+                gain*.74*Math.abs(n)*Math.cos(B),gain*.74*n*Math.sin(B))
+}
