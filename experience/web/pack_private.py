@@ -26,6 +26,7 @@ def name(path):
 terrain_args=[a.removeprefix('--terrain=') for a in sys.argv[3:] if a.startswith('--terrain=')]
 if terrain_args and (not public or len(terrain_args)!=1 or terrain_args[0] not in ('riisa','koeru','tatra')):
     raise SystemExit('--terrain=riisa, --terrain=koeru or --terrain=tatra requires a public teaching pack')
+if public and terrain_args==['riisa']:files.append(web/'riisa-boardwalk.mjs')
 if terrain_args:files.append(web/'passage-orthophoto.js')
 imports={}
 for path in files:

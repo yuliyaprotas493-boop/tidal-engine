@@ -36,3 +36,23 @@ test('one renderer restores the original HDR target, the 768px shadow and full c
  P.inspectFrame=false;assert.equal(render(false),full);assert.equal(films,3);assert.equal(un.lightRelief.value,false)
  light.dispose()
 })
+
+test('a lost canvas retires its own film/shadow attachments, preserves cloud voxels, and unhooks on exit',()=>{
+ const domElement=new EventTarget(),scene=new T.Scene(),sun=new T.DirectionalLight()
+ let attached=null,bindings=0
+ const r={domElement,extensions:{has:()=>true},shadowMap:{},setRenderTarget(t){attached=t;bindings++},render(){}}
+ const un={sun:{value:new T.Vector3(.4,.5,.7)},daylight:{value:1}},light=passageLight({r,scene,sun},un)
+ const p={lat:58.96,lon:26.03,ms:Date.UTC(2014,9,5,10),displayMode:'detail'}
+ light.begin(p,0,160,90,1);const original=attached,air=un.airVolume.value,bytes=air.image.data,s=sun.shadow
+ s.map=new T.WebGLRenderTarget(2,2);s.mapPass=new T.WebGLRenderTarget(2,2)
+ const counts=[0,0,0,0];[original,s.map,s.mapPass,air].forEach((t,i)=>t.addEventListener('dispose',()=>counts[i]++))
+ domElement.dispatchEvent(new Event('webglcontextlost'));assert.deepEqual(counts,[1,1,1,1]);assert.equal(s.map,null);assert.equal(s.mapPass,null)
+ const atLoss=bindings
+ for(let f=0;f<3;f++){light.begin(p,0,320,180,1);light.finish()}
+ assert.equal(bindings,atLoss,'ongoing animation frames must not re-bind retired targets')
+ domElement.dispatchEvent(new Event('webglcontextrestored'))
+ light.begin(p,0,320,180,1);assert.ok(attached);assert.notEqual(attached,original);assert.equal(un.airVolume.value.image.data,bytes)
+ const current=attached;let released=0;current.addEventListener('dispose',()=>released++)
+ light.dispose();assert.equal(released,1);const last=[...counts]
+ domElement.dispatchEvent(new Event('webglcontextlost'));domElement.dispatchEvent(new Event('webglcontextrestored'));assert.deepEqual(counts,last);assert.equal(released,1)
+})

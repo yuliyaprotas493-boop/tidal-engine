@@ -70,19 +70,27 @@ export function studyLoader(enabled,load,publish,clock=()=>performance.now(),onS
  }
  return {update,sample(lon,lat){if(!active)return 0;const i=region.cell(lon,lat);return i<0?0:active[i]},dispose(){closed=true;clear()}}
 }
-export function riisaStudyCover(T,publicTeaching,onStaged,handoff=null){
+export function riisaStudyCover(T,publicTeaching,onStaged,handoff=null,canvas=null){
  // No upper-layer allocation or network on private playback; one shared 1x1 unknown.
  const tex=(data,width,height)=>{const t=new T.DataTexture(data,width,height,T.RedFormat,T.UnsignedByteType)
   t.flipY=false;t.generateMipmaps=false;t.magFilter=t.minFilter=T.NearestFilter;t.unpackAlignment=1;t.needsUpdate=true;return t}
  const none=tex(new Uint8Array(1),1,1)
  const uniforms={studyCover:{value:none},studyBlend:{value:0}}
+ // Relinquish renderer-owned subscriptions while its context is lost. The
+ // north-up classification bytes stay attached, including the unknown texel.
+ function invalidateGPU(){
+  const atlas=uniforms.studyCover.value
+  none.dispose();none.needsUpdate=true
+  if(atlas!==none){atlas.dispose();atlas.needsUpdate=true}
+ }
+ canvas?.addEventListener?.('webglcontextlost',invalidateGPU)
  const state=studyLoader(publicTeaching,imageClasses,data=>{
   const previous=uniforms.studyCover.value
   uniforms.studyCover.value=data?tex(data,RIISA.width,RIISA.height):none
   if(previous!==none)previous.dispose()
  },undefined,onStaged,undefined,handoff)
  return {uniforms,sample:state.sample,update(lon,lat,visualAGL,dt,inspect){uniforms.studyBlend.value=state.update(lon,lat,visualAGL,dt,inspect)},
-  dispose(){state.dispose();none.dispose()}}
+  dispose(){canvas?.removeEventListener?.('webglcontextlost',invalidateGPU);state.dispose();none.dispose()}}
 }
 
 // CPU chart and 3-D teaching scene share the validated categorical decoder.

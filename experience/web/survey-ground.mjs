@@ -114,6 +114,13 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null,al
  un.publicDEM={value:stub};un.publicRect={value:new T.Vector4()};un.publicEncoding={value:new T.Vector3()}
  const fit=un.bankDetailFit={value:new T.Vector4(1,0,0,0)},rect=un.bankDetailRect={value:new T.Vector4()};
  let sub=null,asked=null,ctrl=null,failedAt=0,fadeStart=0;
+ // A lost WebGL context has already freed this renderer's GPU handles.
+ // Retire their Three dispose subscriptions now, while the old device is
+ // lost; the verified CPU surfaces stay alive for the replacement context.
+ function invalidateGPU(){
+  for(const tx of [stub,active?.texture,sub?.texture])if(tx){tx.dispose();tx.needsUpdate=true}
+ }
+ canvas.addEventListener?.('webglcontextlost',invalidateGPU)
  function dropSub(){ctrl?.abort();ctrl=null;asked=null;failedAt=0;if(sub){sub.texture.dispose();if(active)active.texture.needsUpdate=true}sub=null;if(active)fit.value.set(1,0,0,0);if(active)un.publicDEM.value=active.texture;delete canvas.dataset.bankDetail}
  function detail(lon,lat,height,inspect){
   const a=active;if(a?.s.key!=='riisa')return;
@@ -194,7 +201,7 @@ export function surveyGround(T,un,canvas,allowed,onStaged=()=>{},handoff=null,al
   // Safe conservative bound for short camera sweeps inside the detail window.
   // Returning too high only activates the real CPU surface test, never lifts the bird.
   ceiling(w,s,e,n){const a=active?.s;return a&&w<a.e&&e>a.w&&s<a.n&&n>a.s?a.base+a.step*255+(a.fine?15:0):-Infinity},
-  dispose(){disposed=true;clear();stub.dispose()}}
+  dispose(){disposed=true;canvas.removeEventListener?.('webglcontextlost',invalidateGPU);clear();stub.dispose()}}
 }
 // The fan descends from the eye to 53 km. A rectangular 96×132 grid wasted most
 // of its near vertices across the spare width and stepped ~70 m forward at 400 m.

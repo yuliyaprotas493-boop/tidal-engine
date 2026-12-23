@@ -173,7 +173,8 @@ export function divePitchFloor(altitude,airspeed,pitch,floorAhead,frameSeconds=1
  const end=Math.max(theta+.07,Math.min(.55,theta+.78*2.3)),duration=(end-theta)/omega
  const N=Math.max(3,Math.ceil((lagX+V*duration)/5)),sin=Math.sin(theta),cos=Math.cos(theta)
  const floor=floorAhead(0);if(!Number.isFinite(floor))return null
- let slack=altitude-floor-6,uphill=0
+ const frame=Math.min(.32,Math.max(1/60,frameSeconds||0)),margin=.24+1.15*V*frame*frame
+ let slack=altitude-floor-6,uphill=0,approach=-Infinity
  for(let i=1;i<=N;i++){
   const t=(delay+duration)*i/N
   const u=Math.max(0,t-delay),a=theta+u*omega
@@ -187,14 +188,27 @@ export function divePitchFloor(altitude,airspeed,pitch,floorAhead,frameSeconds=1
  // into a steep surveyed slope or roof must be seen before reaching it.
  for(const t of [1.1,1.55,2.05]){
   const dx=V*Math.max(.50,cos)*t,g=floorAhead(dx);
-  if(Number.isFinite(g)){uphill=Math.max(uphill,Math.atan2(g-floor,Math.max(1,dx)));slack=Math.min(slack,altitude+dx*Math.tan(Math.min(.58,Math.max(0,pitch)))-g-6);}
+  if(Number.isFinite(g)){
+   const slope=Math.atan2(g-floor,dx)
+   uphill=Math.max(uphill,slope)
+   // A line from this bird to the existing solid/clearance ahead; no extra terrain samples.
+   approach=Math.max(approach,(g+6+margin+12*Math.max(0,Math.min(.66,slope))-altitude)/dx)
+   slack=Math.min(slack,altitude+dx*Math.tan(Math.min(.58,Math.max(0,pitch)))-g-6)
+  }
  }
  const closure=Math.max(0,V*(Math.sin(uphill)-Math.sin(theta))),risk=Math.min(1,closure/12)
- const frame=Math.min(.32,Math.max(1/60,frameSeconds||0));
- const headroom=.24+9.76*risk+12*Math.min(.66,uphill)+1.15*V*frame*frame,window=.17+6.83*risk
- if(slack>=headroom)return null
+ const headroom=margin+9.76*risk+12*Math.min(.66,uphill),window=.17+6.83*risk
+ // A sharp release to unrestricted dive made a held descent repeatedly buck at low rates.
+ // Blend the approach limit out over 0.6 s of travel; only steer pitch, never move the bird.
+ const release=(slack-headroom)/(.60*V)
+ if(release>=1)return null
+ const shallow=Math.atan(approach)
+ if(release>=0){
+  const limit=Math.max(theta,shallow)
+  return limit+(-1.19-limit)*release*release
+ }
  // No automatic nose-up on clear ground in level flight. A documented floor
  // for the next control step is not a replacement altitude or a second integrator.
  const t=Math.max(0,Math.min(1,(headroom-slack)/window)),w=t*t*(3-2*t)
- return theta+w*(Math.min(.60,uphill*1.15+.018*risk)-theta)
+ return Math.max(shallow,theta+w*(Math.min(.60,uphill*1.15+.018*risk)-theta))
 }
