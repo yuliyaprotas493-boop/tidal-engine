@@ -13,6 +13,8 @@ struct Batch {
     lod: usize,
     count: u32,
 }
+/// Existing decoded glTF bitmap, or the legacy typed-array fallback. Neither owns the artist asset.
+pub enum Source<'a> { Bytes(&'a [u8]), Writer(&'a js_sys::Function) }
 pub struct Bird {
     pipeline: RenderPipeline,
     frame: BindGroup,
@@ -129,13 +131,13 @@ impl Bird {
         w: u32,
         h: u32,
         srgb: bool,
-        data: &[u8],
+        src: Source,
     ) -> Result<i32, JsValue> {
         if w == 0
             || h == 0
             || w > 4096
             || h > 4096
-            || data.len() != w as usize * h as usize * 4
+            || matches!(&src, Source::Bytes(data) if data.len() != w as usize * h as usize * 4)
             || self.views.len() > 15
         {
             return Err(err("Invalid bird texture"));
@@ -163,20 +165,20 @@ impl Bird {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        q.write_texture(
-            tex.as_image_copy(),
-            data,
-            TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(w * 4),
-                rows_per_image: None,
-            },
-            Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
+        match src {
+            Source::Bytes(data) => q.write_texture(tex.as_image_copy(), data,
+                TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, tex.size()),
+            // The browser writes the existing ImageData on this very queue. No duplicate
+            // WASM allocation, second device or external-image blit.
+            Source::Writer(write) => {
+                let queue = q.as_webgpu().ok_or_else(|| err("No browser GPU queue"))?;
+                let target = tex.as_webgpu().ok_or_else(|| err("No browser GPU texture"))?;
+                if let Err(e) = write.call2(&JsValue::UNDEFINED, queue.as_ref(), target.as_ref()) {
+                    tex.destroy();
+                    return Err(e);
+                }
+            }
+        }
         if levels > 1 {
             let pipe = self.mips[usize::from(srgb)].get_or_insert_with(|| {
                 let module = d.create_shader_module(ShaderModuleDescriptor {

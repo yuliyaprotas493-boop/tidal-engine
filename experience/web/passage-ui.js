@@ -42,7 +42,8 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  const pads=new Map(),steering={has:code=>held.has(code)||!!pads.get(code)?.ids.size}
  function releaseDrag(){const id=drag?.id;drag=null;if(id!=null&&screen.hasPointerCapture(id))screen.releasePointerCapture(id)}
  function freelook(){return held.has('AltLeft')||held.has('AltRight')}
- function clearHeld(){if(freelook()){unhold('AltLeft');unhold('AltRight')}held.clear();releaseDrag();for(const {key,ids} of pads.values()){for(const id of ids)if(key.hasPointerCapture(id))key.releasePointerCapture(id);ids.clear()}freeAz=freePitch=priorAim=null}
+ function clearKeys(){if(freelook()){unhold('AltLeft');unhold('AltRight')}held.clear()}
+ function clearHeld(){clearKeys();releaseDrag();for(const {key,ids} of pads.values()){for(const id of ids)if(key.hasPointerCapture(id))key.releasePointerCapture(id);ids.clear()}freeAz=freePitch=priorAim=null}
  function unhold(code){const was=freelook();held.delete(code);if(was&&!freelook()){if(pilot&&freeAz!==null){look.restore(freeAz,freePitch,rig.camera.range);driveAim=priorAim}freeAz=freePitch=null}}
  const look=sight(),reticle=$('flightReticle')
  for(const key of $('manualPad').querySelectorAll('button')){
@@ -183,7 +184,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  function releaseMap(){paintMap?.dispose();mapPending=paintMap=null;$('insetAttribution').hidden=true}
  $('chartIn').onclick=()=>paintMap?.zoom(.55);$('chartOut').onclick=()=>paintMap?.zoom(1/.55)
  function setMap(on){
-  if(on){unlock();held.clear()}else if(!paintMap)mapPending=null;map.hidden=!on
+  if(on){unlock();clearKeys()}else if(!paintMap)mapPending=null;map.hidden=!on
   $('mapKey').setAttribute('aria-expanded',String(on))
   if(on){
 
@@ -485,7 +486,10 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   const firstFlight=demo&&view===screen&&e.target===screen&&running&&!manual.hidden&&ms<end
   if(key==='KeyK'||(key==='Space'&&!pilot&&!firstFlight)){if(e.target!==view&&e.target.closest('button,a,[role=button]'))return;act(()=>toggle.click());return}
   if(key==='KeyG'&&!manual.hidden&&ms!==end){act(()=>manual.click());return}
-  if((pilot||!manual.hidden)&&ms!==end&&walking){act(()=>{autoSound(e);if(!pilot)takeControl(true);if(pilot){assistId=null;look.release();if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(key)){driveAim=null;look.clear();rig.aim(0,rig.camera.pitch,rig.camera.range)}held.add(key)}});return}
+  if((pilot||!manual.hidden)&&ms!==end&&walking){act(()=>{autoSound(e);if(!pilot)takeControl(true);if(pilot){assistId=null;look.release();if(['KeyA','KeyD','ArrowLeft','ArrowRight'].includes(key)){
+    // A yaw key cancels mouse steering, not a bird-relative shoulder shot selected with C.
+    driveAim=null;if(look.manual)rig.aim(0,rig.camera.pitch,rig.camera.range);look.clear()
+   }held.add(key)}});return}
   if(key==='KeyF'&&view===screen){act(()=>{
    if(!pilot){escort.click();return}
    if(assistId!==null){assistId=null;look.release()}

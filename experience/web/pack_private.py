@@ -27,6 +27,9 @@ terrain_args=[a.removeprefix('--terrain=') for a in sys.argv[3:] if a.startswith
 if terrain_args and (not public or len(terrain_args)!=1 or terrain_args[0] not in ('riisa','koeru','tatra')):
     raise SystemExit('--terrain=riisa, --terrain=koeru or --terrain=tatra requires a public teaching pack')
 if public and terrain_args==['riisa']:files.append(web/'riisa-boardwalk.mjs')
+canopy_detail='--detail-canopy' in sys.argv[3:]
+if canopy_detail and not(public and terrain_args==['riisa']):raise SystemExit('--detail-canopy requires --demo --terrain=riisa')
+if canopy_detail:files.append(web/'field-shape.mjs')
 if terrain_args:files.append(web/'passage-orthophoto.js')
 imports={}
 for path in files:
@@ -80,6 +83,9 @@ if terrain_args:
             maps[patch+'Relief']=uri((web/('riisa-'+patch+'-1m.bin.gz')).read_bytes(),'application/gzip')
     if public and k=='tatra':maps['tatraHabitat']=uri((web/'tatra-cover-2021.bin.gz').read_bytes(),'application/gzip')
     if public and k=='riisa':maps['rootBedMaterial']=uri((web/'riisa-forest-duff.webp').read_bytes(),'image/webp')
+    if canopy_detail:
+        maps['pineSeeds']=[uri((web/'seed-views'/n).read_bytes(),'application/gzip') for n in ['layout.bin.gz','pine-0.seed.gz','pine-1.seed.gz']]
+        maps['pineWorker']=uri((web/'pine-project-worker.js').read_bytes(),'text/javascript')
 if public:
     maps['meadowRaptor']=uri((web/'wildlife/rough-legged-hawk.glb.gz').read_bytes(),'application/gzip')
     maps['wetlandGoose']=uri((web/'wildlife/barnacle-goose.glb.gz').read_bytes(),'application/gzip')

@@ -44,6 +44,7 @@ for(const id of [opts.old,opts.new]){
  const tree=readGit('ls-tree','-r','-z',id,'--','experience').toString().split('\0');
  for(const row of tree){if(!row)continue;const [entry,n]=row.split('\t');if(!allow.has(n)){
    const runtime=/\.(?:js|mjs|html|css|json|wasm|png|webp|jpg|svg|ogg|bin|gz|glb|idx|b64)$/i.test(n);
+   if(n==='experience/web/cartography/build/land-response.json')continue; // authoring-only optical provenance; not runtime or public download
    if(runtime && n.startsWith('experience/web/') && !n.includes('/survey-tools/') && !n.includes('/author/'))throw Error('Unreviewed public runtime path: '+n+'; review public-paths.json before staging. No unlisted blob was read.');
    continue;
   }
