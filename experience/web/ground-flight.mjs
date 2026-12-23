@@ -8,7 +8,7 @@ export function restClearance(p){
  if(!Number.isFinite(st.floor)||!Number.isFinite(p.altitude))return 6
  // Only the individual bird’s trajectory opens the last six metres. A roof/obstacle still uses
  // its ordinary clearance in the renderer. During a go-around never snap the bird up.
- return clamp(p.altitude-st.floor,contactHeight,6)
+ return st.phase==='rest'?contactHeight:clamp(p.altitude-st.floor,contactHeight,6)
 }
 export function stopoverStep(p,c,dt,readSite){
  if(!(dt>0&&Number.isFinite(dt))||!readSite&&!p.stopover)return false
@@ -47,6 +47,9 @@ export function stopoverStep(p,c,dt,readSite){
  s.t+=dt
  const agl=Math.max(0,p.altitude-s.floor)
  if(s.phase==='rest'){
+  // The final substep can travel a fraction beyond the last verified support. Do not integrate
+  // that millimetric height difference every render; the local live floor anchors the feet.
+  p.altitude=s.floor+contactHeight
   p.speed=p.airspeed=p.vz=p.effort=p.bank=0;p.flightPitch=0;p.glideBlend=1
   s.obs+=dt;s.fold=near(s.fold,1,1.5*dt);s.feet=1
   return true

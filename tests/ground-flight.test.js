@@ -32,3 +32,12 @@ test('ordinary flight never requests optional stopover code, including slow fram
  Object.assign(p,init());pilotStep(p,new Set(['KeyS']),.25,false,null,null,false,request)
  assert.equal(reads,1);assert.equal(p.stopover,undefined)
 })
+
+test('a planted foot does not integrate tiny final-step survey offsets on each display frame',()=>{
+ const p=init();for(let i=0;i<1500;i++)A(p,['KeyS'],1/60,open)
+ assert.equal(p.stopover.phase,'rest');const lon=p.lon,lat=p.lat,liveFloor=floor+.00028821
+ for(let i=0;i<3600;i++){
+  A(p,[],1/60,open);p.altitude=Math.max(p.altitude,liveFloor+restClearance(p))
+  assert.equal(p.altitude,liveFloor+contactHeight);assert.deepEqual([p.lon,p.lat],[lon,lat])
+ }
+})
