@@ -101,17 +101,17 @@ export const cloudSky=`
   if(last<=first||d.y<=.001)return vec4(0.,0.,0.,1.);
   vec2 base=groundKm(origin)+wind;
   vec3 light=vec3(world(vec2(key.x,-key.z)),key.y);
-  // Sample curved distance shells, not fixed horizontal slices. Otherwise
-  // shallow viewing angles turn the deck into stripes during a banking turn.
-  // Full quality retains the authored 34 curved shells. In relief, integrate
-  // only between the actual cloud entry/exit, not the empty air in front.
-  // Spend the valley ray budget inside the occupied cloud slab. At a
-  // grazing angle a march starting at the eye missed entire cloud edges.
-  float firstLog=(lightRelief||valleyOn>.5)?log(1.+first*.5):0.;
-  float stride=(log(1.+last*.5)-firstLog)/(lightRelief?5.:34.);
-  // The relief samples already span the occupied interval. Keep its
-  // midpoint stable rather than producing a screen-door pattern in dark clouds.
-  float offset=(lightRelief||valleyOn>.5)?.5:.26+.48*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  // Integrate curved shells only over the occupied cloud slab. Stable
+  // midpoints remove the screen-space lattice; a fixed per-tier count
+  // avoids boundaries between different sample counts on adjacent rays.
+  // Preserve the existing rescue and generated valley distributions.
+  float firstLog=log(1.+first*.5);
+  // Entering the low deck lengthens grazing rays. Increase the uniform
+  // per-frame budget gradually near its base, not by a per-pixel count.
+  float nearDeck=1.-smoothstep(.10,.45,bottom-y0);
+  float samples=lightRelief?5.:valleyOn>.5?34.:12.+12.*nearDeck;
+  float stride=(log(1.+last*.5)-firstLog)/samples;
+  float offset=.5;
   float viewLight=max(dot(d,key),0.);
   float phase=.35*pow(viewLight,5.)+1.42*pow(viewLight,28.)+2.24*pow(viewLight,128.);
   float daylightKey=smoothstep(-.057,.085,sun.y);
@@ -122,10 +122,13 @@ export const cloudSky=`
   vec3 radiance=vec3(0.);
   float trans=1.;
   for(int j=0;j<34;j++){
-   if(lightRelief&&j>=5)break;
-   float t=2.*(exp(firstLog+(float(j)+offset)*stride)-1.);
+   if(float(j)>=samples)break;
+   // The final fractional shell shrinks continuously to zero; no abrupt
+   // whole-sky shift or missing segment when the altitude budget changes.
+   float portion=min(1.,samples-float(j));
+   float t=2.*(exp(firstLog+(float(j)+offset*portion)*stride)-1.);
    if(t<first)continue;
-   float stepKm=(2.+t)*stride;
+   float stepKm=(2.+t)*stride*portion;
    vec3 pos=vec3(base+bearing*t,y0+d.y*t);
    float h=(pos.z-bottom)/thickness;
    float weather=opticalCover(pos.xy);
