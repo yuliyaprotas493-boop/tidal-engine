@@ -134,13 +134,13 @@ function subtitleSync(){
  const seg=escortSeg();hudSeg=seg+(inClimb()?10:0); // 爬升衔接S3时seg仍为0,缓存键带爬升相位才换字幕
  const snd=audioOn?' · 合成示意音（非真实录音）':'';
  el('subtitle').textContent=
-  inClimb()?'S2 爬升（示意）· 起飞不在 3104 记录内，低空爬升衔接 S3（复用同一示意段几何，非真实轨迹/3104个体/跨洲航线）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
+  inClimb()?'S2 爬升（示意）· 起飞不在 3104 记录内，低空爬升衔接 S3（复用同一示意段几何，非真实轨迹/3104个体/跨洲航线）· 拖动/A/D 转向 · 双指/滚轮/W/S 调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
   seg===6?'S6 黎明降落（示意）· 夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 点「继续伴飞」回 S3 重飞'+snd:
   seg===5?'S6 黎明降落（示意）· '+(nightEntryP>0?'章节直达进入 · ':'')+'接近夜航终点（同一示意段几何复用，非真实轨迹/3104个体/跨洲航线）· 空格'+(escortPaused?'继续':'暂停')+snd:
-  seg===4?'S5 月落后暗夜（示意）· 同一示意段几何复用（非真实轨迹/3104个体/跨洲航线）· 拖动转向 · 滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
+  seg===4?'S5 月落后暗夜（示意）· 同一示意段几何复用（非真实轨迹/3104个体/跨洲航线）· 拖动/A/D 转向 · 滚轮/W/S 调高 · 空格'+(escortPaused?'继续':'暂停')+snd:
   seg===3?'S3 黄昏伴飞 · 示意段终点（非真实轨迹回放、非3104个体数据）· 点「继续伴飞」重飞，或在抵达面板点「继续夜航 · S5→S6（示意）」，也可从章节轨直达 S5/S6'+snd:
   seg===2?'S3 黄昏伴飞 · 接近示意段终点（非真实轨迹回放、非3104个体数据）· 抵达后可在面板继续夜航 S5→S6（示意），也可从章节轨直达 S5/S6 · 空格'+(escortPaused?'继续':'暂停')+snd:
-  'S3 黄昏伴飞 · '+(seg===0?'出发段':'伴飞段')+'（示意段，非真实轨迹回放、非3104个体数据）· 拖动转向 · 双指/滚轮调高 · 空格'+(escortPaused?'继续':'暂停')+snd;
+  'S3 黄昏伴飞 · '+(seg===0?'出发段':'伴飞段')+'（示意段，非真实轨迹回放、非3104个体数据）· 拖动/A/D 转向 · 双指/滚轮/W/S 调高 · 空格'+(escortPaused?'继续':'暂停')+snd;
 }
 function hudSync(){
  const show=escort&&!arrivalOpen&&!routesOpen; // 面板开时隐藏,不抢焦点;关面板恢复(含终点100%)
@@ -384,8 +384,18 @@ function escortPoint(s){
  return{pos:[cr(a[0],b[0],c[0],d[0]),cr(a[1],b[1],c[1],d[1]),cr(a[2],b[2],c[2],d[2])],
         yaw:Math.atan2(dv(a[0],b[0],c[0],d[0]),-dv(a[1],b[1],c[1],d[1]))};
 }
+// 伴飞键盘相机（集成第十七片）：A/D 转向、W/S 调高，与拖动(escortYawOff)/滚轮(escortHScale)同源,空间音频声像随 escortYawOff 同步;伴飞中按 WASD 不再静默退出伴飞。暂停/终点也生效,seek 的 dt=0 无副作用。
+function escortKeys(dt){
+ if(!escort||!(dt>0))return[escortYawOff,escortHScale];
+ const turn=Number(keys.has('KeyD'))-Number(keys.has('KeyA'));
+ if(turn)escortYawOff+=turn*dt*.8;
+ const lift=Number(keys.has('KeyW'))-Number(keys.has('KeyS'));
+ if(lift)escortHScale=clamp(escortHScale*Math.exp(lift*dt*.7),.45,2.2); // 与滚轮 altitude() 同钳位
+ return[escortYawOff,escortHScale];
+}
 function escortStep(dt){
  if(!escort)return;
+ escortKeys(dt);
  if(!escortPaused){
   const remain=ESCORT_LEN-escortS;
   let sp=75;if(remain<400)sp*=Math.max(.15,remain/400);
@@ -570,7 +580,8 @@ onkeydown=e=>{
  if(routesOpen)return;
  if(e.code==='Space' && !(e.target instanceof HTMLButtonElement)){e.preventDefault();if(!e.repeat)(escort?toggleEscortPause():play(!auto))}
  if(wild&&e.code==='KeyG'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){if(!e.repeat)glide();return}
- if(wild&&['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){holdKey(e.code);return}
+ if((e.ctrlKey||e.metaKey||e.altKey)&&['KeyW','KeyS','KeyA','KeyD'].includes(e.code))return; // 修饰组合键不入 keys 防卡键,也不落入下行误退伴飞
+ if((wild||escort)&&['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){holdKey(e.code);return} // 伴飞中 WASD 为键盘相机(escortKeys),不退出伴飞;非伴飞非群飞走下行原分支
  if(['KeyW','KeyS','KeyA','KeyD'].includes(e.code)){exitEscort();play(false);holdKey(e.code)}
 };
 onkeyup=e=>keys.delete(e.code);
