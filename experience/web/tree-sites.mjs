@@ -100,11 +100,39 @@ export function treeField(options){
 // generated in youngWood, rotated by each actual stem phase. Tapered collision
 // circumscribes its n-gon rather than pretending leaves are solid.
 const shapeCache=new WeakMap()
+function trunkShape(site){let raw=shapeCache.get(site);if(!raw){raw=buildSolid(site);shapeCache.set(site,raw)}return raw}
 export function trunkSegments(site,x,z){
- let raw=shapeCache.get(site);if(!raw){raw=buildSolid(site);shapeCache.set(site,raw)}
- const out=new Array(raw.length)
+ const raw=trunkShape(site),out=new Array(raw.length)
  for(let j=0;j<raw.length;j++){const s=raw[j];out[j]={id:site.id,a:[s.a[0]+x,s.a[1],s.a[2]+z],b:[s.b[0]+x,s.b[1],s.b[2]+z],ra:s.ra,rb:s.rb,part:s.part}}
  return out
+}
+// Exact whole-stem bounds reject a swept box before copying its many ring/fork
+// segments. Keep the original segment order and world-coordinate rounding.
+const trunkBounds=new WeakMap()
+export function trunkCandidates(sites){
+ const boxes=new Float64Array(sites.length*7),expanded=new Array(sites.length),list=[]
+ for(let j=0;j<sites.length;j++){
+  const {s,x,z}=sites[j],raw=trunkShape(s);let box=trunkBounds.get(raw)
+  if(!box){let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity,e=Infinity,f=-Infinity,rad=0
+   for(const q of raw){a=Math.min(a,q.a[0],q.b[0]);b=Math.max(b,q.a[0],q.b[0]);c=Math.min(c,q.a[1],q.b[1]);d=Math.max(d,q.a[1],q.b[1]);e=Math.min(e,q.a[2],q.b[2]);f=Math.max(f,q.a[2],q.b[2]);rad=Math.max(rad,q.ra,q.rb)}
+   box=[a,b,c,d,e,f,rad];trunkBounds.set(raw,box)
+  }
+  const k=j*7;boxes[k]=box[0]+x;boxes[k+1]=box[1]+x;boxes[k+2]=box[2];boxes[k+3]=box[3];boxes[k+4]=box[4]+z;boxes[k+5]=box[5]+z;boxes[k+6]=box[6]
+ }
+ function expand(j){const {s,x,z}=sites[j];return expanded[j]??=trunkSegments(s,x,z)}
+ return {length:sites.length,
+  // A previously cached collision module can iterate all original segments.
+  *[Symbol.iterator](){for(let j=0;j<sites.length;j++)yield* expand(j)},
+  candidates(from,to,r){
+   const lx=Math.min(from[0],to[0]),hx=Math.max(from[0],to[0]),ly=Math.min(from[1],to[1]),hy=Math.max(from[1],to[1]),lz=Math.min(from[2],to[2]),hz=Math.max(from[2],to[2])
+   list.length=0
+   for(let j=0,k=0;j<sites.length;j++,k+=7){
+    const pad=r+boxes[k+6]
+    if(lx>boxes[k+1]+pad||hx<boxes[k]-pad||ly>boxes[k+3]+pad||hy<boxes[k+2]-pad||lz>boxes[k+5]+pad||hz<boxes[k+4]-pad)continue
+    const segs=expand(j);for(let i=0;i<segs.length;i++)list.push(segs[i])
+   }
+   return list
+  }}
 }
 function buildSolid(site){
  const x=0,z=0

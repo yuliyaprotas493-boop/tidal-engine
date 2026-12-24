@@ -57,11 +57,11 @@ export function firstTrunk(from,to,r,segments){
   if(h&&(!hit||h.t<hit.t-1e-8||Math.abs(h.t-hit.t)<1e-8&&h.depth>hit.depth))hit=h
  }return hit
 }
-export function resolveTrunkMove(from,to,segments,{publicFreeFlight=false,radius=.34,skin=.025}={}){
+export function resolveTrunkMove(from,to,segments,{publicFreeFlight=false,radius=.34,skin=.025,sweep=firstTrunk}={}){
  if(!publicFreeFlight||!segments.length)return {position:[...to],contacts:[]}
  let p=[...from],remaining=sub(to,from);const contacts=[]
  for(let k=0;k<5;k++){
-  const h=firstTrunk(p,add(p,remaining),radius,segments)
+  const h=sweep(p,add(p,remaining),radius,segments)
   if(!h){p=add(p,remaining);break}
   p=add(add(p,mul(remaining,h.t)),mul(h.normal,skin+Math.max(0,h.depth)))
   remaining=mul(remaining,1-h.t);const inward=dot(remaining,h.normal)

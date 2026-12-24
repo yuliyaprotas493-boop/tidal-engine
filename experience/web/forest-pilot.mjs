@@ -1,5 +1,7 @@
 import {firstTrunk,resolveTrunkMove} from './trunk-space.mjs'
-import {trunkSegments} from './tree-sites.mjs'
+import * as trees from './tree-sites.mjs'
+const {trunkSegments}=trees,trunkCandidates=trees.trunkCandidates??(sites=>sites.flatMap(m=>trunkSegments(m.s,m.x,m.z)))
+const sweep=(a,b,r,segments)=>firstTrunk(a,b,r,segments.candidates?.(a,b,r)??segments)
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),rad=Math.PI/180
 export function pointFrame(p,alpine=false){
  const u=(p.lon-(alpine?18.8:15))/(alpine?2.4:18),v=(p.lat-(alpine?48.4:51))/(alpine?1.8:9)
@@ -13,10 +15,7 @@ export function forestSafety(field,sampleFloor,alpine=false){
  let lastChoice=0
  function nearby(p,r){
   const f=pointFrame(p,alpine);if(p.altitude-sampleFloor(f.u,f.v)>74)return [f,[]]
-  const seg=[];for(const m of field.around(f.u,f.v,r)){
-   if(m.s.g+m.s.H<p.altitude-6 ||m.s.g>p.altitude+7)continue
-   seg.push(...trunkSegments(m.s,m.x,m.z))
-  }return [f,seg]
+  return [f,trunkCandidates(field.around(f.u,f.v,r).filter(m=>!(m.s.g+m.s.H<p.altitude-6||m.s.g>p.altitude+7)))]
  }
  function move(from,to,seconds,{publicFreeFlight=false,turning=0}={}){
   const path={...to},dt=clamp(seconds,0,.32)
@@ -26,12 +25,12 @@ export function forestSafety(field,sampleFloor,alpine=false){
   if(!segs.length||travel>.5+speed*.34)return {pose:path,contacts:[],avoid:false}
   const horizon=5+.86*speed,bearing=Number(to.yaw)||0
   const aim=a=>[Math.sin(a)*horizon,start[1]+(end[1]-start[1])*horizon/Math.max(travel,1),-Math.cos(a)*horizon]
-  const danger=firstTrunk(start,aim(bearing),.44,segs)
+  const danger=sweep(start,aim(bearing),.44,segs)
   let avoid=false
   if(danger&&speed>0){
    // Only nudge when the intended body line hits timber. Reuse a consistent
    // escape side across frames; normal steering keys retain precedence.
-   const gap=a=>firstTrunk(start,aim(a),.44,segs)?.t??1
+   const gap=a=>sweep(start,aim(a),.44,segs)?.t??1
    const l=gap(bearing-.42)+.3*gap(bearing-.72),r=gap(bearing+.42)+.3*gap(bearing+.72)
    const side=turning||((Math.abs(l-r)<.10&&lastChoice)?lastChoice:r>=l?1:-1)
    lastChoice=side
@@ -41,7 +40,7 @@ export function forestSafety(field,sampleFloor,alpine=false){
    if(!turning){path.yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));end[0]=Math.sin(yaw)*travel*path.speed/speed;end[2]=-Math.cos(yaw)*travel*path.speed/speed}
    avoid=true
   }else lastChoice=0
-  const res=resolveTrunkMove(start,end,segs,{publicFreeFlight:true})
+  const res=resolveTrunkMove(start,end,segs,{publicFreeFlight:true,sweep})
   Object.assign(path,f.back(res.position));return {pose:path,contacts:res.contacts,avoid}
  }
  return {move,clear(){lastChoice=0}}
@@ -108,9 +107,8 @@ export function makeTreeSweep(bird,field,sampleFloor,alpine=false,publicFreeFlig
  return (offsetA,offsetB,r)=>{
   if(![offsetA?.east,offsetA?.up,offsetA?.north,offsetB?.east,offsetB?.up,offsetB?.north,r].every(Number.isFinite)||r<0)return 0
   const reach=Math.max(18,2+r+Math.max(Math.hypot(offsetA.east,offsetA.north),Math.hypot(offsetB.east,offsetB.north)))
-  if(reach>r0){r0=reach;segments=[]
-   for(const m of field.around(f.u,f.v,reach))segments.push(...trunkSegments(m.s,m.x,m.z))}
+  if(reach>r0){r0=reach;segments=trunkCandidates(field.around(f.u,f.v,reach))}
   const point=x=>[x.east,bird.heightM+x.up,-x.north]
-  return firstTrunk(point(offsetA),point(offsetB),r,segments)?.t??1
+  return sweep(point(offsetA),point(offsetB),r,segments)?.t??1
  }
 }
