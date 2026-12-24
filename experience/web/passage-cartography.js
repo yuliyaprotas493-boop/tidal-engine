@@ -226,6 +226,98 @@ export function createChart(el,points,route,src,{mountain=false,publicDetail=fal
  for(const type of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(type,e=>pt.delete(e.pointerId),{signal:sig})
  el.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(clamp(e.deltaY,-180,180)*.004),...at(e))},{passive:false,signal:sig})
  el.addEventListener('keydown',e=>{if(['+','=','-','Home','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation();if(e.key==='Home')focus(true);else if(e.key==='+'||e.key==='=')zoom(.65);else if(e.key==='-')zoom(1/.65);else pan(e.key==='ArrowRight'?-48:e.key==='ArrowLeft'?48:0,e.key==='ArrowDown'?-48:e.key==='ArrowUp'?48:0)}},{signal:sig})
- function dispose(){closed=true;abort.abort();cancelAnimationFrame(frame);cache.clear();pending.clear();for(const resource of readyLayers.values())resource.close?.();readyLayers.clear();fineData=fineBox=fineCell=null;bg.width=bg.height=ras.width=ras.height=1}
- return {draw,zoom,focus,pan,dispose,coverAt:p=>{const i=fineCell?fineCell(p.lon,p.lat):-1;return (i>=0&&fineData?fineData[i]:0)||baseCode(p.lon,p.lat)}}
+ function releaseInput(){for(const id of pt.keys())if(el.hasPointerCapture?.(id))el.releasePointerCapture(id);pt.clear()}
+ function dispose(){closed=true;releaseInput();abort.abort();cancelAnimationFrame(frame);cache.clear();pending.clear();for(const resource of readyLayers.values())resource.close?.();readyLayers.clear();fineData=fineBox=fineCell=null;bg.width=bg.height=ras.width=ras.height=1}
+ return {draw,zoom,focus,pan,dispose,releaseInput,coverAt:p=>{const i=fineCell?fineCell(p.lon,p.lat):-1;return (i>=0&&fineData?fineData[i]:0)||baseCode(p.lon,p.lat)}}
+}
+
+// Local, read-only flight HUD. Reuse the chart's north-up projection and class
+// palette, but never instantiate the detail/orthophoto map or request its data.
+// The background is a fixed small overscan raster; only the inexpensive marks
+// move on ordinary 8-Hz updates. Coordinates stay in the live browser.
+export function hudEdge(x,y,w,h,margin=8){
+ const dx=x-w*.5,dy=y-h*.5,rx=Math.max(1,w*.5-margin),ry=Math.max(1,h*.5-margin)
+ const k=Math.max(Math.abs(dx)/rx,Math.abs(dy)/ry,1)
+ return {x:w*.5+dx/k,y:h*.5+dy/k,outside:k>1,angle:Math.atan2(dx,-dy)}
+}
+export function createFlightMinimap(el,src,{mountain=false,publicDetail=false}={}){
+ const g=el.getContext('2d'),ras=document.createElement('canvas'),rc=ras.getContext('2d'),N=96,overscan=1.5
+ ras.width=ras.height=N
+ const [west,south,east,north]=mountain?[18.8,48.4,21.2,50.2]:[15,51,33,60]
+ const valid=Number.isInteger(src?.width)&&Number.isInteger(src?.height)&&src.width>0&&src.height>0&&src.codes instanceof Uint8Array&&src.codes.length===src.width*src.height
+ let fineMeta=null,fineLoading=false,fineFailed=false,background=null,closed=false,builds=0
+ function fineSource(){
+  const raw=publicDetail&&!mountain&&src?.studyClasses
+  if(raw instanceof Uint8Array&&!fineMeta&&!fineLoading&&!fineFailed){
+   fineLoading=true
+   // The game owns this raster; do not request an absent study image just
+   // for a small HUD. The helper is already included in the offline pack.
+   import('./study-cover.mjs').then(({RIISA,studyCell})=>{if(!closed&&raw.length===RIISA.width*RIISA.height){fineMeta={RIISA,studyCell};background=null}}).catch(()=>{fineFailed=true}).finally(()=>{fineLoading=false})
+  }
+  return fineMeta&&raw instanceof Uint8Array&&raw.length===fineMeta.RIISA.width*fineMeta.RIISA.height?raw:null
+ }
+ function rebuild(p,span,fine){
+  const pr=chartProjection(p.lon,p.lat,span*overscan/N,N,N),img=rc.createImageData(N,N)
+  let i=0,usedFine=false
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++,i+=4){
+   const [lon,lat]=pr.geo(x+.5,y+.5),v=fine?fine[fineMeta.studyCell(lon,lat)]||0:0
+   if(v)usedFine=true
+   const j=Math.floor((lon-west)/(east-west)*src.width),k=Math.floor((north-lat)/(north-south)*src.height)
+   const code=v||(j>=0&&k>=0&&j<src.width&&k<src.height?src.codes[k*src.width+j]:0),at=code*4
+   img.data[i]=colors[at];img.data[i+1]=colors[at+1];img.data[i+2]=colors[at+2];img.data[i+3]=255
+  }
+  rc.putImageData(img,0,0);background={lon:p.lon,lat:p.lat,span,fine,pr,usedFine};builds++
+ }
+ function mark(pr,q,W,H,color,selected=false,target=false,radius=0){
+  if(!q||![q.lon,q.lat].every(Number.isFinite))return
+  const [px,py]=pr.screen(q.lon,q.lat),edge=hudEdge(px,py,W,H,10),{x,y,outside,angle}=edge
+  if(outside&&!target&&!selected)return
+  g.save();g.translate(x,y);g.strokeStyle='#0a1b24';g.lineWidth=2
+  g.fillStyle=color
+  if(outside){g.rotate(angle);g.beginPath();g.moveTo(0,-6);g.lineTo(4,4);g.lineTo(0,2);g.lineTo(-4,4);g.closePath();g.stroke();g.fill()}
+  else if(target||selected){g.beginPath();g.arc(0,0,Math.max(4.5,Math.min(W*.25,radius)),0,Math.PI*2);g.stroke();g.strokeStyle=color;g.lineWidth=1.5;g.stroke();g.beginPath();g.arc(0,0,2.1,0,Math.PI*2);g.fill()}
+  else {g.beginPath();g.arc(0,0,2.1,0,Math.PI*2);g.stroke();g.fill()}
+  g.restore()
+ }
+ return {
+  draw(p,{wild=null,target=null,selected=null,span=700,schematic=false}={}){
+   if(closed||!p||![p.lon,p.lat,p.yaw].every(Number.isFinite))return null
+   const box=el.getBoundingClientRect(),W=Math.round(box.width),H=Math.round(box.height);if(W<2||H<2)return null
+   const scale=Math.min(2,window.devicePixelRatio||1,256/Math.max(W,H)),w=Math.round(W*scale),h=Math.round(H*scale)
+   if(el.width!==w||el.height!==h){el.width=w;el.height=h}
+   span=clamp(span,180,5000);const mpp=span/W,pr=chartProjection(p.lon,p.lat,mpp,W,H),geo=valid&&!schematic,fine=geo?fineSource():null
+   g.setTransform(w/W,0,0,h/H,0,0)
+   let source='航向示意'
+   if(geo){
+    const d=background?.pr.screen(p.lon,p.lat)
+    if(!background||background.span!==span||background.fine!==fine||Math.abs(d[0]-N*.5)>N*.12||Math.abs(d[1]-N*.5)>N*.12)rebuild(p,span,fine)
+    const [x,y]=background.pr.screen(p.lon,p.lat),sw=N/overscan,sh=sw*H/W
+    g.imageSmoothingEnabled=false;g.drawImage(ras,x-sw*.5,y-sh*.5,sw,sh,0,0,W,H);g.imageSmoothingEnabled=true
+    g.fillStyle='#0b172b24';g.fillRect(0,0,W,H);source=mountain?'高程分区示意':background.usedFine?'本地／区域地类':'区域地类概览'
+   }else{
+    g.fillStyle='#132a35';g.fillRect(0,0,W,H);g.strokeStyle='#8ebdbb24';g.lineWidth=1
+    const step=nice(span*.2)/mpp
+    g.beginPath();for(let x=W*.5-step;x>0;x-=step){g.moveTo(x,0);g.lineTo(x,H);g.moveTo(W-x,0);g.lineTo(W-x,H)}
+    for(let y=H*.5-step;y>0;y-=step){g.moveTo(0,y);g.lineTo(W,y);g.moveTo(0,H-y);g.lineTo(W,H-y)}g.stroke()
+    if(schematic)source='生成河谷 · 航向示意'
+   }
+   const slots=Array.isArray(wild?.slots)?wild.slots:[]
+   for(const q of slots)if(q.id!==selected)mark(pr,q,W,H,'#bfe9e2')
+   const tracked=slots.find(q=>q.id===selected)
+   if(tracked)mark(pr,tracked,W,H,'#90f7c7',true)
+   else if(!target&&wild?.target)mark(pr,wild.target,W,H,'#c5f1eb',true)
+   if(target)mark(pr,target,W,H,'#ffd18c',false,true,(target.radiusM||0)/mpp)
+   // North-up map: this arrow is the bird's actual course, not the freely
+   // orbiting camera's heading. It remains at the player centre while moving.
+   g.save();g.translate(W*.5,H*.5);g.rotate(p.yaw);g.beginPath();g.moveTo(0,-8);g.lineTo(5.5,6);g.lineTo(0,3.2);g.lineTo(-5.5,6);g.closePath();g.lineWidth=2;g.strokeStyle='#132431';g.fillStyle='#ffe1a2';g.stroke();g.fill();g.restore()
+   g.font='600 10px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#e5eee9';g.strokeStyle='#132431';g.lineWidth=3;g.strokeText('N',W*.5,8);g.fillText('N',W*.5,8)
+   const metres=nice(span*.16),length=metres/mpp;g.textAlign='left';g.fillStyle='#0d202bdc';g.fillRect(4,H-18,length+26,14);g.fillStyle='#f4efde';g.fillRect(8,H-8,length,1.3);g.font='9px system-ui';g.fillText(metres>=1000?metres/1000+'km':metres+'m',8,H-13)
+   const bearing=(Math.round(p.yaw*180/Math.PI)%360+360)%360
+   const nearby=Number.isFinite(wild?.distance)?Math.round(wild.distance):null
+   const info={source,bearing,nearby,selected:tracked?.id??null,markers:slots.length,target:target?.id??null,rasterBuilds:builds,span}
+   el.dataset.source=source;el.dataset.bearing=String(bearing);el.dataset.selected=String(info.selected??'');el.dataset.markers=String(info.markers);el.dataset.target=String(info.target??'');el.dataset.rasterBuilds=String(builds);el.dataset.span=String(span)
+   return info
+  },
+  dispose(){closed=true;background=fineMeta=null;ras.width=ras.height=1}
+ }
 }

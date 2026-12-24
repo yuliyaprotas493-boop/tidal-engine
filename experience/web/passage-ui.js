@@ -157,6 +157,43 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
  screen.ondblclick=()=>clean.click()
  const tools=$('flightTools'),map=$('flightInset'),help=$('flightHelp')
+ // Read-only local HUD, independent of the expanded cartography. Dynamic
+ // markup/styles keep prior cached HTML shells and portable packs usable.
+ const mini=document.createElement('figure'),miniPlot=document.createElement('canvas'),miniText=document.createElement('figcaption')
+ mini.id='flightMinimap';mini.hidden=true;miniPlot.width=miniPlot.height=128
+ miniPlot.setAttribute('role','img');miniPlot.setAttribute('aria-label','北向飞行小地图')
+ miniText.textContent='航向地图';mini.append(miniPlot,miniText);box.insertBefore(mini,tools)
+ const hudStyle=document.createElement('style')
+ hudStyle.textContent=`
+ #journey #flightMinimap{position:absolute;left:var(--mini-left);top:var(--mini-top);width:var(--mini-width);margin:0;z-index:3;border:1px solid #b6ddd34a;border-radius:9px;overflow:hidden;background:#091d2bcc;box-shadow:0 1px 8px #001a25aa;pointer-events:none;box-sizing:border-box}
+ #journey #flightMinimap canvas{display:block;width:100%;aspect-ratio:1;height:auto;pointer-events:none}
+ #journey #flightMinimap figcaption{font-size:10px;line-height:1.25;padding:4px 5px;color:#d7e3dc;white-space:normal;font-variant-numeric:tabular-nums}
+ #journey.flight-map-hud{--mini-left:clamp(8px,3vw,22px);--mini-top:clamp(62px,11vh,90px);--mini-width:clamp(100px,15vw,158px)}
+ #journey.flight-map-hud #flightTools#flightTools{left:calc(var(--mini-left) + var(--mini-width) + 9px);top:var(--mini-top);display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px;pointer-events:none;max-width:calc(100vw - var(--mini-left) - var(--mini-width) - 19px)}
+ #journey.flight-map-hud #flightTools>button{min-width:32px;min-height:33px;padding:4px 8px;white-space:nowrap}
+ #journey #flightOptions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+ #journey #flightOptions button{position:static;padding:5px 9px;font-size:12px}
+ #journey #flightInset{pointer-events:none;box-sizing:border-box}
+ #journey #flightInset #insetPlot{pointer-events:none!important;cursor:default}
+ #journey #flightInset:not(.chart-interactive) .chart-actions>:not(#chartInteract){display:none}
+ #journey #flightInset.chart-interactive{pointer-events:auto}
+ #journey #flightInset.chart-interactive #insetPlot{pointer-events:auto!important;cursor:grab}
+ #journey #flightInset #chartInteract{pointer-events:auto;padding:4px 8px;min-height:33px}
+ #journey.flight-map-hud:has(#flightInset:not([hidden])) #flightMinimap{visibility:hidden}
+ #journey.flight-map-hud #flightTools #flightInset:not([hidden]){position:absolute;top:100%;left:calc(-1 * (var(--mini-width) + 9px));width:min(40vw,43dvh,385px);max-width:calc(47vw - var(--mini-left));max-height:calc(100dvh - var(--mini-top) - 135px);overflow:auto;background:#0a2030e8}
+ #journey.flight-map-hud #flightTools #flightInset .chart-actions{flex-wrap:wrap}
+ #journey.scouting:has(#flightInset:not([hidden])) #manualStats{visibility:visible}
+ @media(max-height:500px){
+  #journey.flight-map-hud{--mini-width:clamp(84px,24dvh,112px);--mini-top:54px}
+  #journey #flightMinimap figcaption{font-size:9px;padding:3px 4px}
+  #journey.flight-map-hud #flightTools #flightInset:not([hidden]){display:grid;grid-template-columns:min(32dvh,146px) minmax(65px,95px);grid-template-rows:auto auto auto;gap:3px 5px;width:max-content;max-width:calc(47vw - var(--mini-left));max-height:calc(100dvh - var(--mini-top) - 128px)}
+  #journey.flight-map-hud #flightTools #flightInset #insetPlot{grid-column:1;grid-row:1 / 4}
+  #journey.flight-map-hud #flightTools #flightInset>:not(canvas){grid-column:2}
+ }
+ @media(max-width:540px) and (orientation:portrait){#journey.flight-map-hud{--mini-width:116px;--mini-top:76px}}
+ `
+ document.head.append(hudStyle)
+ const flightOptions=document.createElement('div');flightOptions.id='flightOptions';flightOptions.append(air);flightMenu.append(flightOptions)
  // Visual study only, on the public challenge. Do not retime the simulation,
  // the acoustic score, weather, recorded tracks, or the named field lessons.
  const lighting=document.createElement('button')
@@ -167,14 +204,14 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  lighting.id='flightLight';lighting.type='button';lighting.hidden=true
  lighting.title='切换随航、斜阳和白昼光照。只改变画面，不改变航程时间和天气。'
  function lightLabel(){lighting.textContent='光照 · '+lightNames[lightMode]}
- lightLabel();tools.append(lighting)
+ lightLabel();flightOptions.append(lighting)
  lighting.onclick=()=>{lightMode=(lightMode+1)%lightNames.length;lightLabel();redraw()}
  // GitHub Pages/CDNs may refresh a module before a previously cached HTML shell.
  // Upgrade the immediately preceding inset structure; do not make the whole flight depend on a new button.
  const plot=$('insetPlot'),oldScale=plot.closest('#mapScale')
  if(oldScale){
   oldScale.before(plot);plot.tabIndex=0;plot.style.cssText+=';pointer-events:auto;touch-action:none;cursor:grab'
-  const toolbar=document.createElement('div');oldScale.replaceWith(toolbar);toolbar.append(oldScale);toolbar.style.cssText='display:flex;gap:4px;pointer-events:auto'
+  const toolbar=document.createElement('div');toolbar.className='chart-actions';oldScale.replaceWith(toolbar);toolbar.append(oldScale);toolbar.style.cssText='display:flex;gap:4px;pointer-events:auto'
   oldScale.style.cssText='width:auto;padding:3px 8px'
   for(const [id,label,glyph] of [['chartIn','放大航图','＋'],['chartOut','缩小航图','−']]){
    const button=document.createElement('button');button.id=id;button.type='button';button.ariaLabel=label;button.textContent=glyph;toolbar.prepend(button)
@@ -185,7 +222,68 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   }
  }
 
- let paintMap,mapPending=null,lastMap=-Infinity,resume=false,zoom=false
+ const chartInteract=document.createElement('button')
+ chartInteract.id='chartInteract';chartInteract.type='button';chartInteract.setAttribute('aria-keyshortcuts','X');chartInteract.setAttribute('aria-pressed','false');chartInteract.textContent='操作地图 X'
+ ;(map.querySelector('.chart-actions')||$('mapScale').parentElement).append(chartInteract)
+ $('mapKey').textContent='大图 M';$('mapKey').title='开关大航图；飞行不停，X 交互地图'
+ plot.tabIndex=-1
+ let paintMap,mapPending=null,lastMap=-Infinity,mapRetryAt=0,resume=false,zoom=false
+ let chartInteraction=false,returnLock=false,miniMap=null,miniSource=null,miniPending=null,miniRetryAt=0,lastMini=-Infinity
+ function changeChartInput(on,restore=false){
+  on=Boolean(on&&!map.hidden)
+  if(on===chartInteraction)return
+  chartInteraction=on;map.classList.toggle('chart-interactive',on);plot.tabIndex=on?0:-1
+  chartInteract.setAttribute('aria-pressed',String(on));chartInteract.textContent=on?'退出地图 X':'操作地图 X'
+  if(on){returnLock=document.pointerLockElement===screen;unlock();releaseDrag();plot.focus({preventScroll:true})}
+  else{
+   paintMap?.releaseInput?.();const lock=returnLock;returnLock=false
+   if(restore&&view===screen){screen.focus({preventScroll:true});if(lock)capture()}
+  }
+ }
+ chartInteract.onclick=()=>changeChartInput(!chartInteraction,true)
+ const helpMap=help.querySelector('b')
+ if(helpMap?.nextSibling?.nodeName==='BR'&&helpMap.nextSibling.nextSibling?.nodeType===3)helpMap.nextSibling.nextSibling.textContent='小地图常驻 · M 大航图（继续飞行） · X 操作 / 退出航图'
+ function releaseMini(){
+  miniMap?.dispose();miniMap=miniPending=miniSource=null;miniRetryAt=0;lastMini=-Infinity;mini.hidden=true;box.classList.remove('flight-map-hud')
+ }
+ function updateMini(p,now,stamp){
+  const show=!!p&&!!world&&view===screen&&intro.hidden&&help.hidden&&!tools.hidden&&!box.classList.contains('view-only')
+  if(miniSource&&miniSource!==world)releaseMini()
+  if(mini.hidden===show)mini.hidden=!show
+  if(box.classList.contains('flight-map-hud')!==show)box.classList.toggle('flight-map-hud',show)
+  if(!show||running&&now-lastMini<125)return
+  lastMini=now
+  if(!miniMap){
+   if(miniPending||performance.now()<miniRetryAt)return
+   const token=miniPending={},source=miniSource=world
+   // The first real frame has rendered; chart import and small background
+   // never compete with launching the flight or request any new map tile.
+   requestAnimationFrame(()=>{
+    if(miniPending!==token||world!==source)return
+    import('./passage-cartography.js').then(({createFlightMinimap})=>{
+     if(miniPending!==token||world!==source)return
+     if(typeof createFlightMinimap==='function')miniMap=createFlightMinimap(miniPlot,source,{mountain:alpine,publicDetail:demo&&!localFile})
+     // A previously cached module lacks the small HUD. Keep a truthful
+     // compass until refresh; never boot the full map or pull its imagery.
+     else miniMap={draw(p,o){
+      const g=miniPlot.getContext('2d'),w=miniPlot.width,h=miniPlot.height
+      g.clearRect(0,0,w,h);g.fillStyle='#132a35';g.fillRect(0,0,w,h)
+      g.fillStyle='#e1e9e2';g.textAlign='center';g.font='11px system-ui';g.fillText('N',w/2,14)
+      g.save();g.translate(w/2,h/2);g.rotate(p.yaw);g.fillStyle='#ffe1a2';g.beginPath();g.moveTo(0,-14);g.lineTo(8,9);g.lineTo(0,5);g.lineTo(-8,9);g.closePath();g.fill();g.restore()
+      return {source:(o.schematic?'生成河谷 · ':'')+'航向示意 · 旧图层',bearing:(Math.round(p.yaw*180/Math.PI)%360+360)%360,nearby:null}
+     },dispose(){}}
+     miniPending=null;if(!miniMap){miniRetryAt=performance.now()+10000;miniText.textContent=screen.dataset.landform==='river-valley'?'生成河谷 · 旧图层不可用':'小地图暂不可用 · M 大图'}else if(!running&&render)redraw()
+    }).catch(()=>{if(miniPending===token){miniPending=null;miniRetryAt=performance.now()+5000;miniText.textContent='小地图暂不可用 · M 大图'}})
+   })
+   return
+  }
+  const schematic=screen.dataset.landform==='river-valley',target=scout?.target??null
+  let info
+  try{info=miniMap.draw(p,{wild:flockView,selected:assistId,target,span:scout?700:pilot?alpine?1200:500:2500,schematic,ms:stamp})}
+  catch{miniMap?.dispose();miniMap=null;miniRetryAt=performance.now()+10000;miniText.textContent='小地图暂不可用 · M 大图';return}
+  const label=info?info.source+' · '+String(info.bearing).padStart(3,'0')+'°'+(info.nearby==null?'':' · 同伴 '+info.nearby+'m'):schematic?'生成河谷 · 航向示意':'航向地图'
+  if(miniText.textContent!==label)miniText.textContent=label
+ }
  function scaleMap(on){
   zoom=on
   $('mapScale').setAttribute('aria-pressed',String(on))
@@ -207,15 +305,12 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   const text=(scout&&pilot?scout.guide(pilot):pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失')+' ｜ '+$('insetPlot').dataset.mapSource+(view===screen&&screen.dataset.landform==='river-valley'?' ｜ 原地理底图，非生成河谷':'')
   if($('insetText').textContent!==text)$('insetText').textContent=text
  }
- function releaseMap(){paintMap?.dispose();mapPending=paintMap=null;$('insetAttribution').hidden=true}
+ function releaseMap(){changeChartInput(false);paintMap?.dispose();mapPending=paintMap=null;mapRetryAt=0;$('insetAttribution').hidden=true;releaseMini()}
  $('chartIn').onclick=()=>paintMap?.zoom(.55);$('chartOut').onclick=()=>paintMap?.zoom(1/.55)
- function setMap(on){
-  if(on){unlock();clearKeys()}else if(!paintMap)mapPending=null;map.hidden=!on
-  $('mapKey').setAttribute('aria-expanded',String(on))
-  if(on){
-
-   updateMap(pilot||route.at(ms),ms,Infinity)
-  }
+ function setMap(on,restore=false){
+  if(!on){changeChartInput(false,restore);if(!paintMap)mapPending=null}
+  map.hidden=!on;$('mapKey').setAttribute('aria-expanded',String(on))
+  if(on){mapRetryAt=0;if(view!==screen)changeChartInput(true);updateMap(pilot||route.at(ms),ms,Infinity)}
  }
  function updateMap(p,stamp,now){
   if(map.hidden||running&&now-lastMap<100)return
@@ -225,13 +320,13 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    // Device handoff briefly has no world; the redraw on recovery retries without another M press.
    const source=world
    if(!source){$('insetText').textContent='等待飞行画面恢复后绘制航图…';return}
-   if(!mapPending){const token=mapPending={};$('insetText').textContent='正在绘制航图…'
+   if(!mapPending&&performance.now()>=mapRetryAt){const token=mapPending={};$('insetText').textContent='正在绘制航图…'
     import('./passage-cartography.js').then(({createChart})=>mapPending===token?createChart(el,points,route,source,{mountain:alpine,publicDetail:demo&&!localFile,onChange:scaleMap,inset:true,expedition:()=>scout}):null).then(chart=>{
      if(!chart)return
      if(mapPending!==token){chart.dispose();return}
      paintMap=chart;mapPending=null;const pos=pilot||route.at(ms);if(map.hidden)return
      chart.draw(pos,ms);if(zoom)chart.focus(true);updateCaption(pos)
-    },()=>{if(mapPending===token){$('insetText').textContent='航图模块未载入，重新打开可重试。'}})
+    },()=>{if(mapPending===token){mapPending=null;mapRetryAt=performance.now()+5000;$('insetText').textContent='航图模块未载入，重新打开可重试。'}})
    }return
   }
   paintMap.draw(p,stamp)
@@ -258,7 +353,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   resume=false;setHelp(false);setMap(false)
   tools.hidden=true;releaseMap();scaleMap(false)
  }
- $('mapKey').onclick=()=>{setHelp(false);setMap(map.hidden);(map.hidden?view:plot).focus({preventScroll:true})}
+ $('mapKey').onclick=()=>{setHelp(false);setMap(map.hidden,true);if(!chartInteraction&&view===screen)screen.focus({preventScroll:true})}
  $('helpKey').onclick=()=>setHelp(help.hidden)
  $('helpClose').onclick=()=>setHelp(false)
  $('resetView').onclick=()=>{setHelp(false);preset=-1;shot.click()}
@@ -385,7 +480,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    if(scout&&pilot)scout.step(p,world?.studyClasses,simDt,demo&&view===screen,pitch,world?.flockGround)
    if(album.requested){
     const trip=scout,proof=trip?.photo()
-    if(trip&&!trip.done&&(!proof||!map.hidden||!help.hidden)){album.decline(trip.frameHint||'还未到观察点')}else{
+    if(trip&&!trip.done&&(!proof||!help.hidden)){album.decline(trip.frameHint||'还未到观察点')}else{
     const kind=(p.sceneHabitat?"生成河谷 · 手飞模拟":pilot?"自由飞行模拟":demo?(alpine?'塔特拉教学模拟':'教学模拟'):'本地定位回放')+' · '+(view===screen?'三维示意':'航图估算')+' · 非实拍'
     // 只恢复观察模式；游戏进度与体力不可被照片倒带。
     album.record(view,pilot?p.ms:stamp,proof?'里萨寻径 · '+proof.label+' · 游戏留影（非实拍）':kind,playingGame||pilot?null:{side,pitch,range,low,descent,escort:companions},proof?()=>{if(trip===scout){trip.save(proof);redraw()}}:null)
@@ -405,12 +500,13 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
    }else {delete screen.dataset.flight;delete screen.dataset.stopover;if(scout)scout.step(null,null,0,false,0)}
    if(view===screen)screen.dataset.camera=[side,pitch,range].map(v=>v.toFixed(3)).join(',')
+   updateMini(p,now,stamp)
    if(panel){
     const label=ms===end?(demo?'模拟结束':'记录结束 · 未确认降落'):Math.abs(p.bank)>.35?'改变航向':p.effort>.32?'高度上升':p.effort<-.32?'高度下降':cover==='水面'?'经过水面':p.sun.up<-.1?'夜航':p.sun.up<0?'曙暮光':'日照'
     status.textContent=(companions?screen.dataset.wind+" · ":"")+label+'　/　'+cover+'　·　'+(demo?'模拟':p.observed?'实测点':'球面估算')+(demo&&view===screen&&screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
     $('passageDistance').textContent=p.km.toFixed(1)+' / '+route.km.toFixed(1)+' km　'+(p.speed==null?'':p.speed.toFixed(1)+' km/h 段均地速')
    }
-  }else{if(album.requested)album.record(null);status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}
+  }else{updateMini(null,now,stamp);if(album.requested)album.record(null);status.textContent='缺少记录 · 不补画航迹';$('passageDistance').textContent=''}
   const encounter=notes.findLast(n=>n.ms<=ms)
   $('passageNote').textContent=p&&encounter&&ms-encounter.ms<1500000?new Date(encounter.ms).toISOString().slice(11,16)+' UTC · '+encounter.note:''
   slider.value=ms-start
@@ -470,7 +566,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   if(!running)redraw()
  }
  let wasDrag=false,wasTouch=false,wasLocked=false,releasedAt=-Infinity,releasingUI=false,captureAt=-Infinity
- function capture(){captureAt=performance.now();if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||!matchMedia('(pointer:fine)').matches)return;try{screen.requestPointerLock?.()?.catch?.(()=>{})}catch{}}
+ function capture(){captureAt=performance.now();if(!intro.hidden||!help.hidden||chartInteraction||view!==screen||!matchMedia('(pointer:fine)').matches)return;try{screen.requestPointerLock?.()?.catch?.(()=>{})}catch{}}
  function unlock(){if(document.pointerLockElement===screen){releasingUI=true;document.exitPointerLock?.()}}
  document.addEventListener('pointerlockchange',()=>{
   const locked=document.pointerLockElement===screen
@@ -479,7 +575,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   wasLocked=locked;drag=null
  })
  screen.onclick=e=>{
-  autoSound(e);if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||e.detail!==1||wasDrag||wasTouch||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
+  autoSound(e);if(!intro.hidden||!help.hidden||chartInteraction||view!==screen||e.detail!==1||wasDrag||wasTouch||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
   // Unlocked drag works where keyboard-/click-requested pointer capture is unavailable.
   capture()
  }
@@ -496,7 +592,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   redraw()
  }
  const padDown=()=>[...pads.values()].some(p=>p.ids.size)
- const tapAllowed=()=>pilot&&view===screen&&intro.hidden&&help.hidden&&map.hidden&&ms!==end&&!padDown()
+ const tapAllowed=()=>pilot&&view===screen&&intro.hidden&&help.hidden&&ms!==end&&!padDown()
  screen.onpointerdown=e=>{
   // The first contact on the canvas owns the view, even when a pad finger is primary.
   if(drag||e.button!==0||document.pointerLockElement===screen)return
@@ -510,7 +606,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   if(tap){e.preventDefault();toggleFollow()}
  }
  screen.onpointermove=e=>{
-  if(!intro.hidden||!help.hidden||!map.hidden)return
+  if(!intro.hidden||!help.hidden)return
   // A cursor warped to the centre on entry may report its entire previous screen offset as movement.
   if(document.pointerLockElement===screen){if(e.pointerType!=='mouse')return;if(performance.now()-captureAt<150&&(Math.abs(e.movementX)>screen.clientWidth*.1||Math.abs(e.movementY)>screen.clientHeight*.1))return;moveSight(e.movementX,e.movementY);return}
   if(drag?.id!==e.pointerId)return
@@ -533,13 +629,15 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   e.stopPropagation()
   if(recovering||!intro.hidden||!render||e.ctrlKey||e.metaKey||e.isComposing)return
   const key=e.code,act=fn=>{e.preventDefault();fn()}
-  if(key==='Escape'&&(!help.hidden||!map.hidden)){act(()=>{if(!help.hidden)setHelp(false);else{setMap(false);view.focus()}});return}
+  if(key==='Escape'&&(!help.hidden||!map.hidden)){act(()=>{if(!help.hidden)setHelp(false);else{setMap(false,true);view.focus()}});return}
   if(e.target.matches('input,select,textarea,[contenteditable=true]'))return
-  if(help.hidden&&map.hidden&&(key==='AltLeft'||key==='AltRight')&&pilot){act(()=>{if(!freelook()){priorAim=driveAim;freeAz=lastBearing+rig.camera.side;freePitch=rig.camera.pitch}held.add(key)});return}
+  if(help.hidden&&(key==='AltLeft'||key==='AltRight')&&pilot){act(()=>{if(!freelook()){priorAim=driveAim;freeAz=lastBearing+rig.camera.side;freePitch=rig.camera.pitch}held.add(key)});return}
   if((key==='Slash'||key==='F1')&&!e.repeat){act(()=>$('helpKey').click());return}
   if(!help.hidden)return
   if(key==='KeyM'&&!e.repeat&&ms!==end){act(()=>$('mapKey').click());return}
-  if(!map.hidden)return // chart handles its own arrows / +/- / Home; never steer the bird underneath.
+  if(key==='KeyX'&&!e.repeat&&!map.hidden){act(()=>changeChartInput(!chartInteraction,true));return}
+  // An explicitly focused chart owns its own arrow/+/-/Home events.
+  // A visible map never owns the player's flight, reticle or camera.
   if((key==='Enter'||key==='NumpadEnter')&&view===screen&&e.target===screen&&!e.repeat){act(()=>{autoSound(e);capture()});return}
   const walking=['Space','ShiftLeft','ShiftRight','KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(key)
   if(e.altKey&&key.startsWith('Arrow')&&view===screen){act(()=>moveSight((key==='ArrowRight'?1:key==='ArrowLeft'?-1:0)*screen.clientWidth*.027,(key==='ArrowDown'?1:key==='ArrowUp'?-1:0)*screen.clientHeight*.036));return}
