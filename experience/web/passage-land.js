@@ -348,7 +348,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
  un.grassPhase={value:new T.Vector3()};un.grassFlow={value:new T.Vector2()}
  un.sedgeSeason={value:0};un.meadowMonth??={value:-2};un.meadowScreen??={value:360}
  const vertex=(wet=false)=>`
-  ${wet?'uniform float sedgeSeason;':''}
+  ${wet?'uniform float sedgeSeason;uniform float meadowScreen;attribute vec4 sedgeEdge;':''}
   ${!wet&&!alpine?swardOptics+'attribute vec4 swardBlade;uniform sampler2D fieldOptics;uniform vec4 landRect;uniform float opticalReady,landGrade;':''}
   ${alpine?'uniform float meadowMonth,meadowScreen;uniform vec3 herbDirect;':''}
   attribute vec2 plot;
@@ -480,7 +480,21 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
     pigment*=1.-.55*textureLod(contact,offset,0.).r*lowPass;
    }
    vec3 xyz=vec3(dot(en,vec2(heading.y,-heading.x)),y,-dot(en,heading));
-   gl_Position=projectionMatrix*viewMatrix*vec4(xyz,1.);
+   gl_Position=projectionMatrix*viewMatrix*vec4(xyz,1.);${wet?`
+   // Preserve the ribbon's centre, depth, original width and reed-tip colour.
+   // Extend only its raster footprint by at most one pixel so an unresolved blade
+   // is not alternately represented as one solid pixel and then no pixel at all.
+   vec2 de=mat2(axis,vec2(-axis.y,axis.x))*sedgeEdge.xz*(.79+.67*cluster+.25*seed.r);
+   vec3 dv=vec3(dot(de,vec2(heading.y,-heading.x)),sedgeEdge.y*vigor*cover,-dot(de,heading));
+   vec4 delta=projectionMatrix*(viewMatrix*vec4(dv,0.));
+   float w=max(.08,gl_Position.w);
+   vec2 edge=delta.xy-gl_Position.xy*(delta.w/w);
+   float px=length(edge*vec2(projectionMatrix[1][1]/projectionMatrix[0][0],1.))*(meadowScreen/w);
+   float spread=1.+min(128.,1./max(.001,px));
+   gl_Position.xy+=edge*(spread-1.);
+   // Interpolate widths in pixels, not inverse widths: both taper to zero at the tip.
+   sprayUV=vec3(.5*px*spread*sedgeEdge.w,.5*px,0.);
+   `:''}
   }`
  const grassFragment=`varying vec3 pigment;varying vec3 sprayUV;
  void main(){
@@ -515,10 +529,10 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
  }
 
  // A clump is a visual proxy for a family of filamentous wetland plants; no measured species or height is claimed.
- // Small clusters of tapered bent blades terminate at different heights. No textured billboards or alpha fill.
+ // Small clusters of tapered bent blades terminate at different heights. No textured billboards. Edge coverage is resolved from the original physical width.
  function wetBlades(){
-  const vs=[],org=[],ids=[],used=new Map(),noise=i=>{const v=Math.sin(i*91.43+2.18)*18484.35;return v-Math.floor(v)};
-  const tri=(a,b,c,tag)=>{for(const v of [a,b,c]){let i=used.get(v);if(i===undefined){i=org.length;used.set(v,i);org.push(tag);vs.push(...v)}ids.push(i)}};
+  const vs=[],org=[],edges=[],ids=[],used=new Map(),noise=i=>{const v=Math.sin(i*91.43+2.18)*18484.35;return v-Math.floor(v)};
+  const tri=(a,b,c,tag)=>{for(const v of [a,b,c]){let i=used.get(v);if(i===undefined){i=org.length;used.set(v,i);org.push(tag);vs.push(v[0],v[1],v[2]);edges.push(v[3],v[4],v[5],v[6])}ids.push(i)}};
   // Five basal groups interleave. Each long blade first rises and then sweeps
   // sideways to an irregular narrow tip. Short blades protect the roots without solid caps.
   for(let i=0;i<26;i++){
@@ -529,12 +543,29 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
    const v=(reach,span,y)=>[x+dx*reach+sx*span,y,z+dz*reach+sz*span];
    const l=v(0,-w,-.025),u=v(0,w,-.025),m=v(r*.31,-w*.62,h*.85),n=v(r*.38,w*.53,h*.88);
    const tip=v(r,(noise(i+30)-.5)*.16,h*(.66+.53*noise(i+82))); const col=-1-(i%16)/16;
+   for(const [a,b] of [[l,u],[m,n]]){const dx=(a[0]-b[0])/2,dy=(a[1]-b[1])/2,dz=(a[2]-b[2])/2;a.push(dx,dy,dz,-1);b.push(-dx,-dy,-dz,1)}
+   tip.push(0,0,0,0);
    if(tall){tri(l,u,m,col);tri(u,n,m,col);tri(m,n,tip,col)}
    else {tri(l,u,m,col);tri(u,tip,m,col)}
   }
   const g=new T.InstancedBufferGeometry(),xy=new Float32Array((side/2)**2*2),attr=new T.InstancedBufferAttribute(xy,2).setUsage(T.DynamicDrawUsage);g.setIndex(ids);
   g.setAttribute('position',new T.Float32BufferAttribute(vs,3));g.setAttribute('organ',new T.Float32BufferAttribute(org,1));g.setAttribute('plot',attr);g.instanceCount=0;
-  const m=surface(g,vertex(true),grassFragment,grassMesh.renderOrder);grassMesh.add(m);return {m,g,xy,attr}
+  g.setAttribute('sedgeEdge',new T.Float32BufferAttribute(edges,4));
+  // Convolve the *original* opaque width with a pixel box. A thick, resolved
+  // interior is still opaque. A 1/4-pixel blade gives fractional coverage
+  // against the actual lit terrain instead of a fixed replacement colour.
+  const wetFragment=`varying vec3 pigment;varying vec3 sprayUV;
+   void main(){float x=sprayUV.x,d=max(.0001,fwidth(x)),r=sprayUV.y;
+    float a=clamp((min(x+.5*d,r)-max(x-.5*d,-r))/d,0.,1.);
+    if(a<.008)discard;
+    gl_FragColor=vec4(pigment,a);
+    #include <colorspace_fragment>
+   }`;
+  const m=surface(g,vertex(true),wetFragment,grassMesh.renderOrder);
+  // The opaque ground, trunks and birds retain depth. Only this sedge mesh
+  // blends, double-sided, in one draw (Three otherwise dispatches both sides).
+  m.material.transparent=true;m.material.forceSinglePass=true;m.material.depthWrite=false;
+  grassMesh.add(m);return {m,g,xy,attr}
  }
  return (dt,weather)=>{
   geom.instanceCount=un.eyeAGL.value<55&&weather?side*side:0
