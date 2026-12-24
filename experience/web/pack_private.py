@@ -84,6 +84,7 @@ if terrain_args:
         maps['forestThicket']=uri((web/'riisa-thicket.bin.gz').read_bytes(),'application/gzip')
         for patch in ('pool','bend'):
             maps[patch+'Relief']=uri((web/('riisa-'+patch+'-1m.bin.gz')).read_bytes(),'application/gzip')
+    if public and k=='koeru':maps['koeruCropRoot']=uri((web/'koeru-crop-root.bin.gz').read_bytes(),'application/gzip')
     if public and k=='tatra':maps['tatraHabitat']=uri((web/'tatra-cover-2021.bin.gz').read_bytes(),'application/gzip')
     if public and k=='riisa':maps['rootBedMaterial']=uri((web/'riisa-forest-duff.webp').read_bytes(),'image/webp')
     if canopy_detail:

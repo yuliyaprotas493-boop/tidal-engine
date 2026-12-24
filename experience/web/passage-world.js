@@ -21,7 +21,8 @@ import {contactShadows,townLots,flightBudget,flightResolution,flightPixelRelief,
 import {readStemRows} from './tree-sites.mjs'
 import * as forestQueries from './forest-pilot.mjs'
 import {forestSafety,makeTreeSweep} from './forest-pilot.mjs'
-import {riisaStudyCover} from './study-cover.mjs'
+import * as studyModules from './study-cover.mjs'
+const {riisaStudyCover}=studyModules
 import {studyHabitatGLSL,studyGroveGLSL} from './study-habitat.mjs'
 import {standSurvey,STAND} from './stand-survey.mjs'
 import * as woodlandOptics from './passage-woodland.js'
@@ -1504,6 +1505,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  grainMap.generateMipmaps=true;grainMap.needsUpdate=true
  const mapReady=()=>canvas.dispatchEvent(new Event('tidal-survey-ready'));
  const study=riisaStudyCover(T,publicTeaching&&!alpine,mapReady,cpu?.classes,canvas);
+ const cropVeto=studyModules.koeruCropVeto?.(publicTeaching&&!alpine&&!valleyActive,mapReady);
+ let cropReady=false;
  const canopy=publicTeaching&&!alpine?standSurvey(true,mapReady,undefined,undefined,cpu?.stand):null
  const studyAt=(u,v)=>study.sample(15+18*u,51+9*v);
  const mappedCover=(u,v)=>studyAt(u,v)||nearby.objectAt(u,v);
@@ -1720,8 +1723,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
  const dryValley=valleyActive?valleyTerrain.dryRavineRoots?.(valleyFrame,grain):null
- const grassAt=(u,v)=>{if(alpine){const k=alpCover.sample(u,v);if(un.tatraReady.value&&un.meadowMonth.value>=0){const fine=landModules.meadowGrass?.(u,v,k);if(fine!=null)return fine}return (k>>>12)>=9;}const native=studyAt(u,v),k=native||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:native===30?30:1):0}
- const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)+':'+(street.rootRevision||0),()=>survey.bogRoots,alpine?(u,v)=>survey.sample(u,v,0):null,cloudDirectRatio):null
+ const grassAt=(u,v)=>{if(alpine){const k=alpCover.sample(u,v);if(un.tatraReady.value&&un.meadowMonth.value>=0){const fine=landModules.meadowGrass?.(u,v,k);if(fine!=null)return fine}return (k>>>12)>=9;}const native=studyAt(u,v),k=native||nearby.sample(u,v);if(!native&&k===30&&cropReady&&cropVeto.test(u,v))return 0;return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:native===30?30:1):0}
+ const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)+':'+(street.rootRevision||0)+':'+cropReady,()=>survey.bogRoots,alpine?(u,v)=>survey.sample(u,v,0):null,cloudDirectRatio):null
  const straw=publicTeaching&&!alpine?landModules.grassOptics?.(T,un,grainMap,globalThis.maps,()=>{canvas.dataset.sward='straw-256';mapReady()}):null;
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
@@ -2008,6 +2011,10 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
   un.swardPhase.value.set((un.origin.value.x*1120000)%2048,(un.origin.value.y*1000000)%2048,(un.origin.value.x*1120000/.49)%512,(un.origin.value.y*1000000/.49)%512);
+  if(cropVeto){
+   const ready=cropVeto.update(p.lon,p.lat,un.eyeAGL.value,canvas.dataset.landResponse==='koeru-material')
+   if(ready!==cropReady){cropReady=ready;if(ready)canvas.dataset.koeruCropVeto='etak-interior';else delete canvas.dataset.koeruCropVeto}
+  }
   if(straw&&un.eyeAGL.value<180&&canvas.dataset.landResponse==='riisa-material')straw.request();
   alpCover.update(p.lon,p.lat);un.meadowScreen.value=canvas.height;un.meadowMonth.value=alpine&&weather&&un.eyeAGL.value<90&&((Math.abs(p.lat-49.24567)<.0052&&Math.abs(p.lon-20.00634)<.0066)||(Math.abs(p.lat-49.21542)<.0069&&Math.abs(p.lon-20.1024)<.0080))?(weather.monthUTC===8?1:weather.monthUTC===7?.42:0):-2;turf?.(dt,weather)
   localCloud(weather,day);
@@ -2166,7 +2173,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,
   dispose(){
   disposed=true;thicketDead=true;thicketAbort?.abort();thicket?.dispose();walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();trees.disposePines?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();straw?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
-  contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
+  contact.dispose();street.dispose();nearby.dispose();study.dispose();cropVeto?.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
   for(const t of [dem,materials,woodland,grainMap,biomes,mask])t?.dispose()

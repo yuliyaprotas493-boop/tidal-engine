@@ -93,5 +93,43 @@ export function riisaStudyCover(T,publicTeaching,onStaged,handoff=null,canvas=nu
   dispose(){canvas?.removeEventListener?.('webglcontextlost',invalidateGPU);state.dispose();none.dispose()}}
 }
 
+
+// Contemporary public Koeru: one-bit conservative interior arable veto, CPU only.
+// Zero is no decision, never "no vegetation". No scientific classification,
+// positive grass, Riisa study texture, shader, native GPU or collision changes.
+const KOERU_CROP=Object.freeze({west:25.974,south:58.946,east:26.057,north:59.013,width:960,height:1472})
+const CROP_BYTES=KOERU_CROP.width*KOERU_CROP.height/8
+export function koeruCropCell(u,v){
+ const x=(15+18*u-KOERU_CROP.west)/(KOERU_CROP.east-KOERU_CROP.west),
+ y=(KOERU_CROP.north-(51+9*v))/(KOERU_CROP.north-KOERU_CROP.south);
+ return x>=0&&x<1&&y>=0&&y<1?Math.floor(y*KOERU_CROP.height)*KOERU_CROP.width+Math.floor(x*KOERU_CROP.width):-1
+}
+export function koeruCropVeto(enabled,onStaged){
+ const embedded=globalThis.maps?.koeruCropRoot
+ if(!enabled||typeof DecompressionStream!=='function'||!globalThis.crypto?.subtle||
+  (!embedded&&(globalThis.maps||!/^https?:/.test(import.meta.url))))return null
+ const s=KOERU_CROP,near=(lon,lat,m)=>lon>=s.west-m/57280&&lon<=s.east+m/57280&&lat>=s.south-m/111320&&lat<=s.north+m/111320
+ const state=studyLoader(true,async signal=>{
+  const r=await fetch(embedded||new URL('./koeru-crop-root.bin.gz',import.meta.url),{signal,credentials:'omit',referrerPolicy:'no-referrer'})
+  if(!r.ok||!r.body)throw Error('Crop root unavailable')
+  const raw=new Uint8Array(CROP_BYTES),reader=r.body.pipeThrough(new DecompressionStream('gzip')).getReader();let written=0
+  try{
+   for(;;){const {value,done}=await reader.read();if(done)break
+    if(value.byteLength>CROP_BYTES-written){await reader.cancel();throw Error('Oversized crop root')}
+    raw.set(value,written);written+=value.byteLength
+   }
+  }finally{reader.releaseLock()}
+  if(written!==CROP_BYTES||Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),v=>v.toString(16).padStart(2,'0')).join('')!=='27bff48278e50ca15e1aad830b8525e93dbd5e516ad6ec8b8304de459f4f6392')throw Error('Invalid crop root')
+  return raw
+ },()=>{},undefined,onStaged,{size:CROP_BYTES,near,cell:()=>-1})
+ return {update(lon,lat,agl,mapped){
+   state.update(lon,lat,mapped?agl:NaN)
+   return state.classes!==null
+  },test(u,v){
+   const i=koeruCropCell(u,v),data=state.classes
+   return Boolean(data&&i>=0&&(data[i>>3]&(1<<(i&7))))
+  },dispose:state.dispose}
+}
+
 // CPU chart and 3-D teaching scene share the validated categorical decoder.
 export {imageClasses as readStudyClasses}
