@@ -128,7 +128,60 @@ export function canopyChannel(grain){
  return data
 }
 
+// Field codes and original crown/noise bytes never pass through an image decoder.
+// Only a small photographic analogue of fine straw relief is decoded; no site
+// image, geographic claim or simulated plant position is inferred from it.
+export function packGrassOptics(rg,detail,n){
+ if(!(rg instanceof Uint8Array)||rg.length!==2*512*512||n!==256||detail.length!==4*n*n)throw Error('bad grass microstructure');
+ const out=new Uint8Array(512*512*4);
+ for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+  const i=y*512+x,j=4*((y&255)*n+(x&255));
+  out[4*i]=rg[2*i];out[4*i+1]=rg[2*i+1];out[4*i+2]=detail[j];out[4*i+3]=255;
+ }return out;
+}
+export function grassOptics(T,uniforms,original,packed,ready){
+ let live=null,busy=false,dead=false,retry=0,controller=null;
+ return {request(){
+  if(live||busy||dead||performance.now()<retry||packed&&!packed.swardRelief)return;
+  busy=true; controller=new AbortController();
+  (async()=>{
+   const url=packed?.swardRelief||new URL('riisa-sward-relief.webp',import.meta.url);
+   const res=await fetch(url,{signal:controller.signal});if(!res.ok)throw Error('stray grass response');
+   const bitmap=await createImageBitmap(await res.blob());
+   let bytes;
+   try{if(bitmap.width!==256||bitmap.height!==256)throw Error('unexpected grass size');
+    const c=document.createElement('canvas');c.width=c.height=256;
+    const ctx=c.getContext('2d');ctx.drawImage(bitmap,0,0);bytes=ctx.getImageData(0,0,256,256).data;
+   }finally{bitmap.close()}
+   if(dead)return;
+   const tex=new T.DataTexture(packGrassOptics(original.image.data,bytes,256),512,512,T.RGBAFormat);
+   tex.wrapS=original.wrapS;tex.wrapT=original.wrapT;tex.magFilter=original.magFilter;tex.minFilter=original.minFilter;
+   tex.anisotropy=original.anisotropy;tex.generateMipmaps=true;tex.needsUpdate=true;
+   live=tex;uniforms.grainMap.value=tex;uniforms.swardReady.value=1;original.dispose();ready();
+  })().catch(()=>{retry=performance.now()+90000}).finally(()=>{busy=false});
+ },dispose(){dead=true;controller?.abort();if(live){live.dispose();uniforms.grainMap.value=original}uniforms.swardReady.value=0}};
+}
+
+// Matte stubble and erect blades describe one public grassland material.
+// The two spatial shapes are porous tussocks and broader flattened straw, not
+// individual geolocated plants. Coordinates repeat exactly after 2048 m.
+const swardOptics=`
+uniform vec4 swardPhase;uniform float swardReady;
+vec2 swardMassUV(vec2 m){return mat2(4.,1.,-2.,3.)*m/2048.;}
+vec3 swardFiber(vec3 base,float mass,float dry){
+ // Polish a stalk out of its own ground reflectance. Broad hue and exposure
+ // come from the surveyed surface, not a green/brown random field.
+ float luma=dot(base,vec3(.23,.69,.08));
+ // A grass shoot intercepts overhead light differently from its flat, measured
+ // substrate: lower the gold return, preserving actual meter-scale variation.
+ vec3 khaki=mix(vec3(.75,1.06,.54),vec3(1.13,.975,.66),clamp(.19+.59*dry-.13*(mass-.5),0.,1.));
+ vec3 surface=mix(base,khaki*(.054+.68*luma),.69);
+ return surface;
+
+}
+`
 export const landForms=`
+${swardOptics}
  // Distances here are geographic; camera yaw, roll and altitude do not drag
  // the planting direction, lighting pattern or grain through a field.
  float landBand(float stepKm,float footprint){
@@ -233,6 +286,26 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
  geom.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
  geom.setAttribute('organ',new T.Float32BufferAttribute(traits,1))
  geom.instanceCount=0
+ // Optional geometry channel reuses the existing 16 triangles per dry clump.
+ // Five curved leaves fold outward at unequal heights; one low straw lies almost flat.
+ // Other habitats use the original geometry and flower traits without alteration.
+ if(!alpine){
+  const blade=[],org=(p,t)=>blade.push(...p,t);
+  // These are five separately leaning *sheaves*, not five oversized blades.
+  // Their narrow roots converge; the silhouette opens into curved, split stems.
+  const make=(a,x,z,w,h,l,drop,id)=>{
+   const dx=Math.cos(a),dz=Math.sin(a),c=(r,k,y)=>[x+r*dx-k*dz,y,z+r*dz+k*dx];
+   const p=c(0,-w*.28,-.012),q=c(0,w*.28,-.014),v=c(l*.31,-w,h*.70),u=c(l*.45,w*.85,h*.81),t=c(l,w*.21,h*drop);
+   for(const [pt,t0] of [[p,0],[q,0],[v,.56],[q,0],[u,.63],[v,.56],[v,.56],[u,.63],[t,1]])org(pt,id+t0*.9);
+  };
+  make(-.27,-.036,.004,.09,.280,.225,.70,0);
+  make(1.66,-.019,.009,.072,.343,.206,.97,1);
+  make(3.41,-.028,.022,.086,.221,.246,.43,2);
+  make(4.72,.062,-.061,.070,.162,.183,.51,3);
+  make(2.62,.048,-.053,.076,.225,.175,.86,4);
+  org([.052,-.015,.079],5);org([.019,-.015,.101],5);org([.214,.049,.226],5.9);
+  geom.setAttribute('swardBlade',new T.Float32BufferAttribute(blade,4));
+ }
  const side=166,step=.49
  const offsets=new Float32Array(side*side*2)
  const tiles=new T.InstancedBufferAttribute(offsets,2).setUsage(T.DynamicDrawUsage)
@@ -276,14 +349,16 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
  un.sedgeSeason={value:0};un.meadowMonth??={value:-2};un.meadowScreen??={value:360}
  const vertex=(wet=false)=>`
   ${wet?'uniform float sedgeSeason;':''}
+  ${!wet&&!alpine?swardOptics+'attribute vec4 swardBlade;uniform sampler2D fieldOptics;uniform vec4 landRect;uniform float opticalReady,landGrade;':''}
   ${alpine?'uniform float meadowMonth,meadowScreen;uniform vec3 herbDirect;':''}
   attribute vec2 plot;
   attribute float organ;
   uniform vec3 grassPhase;
   uniform vec2 grassFlow;
-  varying vec3 pigment;
+  varying vec3 pigment; varying vec3 sprayUV;
   void main(){
-   vec2 cell=floor(grassPhase.xy+heading*32.)+${alpine?'vec2(floor(plot.x),plot.y)':'plot'};
+   sprayUV=vec3(0.,0.,-1.);
+   vec2 cell=floor(grassPhase.xy+heading*32.)+${alpine?'vec2(floor(plot.x),plot.y)':!wet?'vec2(floor(plot.x),plot.y)':'plot'};
    vec2 texUV=(mod(cell,512.)+.5)/512.;
    vec2 seed=textureLod(grainMap,texUV,0.).rg;
    float angle=6.283185*seed.r;
@@ -311,6 +386,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
    `}
    float group=textureLod(grainMap,texUV+vec2(.196,.453),0.).r;
    bool bloom=organ>1.;
+   ${!wet&&!alpine?'bool riisaGrass=fract(plot.x)>.20;if(riisaGrass)bloom=false;':''}
    float thinning=textureLod(grainMap,texUV+vec2(.376,.154),0.).r;
    if(cover<.038||thinning>cover||(bloom&&(group>.029+.27*smoothstep(.29,.70,cluster)||dist>49.))){
     gl_Position=vec4(2.,2.,2.,1.);return;
@@ -358,9 +434,40 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
    vec2 gust=grassFlow*(.6+.38*sin(grassPhase.z*2.31+dot(uv,vec2(535.,127.)))+.17*sin(grassPhase.z*4.+angle));
    vec2 off=mat2(axis,vec2(-axis.y,axis.x))*position.xz${alpine?'*crownWidth':''}+gust*t*t;
    ${wet?'off*=.79+.67*cluster+.25*seed.r;':''}
+   float herbY=position.y*vigor;
+   ${!wet&&!alpine?`
+   if(riisaGrass){
+    vec2 m=swardPhase.xy+en*scaleUV*vec2(1120.,1000.);
+    float mass=textureLod(grainMap,swardMassUV(m),0.).r;
+    // Less visual cover is needed from explicit silhouettes once the unresolved bed
+    // carries their population. No change to the existing CPU visibility/ground data.
+    if(group>mix(.32,.77,mass)){gl_Position=vec4(2.,2.,2.,1.);return;}
+    float id=floor(swardBlade.w),leaf=fract(swardBlade.w)/.9;
+    // A few tall, loose clumps interrupt shorter sward; a whole clump crosses
+    // several Auto framebuffer pixels even when no individual stalk is resolvable.
+    float stand=.33*mass+.67*seed.g;
+    float form=.37+1.04*smoothstep(.44,.75,stand)+.14*seed.r;
+    if(id<5.){
+     int k=gl_VertexID%9;
+     float lateral=k==0||k==2||k==5||k==6?0.:k==8?.60:1.;
+     sprayUV=vec3(lateral,leaf,seed.r+id*.17);
+    }
+    vec2 bend=grassFlow*(.10+.16*seed.r)*leaf*leaf;
+    off=mat2(axis,vec2(-axis.y,axis.x))*swardBlade.xz*(.62+.66*form)+bend;
+    herbY=swardBlade.y*form;
+    vec2 fieldUV=(st-landRect.xy)*landRect.zw;vec3 base=vec3(.177,.159,.102);
+    if(landGrade>1.5&&opticalReady>.001&&all(greaterThan(fieldUV,vec2(0.)))&&all(lessThan(fieldUV,vec2(1.)))){
+     vec3 coeff=textureLod(fieldOptics,fieldUV,0.).rgb;
+     vec3 localBase=coeff*coeff*mix(vec3(.89,1.04,.91),vec3(1.16,1.02,.89),smoothstep(.019,.117,coeff.r-coeff.b));
+     base=mix(base,localBase,opticalReady);
+    }
+    vec3 blade=swardFiber(base,mass,.34+.42*seed.g+.047*id);
+    float facet=abs(dot(axis,world(vec2(sun.x,-sun.z))));
+    pigment=blade*(.44+.63*leaf+.32*leaf*facet*daylight);
+   }`:''}
    en+=off;
-   float y=ground-eye+position.y*vigor*cover-.03*(1.-cover);
-   pigment*=mix(vec3(.095,.163,.23),vec3(.88,.93,.83),daylight)*(.67+.38*cluster);
+   float y=ground-eye+herbY*cover-.03*(1.-cover);
+   pigment*=mix(vec3(.095,.163,.23),vec3(.88,.93,.83),daylight)*(${!wet&&!alpine?'riisaGrass?.96:':''}(.67+.38*cluster));
    ${wet?`
     float yr=clamp(position.y*2.4,0.,1.);vec2 face=mat2(axis,vec2(-axis.y,axis.x))*normalize(position.xz+vec2(.001));
     vec2 light=world(vec2(sun.x,-sun.z));float nd=.41+.38*abs(dot(face,light));
@@ -375,9 +482,22 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
    vec3 xyz=vec3(dot(en,vec2(heading.y,-heading.x)),y,-dot(en,heading));
    gl_Position=projectionMatrix*viewMatrix*vec4(xyz,1.);
   }`
- const grassFragment=`varying vec3 pigment;
+ const grassFragment=`varying vec3 pigment;varying vec3 sprayUV;
  void main(){
-  gl_FragColor=vec4(pigment,1.);
+  vec3 result=pigment;
+  if(sprayUV.z>=0.){
+   // Coverage of a small fan of parallel culms: thick at the basal sheath,
+   // open at the tip. Integrate analytically into the projected pixel rather
+   // than drawing the individual fingers as fully opaque squares at distance.
+   float y=sprayUV.y;
+   float s=sprayUV.x*(3.3+1.8*fract(sprayUV.z*7.13))+.32*y*y+.21*sin(3.7*y+sprayUV.z);
+   float fw=max(.015,fwidth(s)),width=mix(.44,.13,y);
+   float density=mix(1.-smoothstep(width-.5*fw,width+.5*fw,abs(fract(s)-.5)),
+      2.*width,smoothstep(.5,1.45,fw));
+   if(density<.22)discard;
+   result*=.85+.23*density;
+  }
+  gl_FragColor=vec4(result,1.);
   #include <colorspace_fragment>
  }`
  const grassMesh=surface(geom,vertex(),grassFragment,-1)
@@ -472,7 +592,7 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
       if(codes[c]>meadowKeep[mass])continue;
      }
      if(habitat===90&&!(fringe&&fringe((cx+i+.5)*step/dx,v))){if(((cx+i)&1)||((cy+j)&1))continue;if(!sedge)sedge=wetBlades();sedge.xy[sedgeCount++]=i;sedge.xy[sedgeCount++]=j;continue}
-     offsets[at++]=i+(token&&(habitat===91||habitat===92)?ridge.packed((cx+i+.5)*step,(cy+j+.5)*step):0);offsets[at++]=j
+     offsets[at++]=i+(token&&(habitat===91||habitat===92)?ridge.packed((cx+i+.5)*step,(cy+j+.5)*step):(!alpine&&habitat===30?.25:0));offsets[at++]=j
     }
    }
    if(sedgeCount){sedge.attr.clearUpdateRanges();sedge.attr.addUpdateRange(0,sedgeCount);sedge.attr.needsUpdate=true}
@@ -482,9 +602,9 @@ export function understory(T,surface,un,alpine,herbage,revision,bogWindow,ridgeG
    if(fringe&&at){
     let normal=0
     for(let z=0;z<at;z+=2){
-     const i=offsets[z],j=offsets[z+1],u=(cx+i+.5)*step/dx,v=(cy+j+.5)*step/dy
+     const i=Math.floor(offsets[z]),j=offsets[z+1],u=(cx+i+.5)*step/dx,v=(cy+j+.5)*step/dy
      if(fringe(u,v)){if(!bog)bog=localBlades();bog.xy[wetCount++]=i;bog.xy[wetCount++]=j}
-     else{offsets[normal++]=i;offsets[normal++]=j}
+     else{offsets[normal++]=offsets[z];offsets[normal++]=j}
     }
     at=normal
     if(wetCount){bog.attr.clearUpdateRanges();bog.attr.addUpdateRange(0,wetCount);bog.attr.needsUpdate=true}
