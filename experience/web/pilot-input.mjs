@@ -4,6 +4,14 @@ export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v))
 export function sight(){
  let free=null,bearing=0,wanted=null,id=null,dwell=0,lost=0,intent=false
+ function observe(t,dt){
+  if(id===null)return false
+  if(!t?.visible||t.id!==id||!Number.isFinite(t.screenX)||!Number.isFinite(t.screenY)){
+   lost+=Math.max(0,Math.min(.2,dt||0));if(lost>.85){id=wanted=null;lost=dwell=0;intent=false}
+   return false
+  }
+  lost=0;return true
+ }
  return {
   get az(){return free?.az},get pitch(){return free?.pitch},restore(az,pitch,range){free={az,pitch,range};id=wanted=null;intent=false;dwell=lost=0},get target(){return id},get manual(){return !!free},
   clear(){free=null;id=wanted=null;dwell=lost=0;intent=false},
@@ -27,18 +35,16 @@ export function sight(){
    dwell+=Math.min(.20,dt);if(dwell>=.50){id=best;intent=false}
   },
   confirm(slots,cam,heading,w,h){
-   // No snapping to an unseen or simply closest bird. Only an explicit F on the actual reticle.
+   // No snapping to an unseen or simply closest bird. F and a touch tap use the same actual reticle.
    let best=null,dist=Math.max(13,Math.min(24,Math.min(w,h)*.037))
    for(const s of slots){if(!s.visible||!Number.isFinite(s.screenX)||!Number.isFinite(s.screenY))continue
     const d=Math.hypot(s.screenX*w*.5,s.screenY*h*.5);if(d<dist){dist=d;best=s.id}}
    if(best===null)return null
    free??={az:heading+cam.side,pitch:cam.pitch,range:cam.range};id=wanted=best;intent=false;dwell=lost=0;return id
   },
+  observe,
   follow(t,dt){
-   if(!free||id===null)return
-   if(!t?.visible||t.id!==id){lost+=Math.min(.2,dt);if(lost>.85){id=wanted=null;lost=dwell=0}return}
-   lost=0
-   if(!Number.isFinite(t.screenX)||!Number.isFinite(t.screenY))return
+   if(!free||!observe(t,dt))return
    // Bounded optical corrections; the player's position is never copied to the subject's position.
    const f=1-Math.exp(-3*dt)
    free.az=wrap(free.az+clamp(t.screenX*.53,-.3,.3)*f)
