@@ -275,7 +275,7 @@ export function createFlightMinimap(el,src,{mountain=false,publicDetail=false}={
   g.save();g.translate(x,y);g.strokeStyle='#0a1b24';g.lineWidth=2
   g.fillStyle=color
   if(outside){g.rotate(angle);g.beginPath();g.moveTo(0,-6);g.lineTo(4,4);g.lineTo(0,2);g.lineTo(-4,4);g.closePath();g.stroke();g.fill()}
-  else if(target||selected){g.beginPath();g.arc(0,0,Math.max(4.5,Math.min(W*.25,radius)),0,Math.PI*2);g.stroke();g.strokeStyle=color;g.lineWidth=1.5;g.stroke();g.beginPath();g.arc(0,0,2.1,0,Math.PI*2);g.fill()}
+  else if(target||selected){const nearPlayer=selected&&!target&&Math.hypot(px-W*.5,py-H*.5)<6;g.beginPath();g.arc(0,0,Math.max(nearPlayer?7:4.5,Math.min(W*.25,radius)),0,Math.PI*2);g.stroke();g.strokeStyle=color;g.lineWidth=1.5;g.stroke();if(!nearPlayer){g.beginPath();g.arc(0,0,2.1,0,Math.PI*2);g.fill()}}
   else {g.beginPath();g.arc(0,0,2.1,0,Math.PI*2);g.stroke();g.fill()}
   g.restore()
  }
@@ -285,7 +285,16 @@ export function createFlightMinimap(el,src,{mountain=false,publicDetail=false}={
    const box=el.getBoundingClientRect(),W=Math.round(box.width),H=Math.round(box.height);if(W<2||H<2)return null
    const scale=Math.min(2,window.devicePixelRatio||1,256/Math.max(W,H)),w=Math.round(W*scale),h=Math.round(H*scale)
    if(el.width!==w||el.height!==h){el.width=w;el.height=h}
-   span=clamp(span,180,5000);const mpp=span/W,pr=chartProjection(p.lon,p.lat,mpp,W,H),geo=valid&&!schematic,fine=geo?fineSource():null
+   const geo=valid&&!schematic,fine=geo?fineSource():null
+   // The coarse Baltic raster has ~37–74 m or much larger cells depending
+   // on the shipped source. A useful map must cover several *real* cells,
+   // not magnify a uniform classification into apparent street detail.
+   // Keep the existing close scale where a genuine local survey is present.
+   const cellIndex=fine?fineMeta.studyCell(p.lon,p.lat):-1
+   const localFine=cellIndex>=0&&fine[cellIndex]!==0
+   const cellM=geo&&!localFine?Math.max((east-west)*M*Math.max(.05,Math.cos(p.lat*rad))/src.width,(north-south)*M/src.height):0
+   span=clamp(Math.max(span,cellM*7),180,5000)
+   const mpp=span/W,pr=chartProjection(p.lon,p.lat,mpp,W,H)
    g.setTransform(w/W,0,0,h/H,0,0)
    let source='航向示意'
    if(geo){
@@ -304,17 +313,18 @@ export function createFlightMinimap(el,src,{mountain=false,publicDetail=false}={
    const slots=Array.isArray(wild?.slots)?wild.slots:[]
    for(const q of slots)if(q.id!==selected)mark(pr,q,W,H,'#bfe9e2')
    const tracked=slots.find(q=>q.id===selected)
-   if(tracked)mark(pr,tracked,W,H,'#90f7c7',true)
-   else if(!target&&wild?.target)mark(pr,wild.target,W,H,'#c5f1eb',true)
+   if(!tracked&&!target&&wild?.target)mark(pr,wild.target,W,H,'#c5f1eb',true)
    if(target)mark(pr,target,W,H,'#ffd18c',false,true,(target.radiusM||0)/mpp)
    // North-up map: this arrow is the bird's actual course, not the freely
    // orbiting camera's heading. It remains at the player centre while moving.
    g.save();g.translate(W*.5,H*.5);g.rotate(p.yaw);g.beginPath();g.moveTo(0,-8);g.lineTo(5.5,6);g.lineTo(0,3.2);g.lineTo(-5.5,6);g.closePath();g.lineWidth=2;g.strokeStyle='#132431';g.fillStyle='#ffe1a2';g.stroke();g.fill();g.restore()
+   if(tracked)mark(pr,tracked,W,H,'#90f7c7',true)
    g.font='600 10px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#e5eee9';g.strokeStyle='#132431';g.lineWidth=3;g.strokeText('N',W*.5,8);g.fillText('N',W*.5,8)
    const metres=nice(span*.16),length=metres/mpp;g.textAlign='left';g.fillStyle='#0d202bdc';g.fillRect(4,H-18,length+26,14);g.fillStyle='#f4efde';g.fillRect(8,H-8,length,1.3);g.font='9px system-ui';g.fillText(metres>=1000?metres/1000+'km':metres+'m',8,H-13)
    const bearing=(Math.round(p.yaw*180/Math.PI)%360+360)%360
    const nearby=Number.isFinite(wild?.distance)?Math.round(wild.distance):null
-   const info={source,bearing,nearby,selected:tracked?.id??null,markers:slots.length,target:target?.id??null,rasterBuilds:builds,span}
+   const trackDistance=Number.isFinite(tracked?.distance)?Math.round(tracked.distance):null
+   const info={source,bearing,nearby,trackDistance,selected:tracked?.id??null,markers:slots.length,target:target?.id??null,rasterBuilds:builds,span}
    el.dataset.source=source;el.dataset.bearing=String(bearing);el.dataset.selected=String(info.selected??'');el.dataset.markers=String(info.markers);el.dataset.target=String(info.target??'');el.dataset.rasterBuilds=String(builds);el.dataset.span=String(span)
    return info
   },
