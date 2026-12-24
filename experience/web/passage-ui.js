@@ -986,7 +986,7 @@ SOFTWARE.
  box.showModal()
  const query=new URLSearchParams(location.search);
  const scene=query.get('habitat')
- choose(localFile?'tour':scene==='meadow'?(meadowReady?'meadow':'game'):scene==='tatra'?'mountain':
+ choose(localFile?'tour':query.get('route')==='3104'?'demo':scene==='meadow'?(meadowReady?'meadow':'game'):scene==='tatra'?'mountain':
   scene==='riisa-scout'?'riisa-scout':scene==='riisa'?(query.get('sky')==='shower'?'riisa-shower':'riisa-clear'):'game',localFile)
  function replaceDrawingSurface(){
   const prev=screen,next=prev.cloneNode(false)
