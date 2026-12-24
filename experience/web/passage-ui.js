@@ -48,6 +48,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  const speed=$('passageSpeed'),clock=flightClock(+speed.value),rig=escortCamera()
  const steady=matchMedia('(prefers-reduced-motion: reduce)')
  const manual=$('manualFlight'),readout=$('manualStats'),held=new Set()
+ const scoutLine=document.createElement('span'),scoutHeight=document.createElement('span');scoutLine.className='scout-line';scoutHeight.className='scout-height'
  let pilot=null,wild=null,flockView=null,lastBearing=0,assistId=null,freeAz=null,freePitch=null,priorAim=null,driveAim=null
  const pads=new Map(),steering={has:code=>held.has(code)||!!pads.get(code)?.ids.size}
  function releaseDrag(){const id=drag?.id;drag=null;if(id!=null&&screen.hasPointerCapture(id))screen.releasePointerCapture(id)}
@@ -150,26 +151,52 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  const clean=$('viewOnly')
  function scenery(on){
   box.classList.toggle('view-only',on)
-  clean.textContent=on?'显示仪表':'观景'
+  clean.textContent=on?'显示仪表':'观景';clean.setAttribute('aria-label',clean.textContent);clean.title=clean.textContent+' · H'
   clean.setAttribute('aria-pressed',String(on))
   if(!on&&render&&!running&&ms!==end&&box.open)redraw()
  }
- clean.onclick=()=>{scenery(!box.classList.contains('view-only'));view.focus()}
+ clean.onclick=()=>{scenery(!box.classList.contains('view-only'));if(intro.hidden)view.focus();else clean.focus()}
  screen.ondblclick=()=>clean.click()
  const tools=$('flightTools'),map=$('flightInset'),help=$('flightHelp')
+ // The same scenery action moves to the top instrument strip. Keep both
+ // H and touch available without covering the throttle on short screens.
+ const header=box.querySelector('header');header.insertBefore($('helpKey'),$('passageID'));clean.setAttribute('aria-keyshortcuts','H');clean.setAttribute('aria-label','观景')
  // Read-only local HUD, independent of the expanded cartography. Dynamic
  // markup/styles keep prior cached HTML shells and portable packs usable.
  const mini=document.createElement('figure'),miniPlot=document.createElement('canvas'),miniText=document.createElement('figcaption')
  mini.id='flightMinimap';mini.hidden=true;miniPlot.width=miniPlot.height=128
  miniPlot.setAttribute('role','img');miniPlot.setAttribute('aria-label','北向飞行小地图')
  miniText.textContent='航向地图';mini.append(miniPlot,miniText);box.insertBefore(mini,tools)
+ /* Feather Icons 4.29.2, selected outline masks only. https://github.com/feathericons/feather/tree/v4.29.2
+The MIT License (MIT)
+
+Copyright (c) 2013-2023 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
  const hudStyle=document.createElement('style')
  hudStyle.textContent=`
  #journey #flightMinimap{position:absolute;left:var(--mini-left);top:var(--mini-top);width:var(--mini-width);margin:0;z-index:3;border:1px solid #b6ddd34a;border-radius:9px;overflow:hidden;background:#091d2bcc;box-shadow:0 1px 8px #001a25aa;pointer-events:none;box-sizing:border-box}
  #journey #flightMinimap canvas{display:block;width:100%;aspect-ratio:1;height:auto;pointer-events:none}
  #journey #flightMinimap figcaption{font-size:10px;line-height:1.25;padding:4px 5px;color:#d7e3dc;white-space:normal;font-variant-numeric:tabular-nums}
  #journey.flight-map-hud{--mini-left:clamp(8px,3vw,22px);--mini-top:clamp(62px,11vh,90px);--mini-width:clamp(100px,15vw,158px)}
- #journey.flight-map-hud #flightTools#flightTools{left:calc(var(--mini-left) + var(--mini-width) + 9px);top:var(--mini-top);display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px;pointer-events:none;max-width:calc(100vw - var(--mini-left) - var(--mini-width) - 19px)}
+ #journey.flight-map-hud #flightTools[aria-label]{left:calc(var(--mini-left) + var(--mini-width) + 9px);top:var(--mini-top);display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px;pointer-events:none;max-width:calc(100vw - var(--mini-left) - var(--mini-width) - 19px)}
  #journey.flight-map-hud #flightTools>button{min-width:32px;min-height:33px;padding:4px 8px;white-space:nowrap}
  #journey #flightOptions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
  #journey #flightOptions button{position:static;padding:5px 9px;font-size:12px}
@@ -182,18 +209,210 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  #journey.flight-map-hud:has(#flightInset:not([hidden])) #flightMinimap{visibility:hidden}
  #journey.flight-map-hud #flightTools #flightInset:not([hidden]){position:absolute;top:100%;left:calc(-1 * (var(--mini-width) + 9px));width:min(40vw,43dvh,385px);max-width:calc(47vw - var(--mini-left));max-height:calc(100dvh - var(--mini-top) - 135px);overflow:auto;background:#0a2030e8}
  #journey.flight-map-hud #flightTools #flightInset .chart-actions{flex-wrap:wrap}
- #journey.scouting:has(#flightInset:not([hidden])) #manualStats{visibility:visible}
+ #journey.flight-map-hud.scouting:has(#flightInset:not([hidden])) #manualStats{visibility:visible}
  @media(max-height:500px){
-  #journey.flight-map-hud{--mini-width:clamp(84px,24dvh,112px);--mini-top:54px}
+  #journey.flight-map-hud{--mini-width:clamp(84px,24dvh,112px);--mini-top:60px}
   #journey #flightMinimap figcaption{font-size:9px;padding:3px 4px}
-  #journey.flight-map-hud #flightTools #flightInset:not([hidden]){display:grid;grid-template-columns:min(32dvh,146px) minmax(65px,95px);grid-template-rows:auto auto auto;gap:3px 5px;width:max-content;max-width:calc(47vw - var(--mini-left));max-height:calc(100dvh - var(--mini-top) - 128px)}
+  #journey.flight-map-hud #flightTools #flightInset:not([hidden]){display:grid;grid-template-columns:min(27dvh,130px) minmax(72px,118px);grid-template-rows:auto auto auto;gap:3px 5px;width:max-content;max-width:calc(47vw - var(--mini-left));max-height:calc(100dvh - var(--mini-top) - 128px)}
   #journey.flight-map-hud #flightTools #flightInset #insetPlot{grid-column:1;grid-row:1 / 4}
   #journey.flight-map-hud #flightTools #flightInset>:not(canvas){grid-column:2}
  }
  @media(max-width:540px) and (orientation:portrait){#journey.flight-map-hud{--mini-width:116px;--mini-top:76px}}
+ #journey{--ico-eye:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M1%2012s4-8%2011-8%2011%208%2011%208-4%208-11%208-11-8-11-8z%22%3E%3C%2Fpath%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%223%22%3E%3C%2Fcircle%3E%3C%2Fsvg%3E");--ico-eye-off:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M17.94%2017.94A10.07%2010.07%200%200%201%2012%2020c-7%200-11-8-11-8a18.45%2018.45%200%200%201%205.06-5.94M9.9%204.24A9.12%209.12%200%200%201%2012%204c7%200%2011%208%2011%208a18.5%2018.5%200%200%201-2.16%203.19m-6.72-1.07a3%203%200%201%201-4.24-4.24%22%3E%3C%2Fpath%3E%3Cline%20x1%3D%221%22%20y1%3D%221%22%20x2%3D%2223%22%20y2%3D%2223%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-users:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M17%2021v-2a4%204%200%200%200-4-4H5a4%204%200%200%200-4%204v2%22%3E%3C%2Fpath%3E%3Ccircle%20cx%3D%229%22%20cy%3D%227%22%20r%3D%224%22%3E%3C%2Fcircle%3E%3Cpath%20d%3D%22M23%2021v-2a4%204%200%200%200-3-3.87%22%3E%3C%2Fpath%3E%3Cpath%20d%3D%22M16%203.13a4%204%200%200%201%200%207.75%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E");--ico-map:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolygon%20points%3D%221%206%201%2022%208%2018%2016%2022%2023%2018%2023%202%2016%206%208%202%201%206%22%3E%3C%2Fpolygon%3E%3Cline%20x1%3D%228%22%20y1%3D%222%22%20x2%3D%228%22%20y2%3D%2218%22%3E%3C%2Fline%3E%3Cline%20x1%3D%2216%22%20y1%3D%226%22%20x2%3D%2216%22%20y2%3D%2222%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-camera:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M23%2019a2%202%200%200%201-2%202H3a2%202%200%200%201-2-2V8a2%202%200%200%201%202-2h4l2-3h6l2%203h4a2%202%200%200%201%202%202z%22%3E%3C%2Fpath%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2213%22%20r%3D%224%22%3E%3C%2Fcircle%3E%3C%2Fsvg%3E");--ico-pause:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%226%22%20y%3D%224%22%20width%3D%224%22%20height%3D%2216%22%3E%3C%2Frect%3E%3Crect%20x%3D%2214%22%20y%3D%224%22%20width%3D%224%22%20height%3D%2216%22%3E%3C%2Frect%3E%3C%2Fsvg%3E");--ico-play:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolygon%20points%3D%225%203%2019%2012%205%2021%205%203%22%3E%3C%2Fpolygon%3E%3C%2Fsvg%3E");--ico-help-circle:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%3E%3C%2Fcircle%3E%3Cpath%20d%3D%22M9.09%209a3%203%200%200%201%205.83%201c0%202-3%203-3%203%22%3E%3C%2Fpath%3E%3Cline%20x1%3D%2212%22%20y1%3D%2217%22%20x2%3D%2212.01%22%20y2%3D%2217%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-menu:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%223%22%20y1%3D%2212%22%20x2%3D%2221%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3Cline%20x1%3D%223%22%20y1%3D%226%22%20x2%3D%2221%22%20y2%3D%226%22%3E%3C%2Fline%3E%3Cline%20x1%3D%223%22%20y1%3D%2218%22%20x2%3D%2221%22%20y2%3D%2218%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-arrow-left:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%2219%22%20y1%3D%2212%22%20x2%3D%225%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3Cpolyline%20points%3D%2212%2019%205%2012%2012%205%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E");--ico-arrow-right:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%225%22%20y1%3D%2212%22%20x2%3D%2219%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3Cpolyline%20points%3D%2212%205%2019%2012%2012%2019%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E");--ico-arrow-up:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%2212%22%20y1%3D%2219%22%20x2%3D%2212%22%20y2%3D%225%22%3E%3C%2Fline%3E%3Cpolyline%20points%3D%225%2012%2012%205%2019%2012%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E");--ico-arrow-down:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%2212%22%20y1%3D%225%22%20x2%3D%2212%22%20y2%3D%2219%22%3E%3C%2Fline%3E%3Cpolyline%20points%3D%2219%2012%2012%2019%205%2012%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E");--ico-plus:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%2212%22%20y1%3D%225%22%20x2%3D%2212%22%20y2%3D%2219%22%3E%3C%2Fline%3E%3Cline%20x1%3D%225%22%20y1%3D%2212%22%20x2%3D%2219%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-minus:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%225%22%20y1%3D%2212%22%20x2%3D%2219%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-volume-2:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolygon%20points%3D%2211%205%206%209%202%209%202%2015%206%2015%2011%2019%2011%205%22%3E%3C%2Fpolygon%3E%3Cpath%20d%3D%22M19.07%204.93a10%2010%200%200%201%200%2014.14M15.54%208.46a5%205%200%200%201%200%207.07%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E");--ico-volume-x:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolygon%20points%3D%2211%205%206%209%202%209%202%2015%206%2015%2011%2019%2011%205%22%3E%3C%2Fpolygon%3E%3Cline%20x1%3D%2223%22%20y1%3D%229%22%20x2%3D%2217%22%20y2%3D%2215%22%3E%3C%2Fline%3E%3Cline%20x1%3D%2217%22%20y1%3D%229%22%20x2%3D%2223%22%20y2%3D%2215%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-sun:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%225%22%3E%3C%2Fcircle%3E%3Cline%20x1%3D%2212%22%20y1%3D%221%22%20x2%3D%2212%22%20y2%3D%223%22%3E%3C%2Fline%3E%3Cline%20x1%3D%2212%22%20y1%3D%2221%22%20x2%3D%2212%22%20y2%3D%2223%22%3E%3C%2Fline%3E%3Cline%20x1%3D%224.22%22%20y1%3D%224.22%22%20x2%3D%225.64%22%20y2%3D%225.64%22%3E%3C%2Fline%3E%3Cline%20x1%3D%2218.36%22%20y1%3D%2218.36%22%20x2%3D%2219.78%22%20y2%3D%2219.78%22%3E%3C%2Fline%3E%3Cline%20x1%3D%221%22%20y1%3D%2212%22%20x2%3D%223%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3Cline%20x1%3D%2221%22%20y1%3D%2212%22%20x2%3D%2223%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3Cline%20x1%3D%224.22%22%20y1%3D%2219.78%22%20x2%3D%225.64%22%20y2%3D%2218.36%22%3E%3C%2Fline%3E%3Cline%20x1%3D%2218.36%22%20y1%3D%225.64%22%20x2%3D%2219.78%22%20y2%3D%224.22%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-rotate-ccw:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%221%204%201%2010%207%2010%22%3E%3C%2Fpolyline%3E%3Cpath%20d%3D%22M3.51%2015a9%209%200%201%200%202.13-9.36L1%2010%22%3E%3C%2Fpath%3E%3C%2Fsvg%3E");--ico-target:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%3E%3C%2Fcircle%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%226%22%3E%3C%2Fcircle%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%222%22%3E%3C%2Fcircle%3E%3C%2Fsvg%3E");--ico-move:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%225%209%202%2012%205%2015%22%3E%3C%2Fpolyline%3E%3Cpolyline%20points%3D%229%205%2012%202%2015%205%22%3E%3C%2Fpolyline%3E%3Cpolyline%20points%3D%2215%2019%2012%2022%209%2019%22%3E%3C%2Fpolyline%3E%3Cpolyline%20points%3D%2219%209%2022%2012%2019%2015%22%3E%3C%2Fpolyline%3E%3Cline%20x1%3D%222%22%20y1%3D%2212%22%20x2%3D%2222%22%20y2%3D%2212%22%3E%3C%2Fline%3E%3Cline%20x1%3D%2212%22%20y1%3D%222%22%20x2%3D%2212%22%20y2%3D%2222%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");--ico-navigation:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolygon%20points%3D%223%2011%2022%202%2013%2021%2011%2013%203%2011%22%3E%3C%2Fpolygon%3E%3C%2Fsvg%3E");--ico-x:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cline%20x1%3D%2218%22%20y1%3D%226%22%20x2%3D%226%22%20y2%3D%2218%22%3E%3C%2Fline%3E%3Cline%20x1%3D%226%22%20y1%3D%226%22%20x2%3D%2218%22%20y2%3D%2218%22%3E%3C%2Fline%3E%3C%2Fsvg%3E");}
+
+ /* Flight HUD: a restrained navigation instrument, not a row of web pills.
+    Temporary menu and archive controls retain their functions and labels. */
+ #journey #flightTools :is(button),#journey #flightOptions button,#journey #passageExit,#journey #flockHud button{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;box-sizing:border-box;
+  color:#e1eae8;background:#0c202db5;border:1px solid #bfd5d43b;border-radius:6px;box-shadow:0 1px 3px #05141b42;
+  padding:5px 8px;font:500 11px/1.22 system-ui;letter-spacing:.015em;white-space:normal;text-align:center;
+ }
+ #journey #flightTools :is(button):is(:hover,:focus-visible),#journey #flightOptions button:is(:hover,:focus-visible),#journey #passageExit:is(:hover,:focus-visible){
+  background:#294755e6;color:#fff;border-color:#cceae28a
+ }
+ #journey #flightTools[aria-label] button:is([aria-expanded=true],[aria-pressed=true]),#journey #flightOptions button[aria-pressed=true]{
+  background:#284d4edc;border-color:#a6dfd599;color:#dff9ec
+ }
+ #journey #flightTools button:disabled,#journey #flightOptions button:disabled{color:#9dacab;border-color:#657d7e36;background:#172b34ad;opacity:.72}
+ #journey :is(#mapKey,#helpKey,#quickPause,#fieldShutter,#manualFlight,#lowFlight,#airToggle,#flightLight,#passageExit,#flockAgain,#chartInteract,#chartIn,#chartOut,#mapScale,#resetView,#viewOnly,#escortMode,#manualPad button)::before{
+  content:'';display:block;flex:none;width:15px;height:15px;background:currentColor;
+  -webkit-mask:var(--hud-icon) center/contain no-repeat;mask:var(--hud-icon) center/contain no-repeat;
+  pointer-events:none
+ }
+ #journey #mapKey{--hud-icon:var(--ico-map)}
+ #journey #flightTools #helpKey{--hud-icon:var(--ico-help-circle);font-size:0;min-width:34px}
+ #journey #quickPause{--hud-icon:var(--ico-pause)}
+ #journey #quickPause[data-hud-paused=true]{--hud-icon:var(--ico-play)}
+ #journey #fieldShutter{--hud-icon:var(--ico-camera)}
+ #journey #manualFlight{--hud-icon:var(--ico-navigation)}
+ #journey #manualFlight[aria-pressed=true]{--hud-icon:var(--ico-rotate-ccw)}
+ #journey #lowFlight{--hud-icon:var(--ico-arrow-down)}
+ #journey #lowFlight[aria-pressed=true]{--hud-icon:var(--ico-arrow-up)}
+ #journey #flightOptions #airToggle{--hud-icon:var(--ico-volume-x)}
+ #journey #flightOptions #airToggle[aria-pressed=true]{--hud-icon:var(--ico-volume-2)}
+ #journey.menu-open #flightOptions #airToggle:not([hidden]){display:inline-flex}
+ #journey #flightOptions #flightLight{--hud-icon:var(--ico-sun)}
+ #journey #flightOptions #escortMode{--hud-icon:var(--ico-users);margin:0}
+ #journey.menu-open #flightOptions #escortMode:not([hidden]){display:inline-flex}
+ #journey #flightTools #viewOnly{--hud-icon:var(--ico-eye);position:static;min-width:34px;min-height:34px;padding:5px 7px;opacity:1}
+ #journey #flightTools #viewOnly[aria-pressed=true]{--hud-icon:var(--ico-eye-off)}
+ #journey #passageExit{--hud-icon:var(--ico-menu);padding:6px 10px}
+ #journey #flockAgain{--hud-icon:var(--ico-rotate-ccw)}
+ #journey #chartInteract{--hud-icon:var(--ico-move)}
+ #journey #chartInteract[aria-pressed=true]{--hud-icon:var(--ico-x)}
+ #journey #flightTools #chartIn{--hud-icon:var(--ico-plus);font-size:0}
+ #journey #flightTools #chartOut{--hud-icon:var(--ico-minus);font-size:0}
+ #journey #mapScale{--hud-icon:var(--ico-target)}
+ #journey #resetView{--hud-icon:var(--ico-rotate-ccw)}
+ #journey #helpClose::before{display:none}
+ #journey #flightTools[aria-label] button:active,#journey #manualPad button:active,#journey #flightOptions button:active{background:#38615dbd;border-color:#d4f2dca0;color:#fff}
+ #journey.flight-map-hud #flightTools[aria-label]{gap:4px}
+ #journey.flight-map-hud #flightTools>button{min-height:34px;min-width:33px;padding:5px 7px}
+ #journey.flight-map-hud.manual #flightTools #quickPause{display:inline-flex}
+ #journey #flightHelp:not([hidden]){pointer-events:auto}
+ #journey.flight-map-hud #flightTools #helpKey{min-width:34px;padding:5px 8px}
+ #journey.flight-map-hud #flightTools #fieldShutter{white-space:normal}
+ #journey.flight-map-hud #flightMinimap{border-radius:6px;border-color:#d5e5df66;box-shadow:0 1px 5px #06131b70;background:#102832dc}
+ #journey.flight-map-hud #flightMinimap figcaption{color:#d6e3dc;font-size:10px;line-height:1.3;padding:4px 5px}
+ #journey.flight-map-hud #flightInset{border-radius:6px;border-color:#c6ddd456;box-shadow:0 1px 6px #06131b6a}
+ #journey.flight-map-hud #flightInset figcaption{font-size:11px;color:#dae8df;line-height:1.35;white-space:pre-line;overflow-wrap:anywhere}
+ #journey.flight-map-hud header{background:linear-gradient(#071620ad,transparent)}
+ #journey.flight-map-hud header #passageID{font:600 clamp(11px,1.8vw,14px)/1.45 system-ui;letter-spacing:.075em;color:#e7debd}
+ #journey.flight-map-hud #manualStats{border-radius:6px;border:1px solid #b3cfcd30;background:#0b1e28ae;color:#edf2e8}
+ #journey.flight-map-hud.wild-flight.piloting #flockHud{
+  bottom:12px;width:min(64vw,440px);padding:6px 9px 7px;color:#e3eee7;text-shadow:0 1px 2px #06141e;
+  background:linear-gradient(0deg,#091e2bc8,#11263177);border:1px solid #c3e0d636;border-radius:7px;
+  box-shadow:0 1px 4px #05111950;font:11px/1.32 system-ui
+ }
+ #journey.flight-map-hud.wild-flight.piloting #flockHud #flockHint{font-size:12px;line-height:1.3;color:#e7e0c2;font-weight:600;margin:3px 0 2px}
+ #journey.flight-map-hud.wild-flight.piloting #flockHud[data-aligned=true] #flockHint{color:#bdeada}
+ #journey.flight-map-hud.wild-flight.piloting #flockStats{font-size:10.5px;line-height:1.35;font-variant-numeric:tabular-nums;color:#dce9e3}
+ #journey.flight-map-hud.wild-flight.piloting #flockProgress{height:3px;appearance:none;border:0;border-radius:2px;background:#c5d3cc36;accent-color:#c9e6d0}
+ #journey.flight-map-hud.wild-flight.piloting #flockProgress::-webkit-progress-bar{background:#c5d3cc36;border-radius:2px}
+ #journey.flight-map-hud.wild-flight.piloting #flockProgress::-webkit-progress-value{background:#c9e6d0;border-radius:2px}
+ #journey.flight-map-hud.wild-flight.piloting #flockProgress::-moz-progress-bar{background:#c9e6d0;border-radius:2px}
+ /* Redundant pause is available on K and the visible top command. The old
+    control remains present in non-HUD/archive/end modes. */
+ #journey.flight-map-hud.wild-flight.piloting #flockHud #flockPause{display:none!important}
+ @media(any-pointer:coarse){
+  #journey.flight-map-hud #flightTools>button,#journey.flight-map-hud #flightTools #helpKey,#journey #flightInset button,#journey #flightOptions button{
+   min-width:44px;min-height:44px;padding:5px 7px
+  }
+  #journey.flight-map-hud #passageExit{min-height:44px}
+  /* True touch controls: left thumb turns, right thumb manages altitude
+     and pace. Empty central space remains a canvas, never a hit target. */
+  #journey.manual #manualPad[aria-label]{
+   display:grid;position:absolute;bottom:10px;left:12px;right:12px;transform:none;pointer-events:none;
+   grid-template-columns:48px 48px minmax(0,1fr) 48px 48px;grid-template-rows:48px 48px;gap:5px
+  }
+  #journey.manual #manualPad[aria-label] button{
+   width:48px;height:48px;min-width:44px;min-height:44px;box-sizing:border-box;pointer-events:auto;
+   border-radius:9px;border:1px solid #bfd7d45c;background:#0b202db5;color:#f1f4eb;box-shadow:0 1px 3px #01101964;
+   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:3px;
+   font:500 10px/1.05 system-ui;letter-spacing:.02em;white-space:nowrap
+  }
+  #journey #manualPad button::before{width:20px;height:20px}
+  #journey #manualPad [data-steer=KeyA]{grid-column:1;grid-row:2;--hud-icon:var(--ico-arrow-left)}
+  #journey #manualPad [data-steer=KeyD]{grid-column:2;grid-row:2;--hud-icon:var(--ico-arrow-right)}
+  #journey #manualPad [data-steer=KeyQ]{grid-column:4;grid-row:2;--hud-icon:var(--ico-arrow-down)}
+  #journey #manualPad [data-steer=KeyE]{grid-column:4;grid-row:1;--hud-icon:var(--ico-arrow-up)}
+  #journey #manualPad [data-steer=KeyS]{grid-column:5;grid-row:2;--hud-icon:var(--ico-minus)}
+  #journey #manualPad [data-steer=KeyW]{grid-column:5;grid-row:1;--hud-icon:var(--ico-plus)}
+  #journey.manual #manualPad[aria-label] button:active{background:#3b6a61db;border-color:#d0e9cf;color:#fff}
+  #journey.manual #manualStats{bottom:117px}
+  #journey.flight-map-hud.wild-flight.piloting #flockHud{bottom:116px;width:min(calc(100vw - 24px),390px)}
+ }
+ @media(any-pointer:coarse) and (orientation:landscape){
+  #journey.flight-map-hud.wild-flight.piloting #flockHud{bottom:11px;width:min(calc(100vw - 236px),390px)}
+  #journey.flight-map-hud #manualStats.scout-readout{bottom:11px;left:50%;transform:translateX(-50%);width:min(calc(100vw - 236px),390px);max-width:min(calc(100vw - 236px),390px);padding:6px 8px;text-align:center;font-size:11px;line-height:1.3}
+  #journey.flight-map-hud #flightTools #flightInset:not([hidden]){max-height:calc(100dvh - var(--mini-top) - 169px)}
+  #journey.flight-map-hud #flightInset #insetAttribution{font-size:9px;line-height:1.2;overflow-wrap:anywhere}
+  #journey #flightTools #viewOnly{min-width:44px;min-height:44px;font-size:0;gap:0}
+ }
+ @media(any-pointer:coarse) and (orientation:landscape) and (max-width:520px){
+  #journey.flight-map-hud.wild-flight.piloting #flockHud{width:calc(100vw - 236px)}
+  #journey.flight-map-hud.wild-flight.piloting #flockStats{font-size:10px}
+ }
+ @media(prefers-reduced-motion:reduce){
+  #journey #flightTools button,#journey #manualPad button{transition:none}
+ }
+
+ /* Core commands are lightweight HUD annotations, not solid web tiles. */
+ #journey.flight-map-hud #flightTools[aria-label]>button{
+  background:transparent;border-color:transparent;box-shadow:none;border-radius:4px;
+  color:#eef1e7;text-shadow:0 1px 3px #071926,0 0 7px #092032;
+  padding:5px 6px;min-height:34px;font-size:11px;font-weight:600
+ }
+ #journey.flight-map-hud #flightTools[aria-label]>button::before{
+  width:15px;height:15px;filter:drop-shadow(0 1px 1px #05141d)
+ }
+ #journey.flight-map-hud #flightTools[aria-label]>button:is(:hover,:focus-visible){
+  background:#17384b61;border-color:#dce9e859;box-shadow:none
+ }
+ #journey.flight-map-hud #flightTools[aria-label]>button:is([aria-expanded=true],[aria-pressed=true]){
+  background:#173d4861;border-color:#b4dfd5a0;color:#d9f4e5;
+  box-shadow:inset 0 -1px #b4dfd594
+ }
+ #journey.flight-map-hud #flightTools[aria-label]>button:active{background:#456b648e;border-color:#c6eade}
+ #journey header #passageExit{background:#0d24355e;border-color:#b4d0d23b;box-shadow:none;border-radius:5px;text-shadow:0 1px 3px #071926}
+ #journey header #helpKey{--hud-icon:var(--ico-help-circle);display:inline-flex;align-items:center;justify-content:center;float:right;box-sizing:border-box;width:34px;height:34px;margin:0 5px 0 0;padding:0;font-size:0;background:transparent;border:1px solid transparent;border-radius:4px;color:#e7f0e8;box-shadow:none}
+ #journey header #helpKey::before{filter:drop-shadow(0 1px 2px #06131e)}
+ #journey header #helpKey:is(:hover,:focus-visible),#journey header #helpKey[aria-expanded=true]{background:#234753a3;border-color:#b5ddd775}
+ #journey #flightOptions #viewOnly{--hud-icon:var(--ico-eye);position:static;min-height:34px;padding:5px 7px;opacity:1}
+ #journey #flightOptions #viewOnly[aria-pressed=true]{--hud-icon:var(--ico-eye-off)}
+ #journey.menu-open #flightOptions #viewOnly:not([hidden]){display:inline-flex}
+ @media(pointer:fine){
+  #journey.flight-map-hud #flightTools :is(#mapKey,#quickPause)::after{
+   content:attr(aria-keyshortcuts);font:600 9px/1.3 ui-monospace,monospace;padding:1px 3px;
+   color:#c8ded9;border:1px solid #b7d6ce5c;border-radius:2px;background:#081d2950;letter-spacing:0;
+  }
+ }
+ #journey.flight-map-hud #flightMinimap{box-shadow:none;border-color:#d5e5df42;background:#132d365c}
+ #journey.flight-map-hud #flightMinimap figcaption{white-space:pre-line;padding:3px 4px;font-size:10px;line-height:1.17;color:#eef3e8;text-shadow:0 1px 2px #081b24;background:#0b253281}
+ #journey.flight-map-hud #manualStats{background:linear-gradient(90deg,transparent,#091d2968,transparent);border:0;box-shadow:none;border-radius:0;text-shadow:0 1px 3px #06141d,0 0 5px #06141d;padding:3px 7px}
+ #journey.flight-map-hud #manualStats .scout-line{display:block;color:#f1f2df;font-size:11px;font-weight:600;line-height:1.27}
+ #journey.flight-map-hud #manualStats .scout-height{display:block;color:#d6e2c9;font-size:10px;font-weight:500;line-height:1.24;font-variant-numeric:tabular-nums}
+ #journey.flight-map-hud.wild-flight.piloting #flockHud{
+  background:linear-gradient(90deg,transparent,#091b285e,transparent);border:0;border-radius:0;box-shadow:none;padding:3px 7px 4px;
+  text-shadow:0 1px 3px #05141d,0 0 5px #05141d
+ }
+ #journey.flight-map-hud.wild-flight.piloting #flockHud #flockHint{margin:3px 0 1px;font-size:12px}
+ #journey.flight-map-hud.wild-flight.piloting #flockProgress{width:74%;margin:auto;height:2px}
+ #journey.flight-map-hud #flightInset{box-shadow:none;border-color:#c3ddd14f;background:#0b2333b9}
+ #journey.flight-map-hud #flightInset #chartInteract{background:transparent;border-color:#bfd5d461;box-shadow:none;font-size:10.5px}
+ #journey.flight-map-hud #flightInset #chartInteract[aria-pressed=true]{background:#284c4ed0;border-color:#bce5d1}
+ /* Desktop M map reserves most of the panel for cartography. Attribution
+    stays visible and links to full sources/permissions; X alone owns input. */
+ @media(pointer:fine) and (min-width:680px){
+  #journey.flight-map-hud #flightTools #flightInset:not([hidden]){
+   display:grid;grid-template-columns:min(48dvh,calc(47vw - var(--mini-left) - 112px),325px) minmax(86px,100px);
+   grid-template-rows:auto auto 1fr;align-items:start;gap:4px 8px;width:max-content;
+   max-width:calc(47vw - var(--mini-left));max-height:calc(100dvh - var(--mini-top) - 125px)
+  }
+  #journey.flight-map-hud #flightTools #flightInset #insetPlot{grid-column:1;grid-row:1 / 4}
+  #journey.flight-map-hud #flightTools #flightInset>:not(canvas){grid-column:2}
+  #journey.flight-map-hud #flightInset #insetText{margin:3px 0}
+  #journey.flight-map-hud #flightInset #insetAttribution{margin:0;pointer-events:auto}
+ }
+
+ @media(any-pointer:coarse){
+  #journey.flight-map-hud #flightTools[aria-label]>button,#journey header #helpKey{min-width:44px;min-height:44px}
+  #journey header #helpKey{width:44px;height:44px}
+  #journey.flight-map-hud #flightInset #chartInteract{min-width:44px;min-height:44px}
+  #journey.manual #manualPad[aria-label] button{background:#0b202d7f;border-color:#bad5d43d;box-shadow:none;text-shadow:0 1px 3px #05121d}
+  #journey.manual #manualPad[aria-label] button::before{filter:drop-shadow(0 1px 1px #061521)}
+ }
+ @media(any-pointer:coarse) and (orientation:landscape) and (max-height:500px){
+  #journey.flight-map-hud #flightMinimap figcaption{font-size:9px;line-height:1.2}
+  #journey.flight-map-hud #flightTools #flightInset:not([hidden]){padding:4px;gap:2px 5px}
+  #journey.flight-map-hud #flightInset .chart-actions{margin:0}
+  #journey.flight-map-hud #flightInset #insetText{font-size:10px;line-height:1.2}
+  #journey.flight-map-hud #flightInset #insetAttribution{font-size:9px;line-height:1.12;margin:0}
+ }
+
  `
  document.head.append(hudStyle)
- const flightOptions=document.createElement('div');flightOptions.id='flightOptions';flightOptions.append(air);flightMenu.append(flightOptions)
+ const flightOptions=document.createElement('div');flightOptions.id='flightOptions';flightOptions.append(air,$('escortMode'),clean);flightMenu.append(flightOptions)
  // Visual study only, on the public challenge. Do not retime the simulation,
  // the acoustic score, weather, recorded tracks, or the named field lessons.
  const lighting=document.createElement('button')
@@ -225,7 +444,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  const chartInteract=document.createElement('button')
  chartInteract.id='chartInteract';chartInteract.type='button';chartInteract.setAttribute('aria-keyshortcuts','X');chartInteract.setAttribute('aria-pressed','false');chartInteract.textContent='操作地图 X'
  ;(map.querySelector('.chart-actions')||$('mapScale').parentElement).append(chartInteract)
- $('mapKey').textContent='大图 M';$('mapKey').title='开关大航图；飞行不停，X 交互地图'
+ $('mapKey').textContent='大图';$('mapKey').title='开关大航图；飞行不停，X 交互地图'
  plot.tabIndex=-1
  let paintMap,mapPending=null,lastMap=-Infinity,mapRetryAt=0,resume=false,zoom=false
  let chartInteraction=false,returnLock=false,miniMap=null,miniSource=null,miniPending=null,miniRetryAt=0,lastMini=-Infinity
@@ -239,18 +458,20 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    paintMap?.releaseInput?.();const lock=returnLock;returnLock=false
    if(restore&&view===screen){screen.focus({preventScroll:true});if(lock)capture()}
   }
+  if(!map.hidden&&route)updateCaption(pilot||route.at(ms))
  }
  chartInteract.onclick=()=>changeChartInput(!chartInteraction,true)
  const helpMap=help.querySelector('b')
- if(helpMap?.nextSibling?.nodeName==='BR'&&helpMap.nextSibling.nextSibling?.nodeType===3)helpMap.nextSibling.nextSibling.textContent='小地图常驻 · M 大航图（继续飞行） · X 操作 / 退出航图'
+ if(helpMap?.nextSibling?.nodeName==='BR'&&helpMap.nextSibling.nextSibling?.nodeType===3)helpMap.nextSibling.nextSibling.textContent='小地图常驻 · M 浏览大航图（继续飞行） · X 操作 / 退出；触屏点操作地图后拖动'
  function releaseMini(){
   miniMap?.dispose();miniMap=miniPending=miniSource=null;miniRetryAt=0;lastMini=-Infinity;mini.hidden=true;box.classList.remove('flight-map-hud')
  }
  function updateMini(p,now,stamp){
-  const show=!!p&&!!world&&view===screen&&intro.hidden&&help.hidden&&!tools.hidden&&!box.classList.contains('view-only')
+  const layout=!!p&&!!world&&view===screen&&intro.hidden&&help.hidden&&!tools.hidden
+  const show=layout&&!box.classList.contains('view-only')
   if(miniSource&&miniSource!==world)releaseMini()
   if(mini.hidden===show)mini.hidden=!show
-  if(box.classList.contains('flight-map-hud')!==show)box.classList.toggle('flight-map-hud',show)
+  if(box.classList.contains('flight-map-hud')!==layout)box.classList.toggle('flight-map-hud',layout)
   if(!show||running&&now-lastMini<125)return
   lastMini=now
   if(!miniMap){
@@ -281,8 +502,13 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   let info
   try{info=miniMap.draw(p,{wild:flockView,selected:assistId,target,span:scout?700:pilot?alpine?1200:500:2500,schematic,ms:stamp})}
   catch{miniMap?.dispose();miniMap=null;miniRetryAt=performance.now()+10000;miniText.textContent='小地图暂不可用 · M 大图';return}
-  const label=info?info.source+' · '+String(info.bearing).padStart(3,'0')+'°'+(info.nearby==null?'':' · 同伴 '+info.nearby+'m'):schematic?'生成河谷 · 航向示意':'航向地图'
-  if(miniText.textContent!==label)miniText.textContent=label
+  const heading=info?String(info.bearing).padStart(3,'0')+'°':''
+  const label=info?info.source+' · '+heading+(info.trackDistance!=null?' · 跟飞 '+info.trackDistance+'m':info.nearby==null?'':' · 同伴 '+info.nearby+'m'):schematic?'生成河谷 · 航向示意':'航向地图'
+  const source=info?.source||'航向地图'
+  const shortSource=source.includes('生成河谷')?(source.includes('旧图层')?'生成河谷 · 旧图层示意':'生成河谷示意'):source.includes('旧图层')?'旧图层示意':source.includes('本地')?'本地/区域地类':source.includes('区域地类')?'区域地类':source.includes('高程')?'高程示意':source
+  const short=info?shortSource+'\n'+heading+(info.trackDistance!=null?' · 随'+info.trackDistance+'m':info.nearby==null?'':' · 群'+info.nearby+'m'):label
+  if(miniText.textContent!==short)miniText.textContent=short
+  const fullTitle=label+(schematic?' · 生成景观，不是真实地貌':' · 地类或高程分类，不是实拍');if(mini.title!==fullTitle){miniPlot.setAttribute('aria-label','北向小地图：'+fullTitle);mini.title=fullTitle}
  }
  function scaleMap(on){
   zoom=on
@@ -296,14 +522,31 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   const el=$(id);el.addEventListener('mapsource',()=>{const source=el.dataset.mapSource,labels=[]
    if(source.includes('OpenStreetMap'))labels.push('© OpenStreetMap contributors')
    if(source.includes('正射')||source.includes('ETAK'))labels.push('© 爱沙尼亚土地与空间发展局 · 提取 2026-12-22')
+   if(id==='insetPlot'&&source.includes('WorldCover'))labels.push('ESA WorldCover 2021 · 地类分类')
    const attribution=$(credit);attribution.hidden=!labels.length
-   if(labels.length){attribution.href='./cartography/credits.html';attribution.title='公共教学地图 · 许可、来源和实际覆盖，不同于2014年实测';attribution.textContent=labels.join(' / ')}
+   if(labels.length){attribution.href='./cartography/credits.html';attribution.title='公共教学地图 · 许可、来源和实际覆盖，不同于2014年实测';attribution.dataset.fullCredit=labels.join(' / ');attribution.textContent=attribution.dataset.fullCredit;attribution.setAttribute('aria-label',attribution.dataset.fullCredit)}
    if(id==='insetPlot'&&paintMap&&!map.hidden&&route){const p=pilot||route.at(ms);updateCaption(p)}
   })
  }
  function updateCaption(p){
-  const text=(scout&&pilot?scout.guide(pilot):pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失')+' ｜ '+$('insetPlot').dataset.mapSource+(view===screen&&screen.dataset.landform==='river-valley'?' ｜ 原地理底图，非生成河谷':'')
-  if($('insetText').textContent!==text)$('insetText').textContent=text
+  const el=$('insetText'),source=$('insetPlot').dataset.mapSource||'正在绘制航图',generated=view===screen&&screen.dataset.landform==='river-valley'
+  const status=scout&&pilot?scout.guide(pilot):pilot?'自由飞行 · 模拟':p?Math.round(p.km)+' km · '+Math.round(100*p.km/route.km)+'%':'定位缺失'
+  const full=status+' ｜ '+source+(generated?' ｜ 原地理底图，非生成河谷':'')
+  const compact=view===screen&&!chartInteraction
+  let text=full
+  if(compact){
+   const shortSource=generated?'原地理图 · 非生成河谷':source.includes('官方正射')?'官方正射 · 非2014':source.includes('里萨原生10米')?'里萨地类 · 10米级':source.includes('区域细分地类')?'区域细分地类':source.includes('高程分区')?'高程分区示意':source.includes('区域概览地类')?'区域地类概览':'航图 · 来源见详情'
+   const shortStatus=scout&&pilot?(scout.done?'寻径已完成':(scout.target?.label||'返回草地')+' · '+scout.count+'/2'):pilot?'自由飞 · 模拟':status
+   text=shortStatus+'\n'+shortSource
+  }
+  if(el.textContent!==text)el.textContent=text
+  if(el.title!==full){el.title=full;el.setAttribute('aria-label',full)}
+  const credit=$('insetAttribution'),fullCredit=credit.dataset.fullCredit
+  if(fullCredit){
+   const shortCredit=[fullCredit.includes('OpenStreetMap')?'© OpenStreetMap':'',fullCredit.includes('爱沙尼亚土地')?'© ETAK':''].filter(Boolean).join(' / ')||(fullCredit.includes('WorldCover')?'ESA WorldCover':'')
+   const creditText=compact&&shortCredit?shortCredit:fullCredit
+   if(credit.textContent!==creditText)credit.textContent=creditText
+  }
  }
  function releaseMap(){changeChartInput(false);paintMap?.dispose();mapPending=paintMap=null;mapRetryAt=0;$('insetAttribution').hidden=true;releaseMini()}
  $('chartIn').onclick=()=>paintMap?.zoom(.55);$('chartOut').onclick=()=>paintMap?.zoom(1/.55)
@@ -394,7 +637,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   else leave()
  }
  let recovering=false,backendNotice='';
- function play(on){if(on&&(recovering||world?.kind==='recovery-chart'))return;if(!on)unlock();clearHeld();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
+ function play(on){if(on&&(recovering||world?.kind==='recovery-chart'))return;if(!on)unlock();clearHeld();clock.reset();clock.rate(low?3:+speed.value,performance.now());running=on;$('quickPause').dataset.hudPaused=String(!on);$('quickPause').textContent=on?'暂停':'继续';soundGate();toggle.textContent=on?'暂停':ms>=end?'重飞':'继续'}
  function draw(now){
   if(!intro.hidden||recovering||!render)return
   const step=running&&!document.hidden?clock.read(now,playingGame&&pilot ? .25 : Infinity):{travel:0,seconds:0}
@@ -491,10 +734,16 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     pilot.weather=p.weather;pilot.altitude=p.altitude;pilot.clearance=p.clearance;pilot.terrainPitchFloor=Number.isFinite(p.terrainPitchFloor)?p.terrainPitchFloor:null
     const relay=!playingGame&&!scout&&p.clearance>=35&&(flockView?.role==='leader'||flockView?.role==='member')?flockView.relay:null
     const team=relay?.phase==='exchange'?'同伴接领 · 保持侧后位':relay?.phase==='offered'?'领稳了 · 减速退到侧后':flockView?.role==='leader'?'领飞 · 自主转向':flockView?.role==='member'?(relay?.count?'已归队 · 换领 '+relay.count+' 次':relay?'已归队 · 加速可领飞':'已自然归队'):null
-    readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':team?team:assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
-    if(scout){readout.textContent=(album.take.disabled&&album.take.textContent==='手记已满'&&!scout.done?'手记已满 · 到飞行菜单删除一张再留影':scout.guide(p))+' · 净空'+Math.round(p.clearance)+'米';screen.dataset.scout=String(scout.count)+(scout.done?'/complete':'');screen.dataset.shutterReady=scout.photo()?.id||''}
+    if(!scout)readout.textContent=(pilot.edge?'地图边缘 · 请转向':Number.isFinite(p.terrainSpeed)?'前方陡坡 · 减速避地':p.avoid?'前方地势升高 · 避地':team?team:assistId!==null?'跟飞辅助 · F 或转向取消':look.target!=null?'已瞄准 · F 确认跟飞':'手飞模拟')+'　'+Math.round(p.clearance)+' 米净空　'+Math.round(pilot.speed)+' 米/秒'+(screen.dataset.wetlandBirds?' · 白颊黑雁过境（生境模拟）':'')
+    if(scout){const guide=album.take.disabled&&album.take.textContent==='手记已满'&&!scout.done?'手记已满 · 到飞行菜单删除一张再留影':scout.guide(p),height='净空'+Math.round(p.clearance)+'米'
+     if(scoutLine.parentNode!==readout)readout.replaceChildren(scoutLine,scoutHeight)
+     const compact=guide.replace(' · M 看图','')
+     if(scoutLine.textContent!==compact)scoutLine.textContent=compact
+     if(scoutHeight.textContent!==height)scoutHeight.textContent=height
+     const full=guide+' · '+height;if(readout.title!==full){readout.title=full;readout.setAttribute('aria-label',full)}
+     screen.dataset.scout=String(scout.count)+(scout.done?'/complete':'');screen.dataset.shutterReady=scout.photo()?.id||''}
     if(playingGame)$('flockStats').append(' · 离地 '+Math.round(p.clearance)+' 米'+(p.sceneHabitat?' · '+cover:''))
-    if(!pilot.stopover&&demo&&habitat&&world?.restFlight&&p.clearance<19&&Math.hypot((p.lon-24.986125)*58120,(p.lat-58.486291666667)*111195)<75&&!['member','leader'].includes(flockView?.role))readout.textContent+=' · 南草地：按住减速停歇'
+    if(!pilot.stopover&&demo&&habitat&&world?.restFlight&&p.clearance<19&&Math.hypot((p.lon-24.986125)*58120,(p.lat-58.486291666667)*111195)<75&&!['member','leader'].includes(flockView?.role)){const hint=' · 南草地：按住减速停歇';if(scoutLine.parentNode===readout)scoutLine.textContent+=hint;else readout.textContent+=hint}
     if(pilot.stopover){const phase=pilot.stopover.phase;screen.dataset.stopover=phase;readout.textContent=(scout?.done?'寻径完成 · ':'')+({approach:'减速进近 · 持续刹车',flare:'展足拉平',rest:'草地停歇 · 爬升再起飞',launch:'展翼起飞'})[phase]+' · 公共生境模拟'}else delete screen.dataset.stopover
     screen.dataset.motion=[pilot.airspeed,pilot.vz,pilot.flightPitch,pilot.glideBlend].map(x=>Number(x??0).toFixed(3)).join(',')
     screen.dataset.flight=[p.lat,p.lon,p.yaw,p.altitude,pilot.speed,p.clearance].join(',')
@@ -549,7 +798,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  helpShot.type='button';helpShot.textContent='切换镜头'
  helpShot.onclick=()=>{setHelp(false);shot.click()}
  $('resetView').before(helpShot)
- const hints=document.createElement('p');hints.textContent='B 声音 · N 切原配乐，Shift+N 自动 · P 留影 · C/V 镜头 · R 正后方 · ＋/− 推拉镜头 · 按住 Alt＋鼠标／方向键 独立环顾 · F 或触屏轻点中央准星 确认/取消跟飞 · [ ] 回放倍速。M 打开航图后方向键平移、＋/−缩放、Home 跟随。Space 爬升、Shift 下降；松键滑翔，低头俯冲。K 暂停，Esc 菜单/返回；? 或 F1 帮助。'
+ const hints=document.createElement('p');hints.textContent='B 声音 · N 切原配乐，Shift+N 自动 · P 留影 · C/V 镜头 · R 正后方 · ＋/− 推拉镜头 · 按住 Alt＋鼠标／方向键 独立环顾 · F 或触屏轻点中央准星 确认/取消跟飞 · [ ] 回放倍速。M 开关大航图（继续飞行）；X 进入／退出地图操作。仅操作地图时方向键平移、＋/−缩放、Home 跟随；触屏点「操作地图」才可拖动或双指缩放。Space 爬升、Shift 下降；松键滑翔，低头俯冲。K 暂停，Esc 菜单/返回；? 或 F1 帮助。'
  help.prepend(hints)
 
  shot.onclick=()=>{
