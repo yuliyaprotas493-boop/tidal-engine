@@ -1342,15 +1342,15 @@ function renderEarthArchive(){
   const mount = $('earthArchiveMount');
   if (!mount || !earthEntry || !window.TidalEarthEntryUi || !window.TidalEarthEntryDom) return;
   const vm = window.TidalEarthEntryUi.viewModel(earthEntry, window.TidalImmersionHud.EXPERIENCE_CATALOG);
-  const sci = earthEntry.subjectId === '3104'
+  const sci = earthEntry.subjectId() === '3104'
     ? window.TidalEarthEntryUi.scienceView(window.TidalImmersionHud.SCIENCE_ARRIVAL_3104)
     : null;
   window.TidalEarthEntryDom.render(mount, vm, sci, {
     onSelect: (id) => { earthEntry.apply('ChooseSubject', id); renderEarthArchive(); },
     onResetOrbit: () => { engine?.reset_view?.(); },
     onEvent: (ev, arg) => {
-      earthEntry.apply(ev, arg);
-      if (ev === 'StartFollow') {
+      const applyResult = earthEntry.apply(ev, arg);
+      if (ev === 'StartFollow' && applyResult.ok) {
         if (validated) {
           setSceneMode(true);
           closeEarthArchive();
@@ -1361,12 +1361,13 @@ function renderEarthArchive(){
           $('trackFile')?.focus();
         }
       }
+      if (ev === 'ReturnGlobe' && applyResult.ok) closeEarthArchive();
       renderEarthArchive();
     }
   });
 }
 function openEarthArchive(){
-  if (earthEntry && earthEntry.stage === 'Globe') earthEntry.apply('OpenSelect');
+  if (earthEntry && earthEntry.stage() === 'Globe') earthEntry.apply('OpenSelect');
   renderEarthArchive();
   $('earthArchiveModal')?.classList.add('open');
 }
@@ -1389,7 +1390,12 @@ function tick(now){
     if((!reverse&&utc>=end)||(reverse&&utc<=start)){
       utc=Math.max(start,Math.min(end,utc));
       pauseReplay();
-      if(earthEntry && earthEntry.stage === 'Follow') earthEntry.apply('Arrive');
+      // Arrival only on forward playback reaching the end; reverse
+      // playback returning to the start is not an arrival.
+      if(!reverse && utc>=end && earthEntry && earthEntry.stage() === 'Follow'){
+        const arriveResult = earthEntry.apply('Arrive');
+        if(arriveResult.ok) openEarthArchive();
+      }
     }
     replaySnap=drawTime();
   }

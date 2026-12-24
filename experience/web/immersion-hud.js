@@ -168,7 +168,7 @@
     speciesScope: 6,
     tracks: Object.freeze({ value: 409, source: 'Movebank 六物种主研究', confirmed: true }),
     detections: Object.freeze({ value: 283, source: 'Movebank 六物种主研究', confirmed: true }),
-    inCircle: Object.freeze({ value: 5184, source: '10 km 模拟站网统计（含同站再访 4,321）', confirmed: true }),
+    inCircle: Object.freeze({ value: 5184, source: '10 km 模拟站网统计', confirmed: true }),
     comparisonNote: '对照：白额雁 3104 整夜飞行约 860 km 却录得 0 次入圈；个体 72415 则触发 14 次入圈——漏检与重复计数并存。'
   });
 
