@@ -80,6 +80,7 @@ if terrain_args:
         maps['sitePhoto']=site_photo(web,k,public)  # small chart and progressive preview
         maps['siteLand']=site_land_material(web,k,public)  # exact chosen site's full land response
     if public and k=='riisa':
+        maps['swardRelief']=uri((web/'riisa-sward-relief.webp').read_bytes(),'image/webp')
         maps['forestThicket']=uri((web/'riisa-thicket.bin.gz').read_bytes(),'application/gzip')
         for patch in ('pool','bend'):
             maps[patch+'Relief']=uri((web/('riisa-'+patch+'-1m.bin.gz')).read_bytes(),'application/gzip')

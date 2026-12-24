@@ -18,10 +18,12 @@ void nativeGrove(vec2 st,inout vec4 cover){
 }
 `
 export const studyHabitatGLSL=studyCoords+`
+float observedSward=0.;
 void habitatClass(ivec2 at,float weight,inout vec4 ground,inout float marsh,inout float available){
  int code=int(floor(texelFetch(studyCover,at,0).r*255.+.5));
  if(code==0)return;
  available+=weight;
+ observedSward+=weight*float(code==30);
  ground+=weight*vec4(float(code==10),float(code==80),float(code==50),float(code==40));
  marsh+=weight*float(code==90);
 }
@@ -39,6 +41,6 @@ float studyHabitat(vec2 groundUV,float rayKm,inout vec4 base,inout float wet,out
  habitatClass(cell+ivec2(1),f.x*f.y,values,m,avail);
  if(avail<.001)return 0.;
  float k=studyBlend*avail*smoothstep(1.,5.,min(border.x,border.y))*(1.-smoothstep(2.,3.4,rayKm));
- base=mix(base,values/avail,k);wet=mix(wet,m/avail,k);observedBog=k*m/avail;return k;
+ base=mix(base,values/avail,k);wet=mix(wet,m/avail,k);observedBog=k*m/avail;observedSward*=k/avail;return k;
 }
 `

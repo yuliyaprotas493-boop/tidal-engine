@@ -761,7 +761,38 @@ void main(){
    c=mix(c,live,weight*intercept*(.74+.21*mass));
   }
  }
- c*=fineSoil(p,footprintKm,wet)*(1.-.057*mireWeight);
+ // Directional lying straw, porous plumes, darker hollow or root patch. The
+ // measured overhead base remains visible; only oblique public grass views
+ // acquire a stronger leaf response. No new site imagery, sampler, draw or flower.
+ ${landForms.includes('swardFiber')&&studyHabitatGLSL.includes('observedSward')?`
+ float sw=observedSward*(1.-water)*(1.-mappedLine)*(1.-forest);
+ sw*= (1.-smoothstep(.14,.45,dist))*(1.-smoothstep(65.,160.,eyeAGL));
+ if(sw>.002){
+  vec2 rel=world(vec2(v.x,-v.z))*scaleUV*vec2(1120000.,1000000.);
+  vec2 m=swardPhase.xy+rel;
+  float mass=texture2D(grainMap,swardMassUV(m)).r;
+  // Distinct scales: actual land colour in metres, drooping meadow clumps in
+  // decimetres, a public-domain photographic relief of individual straw at 2 m.
+  vec2 drift=texture2D(grainMap,mat2(1.,2.,-1.,3.)*m/2048.).rg-.5;
+  float foot=footprintKm*1000., nap=smoothstep(.06,.80,1.+d.y);
+  vec2 st=m*.25+.038*drift;
+  // The 256-pixel relief repeats twice inside the existing 512-pixel atlas.
+  // Two rotated lengths suppress repeating tufts. The first has its actual
+  // 2 m footprint; the second represents grass lying together, not giant leaves.
+  float bed=0.,clumps=0.;
+  if(swardReady>.5){
+   bed=texture2D(grainMap,st).b-.5;
+   vec2 sweep=mat2(84.,190.,-141.,117.)*(m/2048.)+.082*drift;
+   clumps=texture2D(grainMap,sweep).b-.5;
+  }
+  vec3 fiber=swardFiber(c,mass,.50+.48*clumps);
+  // The broader band owns the full grass-covered surface and never stops at
+  // the blade draw radius. Grazing views intercept more visible vegetation.
+  c=mix(c,fiber,sw*(.72+.22*nap));
+  c*=1.+sw*((1.19*bed*(1.-smoothstep(.20,.80,foot))+.87*clumps)+.13*(mass-.5));
+
+ }`:''}
+ c*=mix(fineSoil(p,footprintKm,wet),1.,${landForms.includes('swardFiber')&&studyHabitatGLSL.includes('observedSward')?'sw':'0.'})*(1.-.057*mireWeight);
  // 用高程邻域估计洼地和山脊，斜光及低雾共用。
  // 高程缩略层约覆盖两公里，避免每个像素重复读取四个邻点。
  base=texture2D(relief,uv0).r;
@@ -1494,7 +1525,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
  un.vertical={value:alpine?2805:510};un.handNear={value:0};un.nearFan={value:new T.Vector2()}
  un.siteCast={value:contact};un.siteCastRect={value:new T.Vector4()};un.siteCastPower={value:0};
  un.marineSlope={value:new T.Vector4(1,0,.012,.012)};un.marineBeam={value:new T.Vector3(1,1,1)};
- un.meadowScreen={value:360};un.meadowMonth={value:-2};un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
+ un.swardPhase={value:new T.Vector4()};un.swardReady={value:0};un.meadowScreen={value:360};un.meadowMonth={value:-2};un.riverWaves={value:new T.Vector4()};un.pathExtinction={value:0};un.eyeAGL={value:0};un.wxBaseM={value:1850};un.weatherAir={value:new T.Vector4(0,0,0,0)};un.weatherSight={value:new T.Vector4(52,52,100,0)}
  un.sun={value:new T.Vector3()};un.cloudSun={value:new T.Vector3()}
  for(const key of ['daylight','dawn','twilight','pitch','eye','sidereal','roll','density'])un[key]={value:0}
  const gooseShadow=poseShadow(T,un,layer,mask,canvas);
@@ -1689,8 +1720,9 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   gl_Position=projectionMatrix*viewMatrix*vec4(v*1000.,1.);
  }`,alpine?alpineGround:ground,-2)
  const dryValley=valleyActive?valleyTerrain.dryRavineRoots?.(valleyFrame,grain):null
- const grassAt=(u,v)=>{if(alpine){const k=alpCover.sample(u,v);if(un.tatraReady.value&&un.meadowMonth.value>=0){const fine=landModules.meadowGrass?.(u,v,k);if(fine!=null)return fine}return (k>>>12)>=9;}const native=studyAt(u,v),k=native||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:1):0}
+ const grassAt=(u,v)=>{if(alpine){const k=alpCover.sample(u,v);if(un.tatraReady.value&&un.meadowMonth.value>=0){const fine=landModules.meadowGrass?.(u,v,k);if(fine!=null)return fine}return (k>>>12)>=9;}const native=studyAt(u,v),k=native||nearby.sample(u,v);return (k===30||k===90)&&(!dryValley||!valleyReady||dryValley(u,v))&&(!street.roots||!street.roots(u,v))?(native===90?90:native===30?30:1):0}
  const turf=publicTeaching&&landModules.alpineCover?understory(T,surface,un,alpine,grassAt,()=>alpine?un.tatraReady.value:un.detailMap.value.version+':'+(un.studyBlend.value>.99)+':'+(street.rootRevision||0),()=>survey.bogRoots,alpine?(u,v)=>survey.sample(u,v,0):null,cloudDirectRatio):null
+ const straw=publicTeaching&&!alpine?landModules.grassOptics?.(T,un,grainMap,globalThis.maps,()=>{canvas.dataset.sward='straw-256';mapReady()}):null;
  const stemMetadata=readStemRows(woodland.image)
  const footprints=combinedFootprints(()=>village.woodFootprints(stemMetadata),()=>survey.roots(stemMetadata),survey.water)
  const mountainOpen=(u,v)=>{const k=alpCover.sample(u,v);return ((k>>>8)&15)>=13?80:(k>>>12)>=13?30:((k>>>4)&15)>=13?60:(k&15)>=13?70:0}
@@ -1975,6 +2007,8 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
    un.weatherSight.value.set(weather.airVisibilityKm,weather.visibilityKm,weather.fogDepthM,Math.hypot(e,n));
   }else{un.wind.value.set(wind.x,wind.y);un.weatherAir.value.w=0}
 
+  un.swardPhase.value.set((un.origin.value.x*1120000)%2048,(un.origin.value.y*1000000)%2048,(un.origin.value.x*1120000/.49)%512,(un.origin.value.y*1000000/.49)%512);
+  if(straw&&un.eyeAGL.value<180&&canvas.dataset.landResponse==='riisa-material')straw.request();
   alpCover.update(p.lon,p.lat);un.meadowScreen.value=canvas.height;un.meadowMonth.value=alpine&&weather&&un.eyeAGL.value<90&&((Math.abs(p.lat-49.24567)<.0052&&Math.abs(p.lon-20.00634)<.0066)||(Math.abs(p.lat-49.21542)<.0069&&Math.abs(p.lon-20.1024)<.0080))?(weather.monthUTC===8?1:weather.monthUTC===7?.42:0):-2;turf?.(dt,weather)
   localCloud(weather,day);
   rain(weather,p.lon,p.lat,un.eye.value,layer.flock.time+dt)
@@ -2131,7 +2165,7 @@ export async function makeWorld(canvas,alpine=false,publicTeaching=false,startIn
   moveForest:forest.move,
   treeSweep:trees.sweep,flockTimber:publicTeaching?forestQueries.makeFlockTimber?.(trees.field,sampleFloor,alpine):null,
   dispose(){
-  disposed=true;thicketDead=true;thicketAbort?.abort();thicket?.dispose();walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();trees.disposePines?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
+  disposed=true;thicketDead=true;thicketAbort?.abort();thicket?.dispose();walkDead=true;walk?.dispose();alpCover.dispose();trees.disposeWind?.();trees.disposePines?.();optics.dispose();gooseShadow.dispose();rootFloor?.dispose();straw?.dispose();canopyLight?.dispose();landSheet.dispose();marshFlock?.dispose();survey.dispose();village.dispose();siteMap?.dispose();dome.dispose();probes.clear();if(probe)probe.width=probe.height=1
   contact.dispose();street.dispose();nearby.dispose();study.dispose();canopy?.dispose()
   detail.dispose();layer.clear()
   layer.scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
