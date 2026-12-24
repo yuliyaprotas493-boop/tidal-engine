@@ -670,6 +670,7 @@ SOFTWARE.
   if(ms===end){play(false);lowFlight(false);scenery(false)}
   clean.hidden=ms===end
   tools.hidden=ms===end
+  const jr=$('journeyReport');if(ms!==end)delete jr.dataset.closed;jr.hidden=ms!==end||playingGame||jr.dataset.closed==='1';if(ms===end&&!playingGame){$('journeyEnd').textContent=demo?'示意航线结束 · 非真实轨迹':'记录结束 · 未确认降落';$('journeyTotal').textContent=demo?'本段为示意/模拟航线，非 3104 真实轨迹回放；下方真实观测统计为六物种科研口径，与本段隔离。':'记录终点不代表已降落，定位点之间为推算。'}
   if(ms===end)dismissTools()
   const stamp=Math.round(ms),p=route.at(stamp)
   if(pilot&&p)Object.assign(p,pilot,{manual:true,sun:solar(playingGame?stamp:stamp+pilot.elapsed,pilot.lat,pilot.lon)})
