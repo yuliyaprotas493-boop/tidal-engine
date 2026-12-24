@@ -93,6 +93,9 @@ function escortAlt(){ // 相机目标高度单一源:escortStep与HUD同式,显�
 let audioOn=false; // 空间音频(集成第三片):默认关,合成示意音非真实录音
 let arrivalOpen=false,arrivalPending=false; // 抵达面板(集成第四片)
 function escortLabel(){
+ el('sun').disabled=el('dusk').disabled=el('cycle').disabled=escort; // 伴飞中时间由航程派生:正午/暮光/延时禁用防误退伴飞,滑杆改段内定位
+ el('hour').title=escort?'伴飞中拖动:在示意段内定位(天空/位置/HUD同步),不退出伴飞':'拖动设定示意太阳时';
+ el('sun').title=el('dusk').title=el('cycle').title=escort?'伴飞中不可用:时间随航程走,拖示意太阳时滑杆可段内定位':'';
  el('escort').textContent=escort?'退出伴飞':'3104 伴飞';
  el('escort').setAttribute('aria-pressed',String(escort));
  el('fly').textContent=escort?(escortPaused?'继续伴飞':'暂停伴飞'):(auto?'暂停巡航':'开始巡航');
@@ -100,6 +103,24 @@ function escortLabel(){
  subtitleSync(); // 字幕/HUD显隐统一由 hudSync 管(面板开时同隐)
  hudSync();
  audioSync(); // 伴飞进/退/暂停即时同步音频,不等120ms tick
+}
+// 伴飞中示意太阳时滑杆段内定位:反解 escortDay(p)(S3 16.5+2.25p/夜航(18.75+11.75p)%24)改 escortS,
+// 相机/天空/HUD 由 escortStep(0) 同步;示意段非真实轨迹,定位不改变示意口径。夜航死区(6.5,18.75)不定位防误跳终点。
+function escortSeek(v){
+ if(!escort)return;
+ let p;
+ if(night){
+  if(v>6.5&&v<18.75){invalidate();return escortS} // frame 回写滑杆复位到当前示意太阳时
+  p=clamp(((v-18.75+24)%24)/11.75,0,1);
+  nightEntryP=p; // 抵达小结按定位后实际飞段如实写,不冒充飞完整夜航段
+ }else p=clamp((v-16.5)/2.25,0,1);
+ escortS=ESCORT_LEN*p;
+ arrivalPending=false;escortYawPrev=null;hudSeg=-1;chapCache=-1;
+ const wasPaused=escortPaused;
+ escortStep(0); // 重定位相机/day/HUD;终点且未暂停走既有抵达转换(置暂停+弹面板)
+ if(p>=1&&wasPaused&&!arrivalOpen)showArrival(); // 暂停拖到终点也抵达,不落入继续伴飞即重飞;wasPaused防与既有转换二次触发
+ hudSync();invalidate();
+ return escortS;
 }
 // 进度 HUD 与章节字幕（集成第五片）：数字全由 escortS/ESCORT_LEN 派生，不新增时钟、不写死。
 // S3 黄昏伴飞示意段 16:30→18:45；夜航段（第六片）同一示意段几何复用，示意太阳时 18:45→次日 06:30 过午夜 wrap，
@@ -523,7 +544,7 @@ el('arrivalBackdrop').onclick=e=>{if(e.target===el('arrivalBackdrop'))setArrival
 if(new URLSearchParams(location.search).get('routes')==='1')setRoutes(true); // 主站「地球·迁徙路线总览/返回地球」直达:落地自动打开地球总览面板
 function lapse(on){if(on)exitEscort();cycle=on;el('cycle').ariaPressed=String(on);el('cycle').textContent=on?'暂停':'延时';invalidate()}
 function setHour(value){exitEscort();day=value;lapse(false)}
-el('hour').oninput=e=>setHour(+e.target.value);
+el('hour').oninput=e=>escort?escortSeek(+e.target.value):setHour(+e.target.value); // 伴飞中段内定位不退出;非伴飞原行为
 el('cycle').onclick=()=>lapse(!cycle);
 el('cloud').onclick=()=>pose([5900,3100,2300,-1.18,-.16]);
 el('dusk').onclick=()=>setHour(18.75);
