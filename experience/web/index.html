@@ -780,6 +780,9 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 #manualPad{display:none}
 #flightReticle{position:absolute;pointer-events:none;left:50%;top:50%;width:7px;height:7px;transform:translate(-50%,-50%);border:1px solid #fff9;border-radius:50%;box-shadow:0 0 1px #26333f}
 #journey.wild-flight .legacy-energy{display:none}#flightReticle.tracking{width:11px;height:11px;border-color:#fcd778}#flightReticle[hidden],#journey.wild-flight #flockActions{display:none}
+#flightReticle.following{border:2px solid #b0f4d4;box-shadow:0 0 4px #273f35}
+#flightReticle.following::after{content:'跟飞中';position:absolute;top:15px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px;line-height:1.3;color:#c5f8dc;text-shadow:0 1px 3px #152a20}
+
 
 @media(any-pointer:coarse){
  #journey.manual #manualPad{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:3px}
@@ -874,7 +877,7 @@ body.hud-hidden .imm-follow-pill,body.hud-hidden .imm-photo-toast{opacity:0!impo
 <div id="flightHelp" hidden>
 <small>爱沙尼亚教学区5米激光裸地（EH2000）、河岸、道路、田林、建筑与两处教学区的地表颜色参考来自 <a target="_blank" rel="noopener noreferrer" href="https://geoportaal.maaruum.ee/opendata-licence">DTM / ETAK / Geo3D / 正射影像，爱沙尼亚土地与空间发展局（提取：2026-12-22）</a>。建筑形体取自公开测绘，表面颜色和窗纹为示意，不是2014年观测。</small><br>
 <b>飞行操作</b><br>M　开关地图，点图放大<br>G　自由飞行 / 返回原航线<br>A D　左右转向　Q E　降低 / 爬升<br>W S　加速 / 减速<br>L　低地教学慢飞<br>空格　爬升，Shift　下降。K　暂停或继续（历史回放也可按空格）<br>
-<div id="cameraKeys">C　切换镜头　R　回到后方<br>点画面或按 Enter 捕获鼠标。朝视线滑翔，按住 Alt 可独立环顾。Esc 暂停回菜单；未锁定需按住拖动，触屏可直接拖动<br>接近即可归队；瞄准只选择目标，按 F 才跟飞；再按 F 或自己转向即取消。<br><button id="resetView">复位镜头</button></div>
+<div id="cameraKeys">C　切换镜头　R　回到后方<br>点画面或按 Enter 捕获鼠标。朝视线滑翔，按住 Alt 可独立环顾。Esc 暂停回菜单；未锁定需按住拖动，触屏可直接拖动<br>接近即可归队；瞄准同伴后按 F，或在触屏轻点中央准星开始跟飞。再按 F / 轻点一次或自己转向即可取消。<br><button id="resetView">复位镜头</button></div>
 <div id="gameKeys">空格爬升、Shift 下降　A/D 转向　W/S 加减速<br>松手滑翔，低头俯冲；飞到队伍前方可领飞</div>
 <div id="hideKeys">H　显示或隐藏仪表</div>
 Esc　收起面板<br><button id="helpClose">知道了</button></div>

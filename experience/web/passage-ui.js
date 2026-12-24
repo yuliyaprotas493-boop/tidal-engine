@@ -9,6 +9,15 @@ import * as optionalPassage from './passage.mjs'
 const {meadowRoute,meadowShot}=optionalPassage
 const meadowReady=typeof meadowRoute==='function'&&typeof meadowShot==='function'
 import {solar,passage,readPassage,fieldNotes,tatraRoute,teachingRoute,flightProfile,flightEffort,flightClock,tourShot,escortCamera} from './passage.mjs'
+// In CSS pixels: the small sight remains a transparent view marker, with a
+// forgiving touch radius. A tap is not a drag, long press or second finger.
+export function reticleTouchStart(e,rect){
+ return e.isPrimary===true&&e.pointerType==='touch'&&Number.isFinite(e.timeStamp)&&Math.hypot(e.clientX-rect.left-rect.width*.5,e.clientY-rect.top-rect.height*.5)<=24
+}
+export function reticleTouchEnd(e,contact){
+ return e.type==='pointerup'&&e.pointerType==='touch'&&e.pointerId===contact.id&&contact.tapAim===true&&e.timeStamp>=contact.pressAt&&e.timeStamp-contact.pressAt<=450&&
+  Math.hypot(e.clientX-contact.startX,e.clientY-contact.startY)<=4
+}
 export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativeLesson=false}){
  const $=id=>document.getElementById(id),box=$('journey');let screen=$('passageCanvas')
  // A handoff belongs to the last drawn public bird on this route and at this time.
@@ -47,6 +56,9 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  function clearHeld(){handoff.pending=null;clearKeys();releaseDrag();for(const {key,ids} of pads.values()){for(const id of ids)if(key.hasPointerCapture(id))key.releasePointerCapture(id);ids.clear()}freeAz=freePitch=priorAim=null}
  function unhold(code){const was=freelook();held.delete(code);if(was&&!freelook()){if(pilot&&freeAz!==null){look.restore(freeAz,freePitch,rig.camera.range);driveAim=priorAim}freeAz=freePitch=null}}
  const look=sight(),reticle=$('flightReticle')
+ // A second touch anywhere on the active flight dialog invalidates a tap,
+ // including another HUD control; drag ownership still belongs to the first.
+ box.addEventListener('pointerdown',e=>{if(drag&&e.pointerType==='touch'&&e.pointerId!==drag.id)drag.tapAim=false},{capture:true})
  for(const key of $('manualPad').querySelectorAll('button')){
   const ids=new Set();pads.set(key.dataset.steer,{key,ids})
   key.onpointerdown=e=>{
@@ -299,7 +311,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    pilot.elapsed+=simDt*1000
    // The flight sight guides the glide. Alt observation and a passive reticle never take over an individual.
    if(assistId!==null&&assistId!==look.target)assistId=null
-   const focus=assistId===null?null:flockView?.slots.find(o=>o.id===assistId)
+   const focus=assistId===null?null:flockView?.slots.find(o=>o.id===assistId&&o.visible&&Number.isFinite(o.screenX)&&Number.isFinite(o.screenY))
    const nearForest=world?.moveForest&&Number.isFinite(pilot.clearance)&&pilot.clearance<74,prior=nearForest?{lat:pilot.lat,lon:pilot.lon,altitude:pilot.altitude}:null
    pilotStep(pilot,steering,simDt,alpine,flockView?.role==='leader'?null:focus,driveAim,freelook(),demo&&habitat&&!playingGame&&view===screen&&(pilot.stopover||assistId===null&&!['member','leader'].includes(flockView?.role))?world?.restFlight:null)
    if(prior&&simDt>0){const turn=(steering.has('KeyD')||steering.has('ArrowRight')?1:0)-(steering.has('KeyA')||steering.has('ArrowLeft')?1:0),m=world.moveForest(prior,pilot,simDt,{publicFreeFlight:demo,turning:turn});if(m.avoid||m.contacts.length){recoverGround(pilot,null,m.pose.speed);pilot.lat=m.pose.lat;pilot.lon=m.pose.lon;pilot.altitude=m.pose.altitude;pilot.yaw=m.pose.yaw}}
@@ -359,10 +371,17 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
     const cw=screen.clientWidth,ch=screen.clientHeight
     look.see(flockView.slots,step.seconds,cw,ch)
     const aimed=flockView.slots.find(o=>o.id===look.target)
-    if(assistId!==null)look.follow(aimed,step.seconds);reticle.classList.toggle('tracking',!!aimed)
+    const inSight=!!aimed?.visible&&Number.isFinite(aimed.screenX)&&Number.isFinite(aimed.screenY);
+    if(assistId!==null)look.follow(aimed,step.seconds);
+    else if(look.observe)look.observe(aimed,step.seconds);
+    else if(!inSight&&look.target!==null)look.release(); // a previous cached sight has no passive observer
+    if(assistId!==look.target)assistId=null
+    const visible=inSight&&aimed.id===look.target;
+    reticle.classList.toggle('tracking',visible)
+    reticle.classList.toggle('following',visible&&assistId!==null)
     screen.dataset.flockRole=flockView.role
     screen.dataset.flockTarget=look.target??'';screen.dataset.followAssist=assistId??''
-   }else{delete screen.dataset.flockRole;delete screen.dataset.flockTarget}
+   }else{reticle.classList.remove('tracking','following');delete screen.dataset.flockRole;delete screen.dataset.flockTarget;delete screen.dataset.followAssist}
    if(scout&&pilot)scout.step(p,world?.studyClasses,simDt,demo&&view===screen,pitch,world?.flockGround)
    if(album.requested){
     const trip=scout,proof=trip?.photo()
@@ -434,7 +453,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
  helpShot.type='button';helpShot.textContent='切换镜头'
  helpShot.onclick=()=>{setHelp(false);shot.click()}
  $('resetView').before(helpShot)
- const hints=document.createElement('p');hints.textContent='B 声音 · N 切原配乐，Shift+N 自动 · P 留影 · C/V 镜头 · R 正后方 · ＋/− 推拉镜头 · 按住 Alt＋鼠标／方向键 独立环顾 · F 确认/取消跟飞 · [ ] 回放倍速。M 打开航图后方向键平移、＋/−缩放、Home 跟随。Space 爬升、Shift 下降；松键滑翔，低头俯冲。K 暂停，Esc 菜单/返回；? 或 F1 帮助。'
+ const hints=document.createElement('p');hints.textContent='B 声音 · N 切原配乐，Shift+N 自动 · P 留影 · C/V 镜头 · R 正后方 · ＋/− 推拉镜头 · 按住 Alt＋鼠标／方向键 独立环顾 · F 或触屏轻点中央准星 确认/取消跟飞 · [ ] 回放倍速。M 打开航图后方向键平移、＋/−缩放、Home 跟随。Space 爬升、Shift 下降；松键滑翔，低头俯冲。K 暂停，Esc 菜单/返回；? 或 F1 帮助。'
  help.prepend(hints)
 
  shot.onclick=()=>{
@@ -450,7 +469,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   cameraTime=performance.now()
   if(!running)redraw()
  }
- let wasDrag=false,wasLocked=false,releasedAt=-Infinity,releasingUI=false,captureAt=-Infinity
+ let wasDrag=false,wasTouch=false,wasLocked=false,releasedAt=-Infinity,releasingUI=false,captureAt=-Infinity
  function capture(){captureAt=performance.now();if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||!matchMedia('(pointer:fine)').matches)return;try{screen.requestPointerLock?.()?.catch?.(()=>{})}catch{}}
  function unlock(){if(document.pointerLockElement===screen){releasingUI=true;document.exitPointerLock?.()}}
  document.addEventListener('pointerlockchange',()=>{
@@ -460,7 +479,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   wasLocked=locked;drag=null
  })
  screen.onclick=e=>{
-  autoSound(e);if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||e.detail!==1||wasDrag||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
+  autoSound(e);if(!intro.hidden||!help.hidden||!map.hidden||view!==screen||e.detail!==1||wasDrag||wasTouch||e.pointerType==='touch'||wasLocked||!matchMedia('(pointer:fine)').matches)return
   // Unlocked drag works where keyboard-/click-requested pointer capture is unavailable.
   capture()
  }
@@ -470,14 +489,25 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   if(pilot&&!freelook()){driveAim={heading:look.az,pitch:look.pitch};if(assistId!==null&&Math.hypot(dx,dy)>4){assistId=null;look.release()}}
   custom()
  }
+ function toggleFollow(){
+  if(!pilot||view!==screen)return
+  if(assistId!==null){assistId=null;look.release()}
+  else if(flockView)assistId=look.confirm(flockView.slots,rig.camera,lastBearing,screen.clientWidth,screen.clientHeight)
+  redraw()
+ }
+ const padDown=()=>[...pads.values()].some(p=>p.ids.size)
+ const tapAllowed=()=>pilot&&view===screen&&intro.hidden&&help.hidden&&map.hidden&&ms!==end&&!padDown()
  screen.onpointerdown=e=>{
   // The first contact on the canvas owns the view, even when a pad finger is primary.
   if(drag||e.button!==0||document.pointerLockElement===screen)return
-  screen.focus();drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};wasDrag=false
+  const tapAim=tapAllowed()&&reticleTouchStart(e,screen.getBoundingClientRect())
+  screen.focus();drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,pressAt:e.timeStamp,tapAim:!!tapAim};wasDrag=false;wasTouch=e.pointerType==='touch'
   screen.setPointerCapture(e.pointerId)
  }
  screen.onpointerup=screen.onpointercancel=screen.onlostpointercapture=e=>{
-  if(drag?.id===e.pointerId)drag=null
+  if(drag?.id!==e.pointerId)return
+  const tap=!wasDrag&&tapAllowed()&&reticleTouchEnd(e,drag);drag=null
+  if(tap){e.preventDefault();toggleFollow()}
  }
  screen.onpointermove=e=>{
   if(!intro.hidden||!help.hidden||!map.hidden)return
@@ -485,7 +515,13 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
   if(document.pointerLockElement===screen){if(e.pointerType!=='mouse')return;if(performance.now()-captureAt<150&&(Math.abs(e.movementX)>screen.clientWidth*.1||Math.abs(e.movementY)>screen.clientHeight*.1))return;moveSight(e.movementX,e.movementY);return}
   if(drag?.id!==e.pointerId)return
   const x=e.clientX,y=e.clientY
-  if(Math.hypot(x-drag.startX,y-drag.startY)>4)wasDrag=true
+  if(Math.hypot(x-drag.startX,y-drag.startY)>4){
+   wasDrag=true;drag.tapAim=false;
+   if(assistId!==null&&!freelook()){assistId=null;look.release()}
+  }
+  // Hold the tiny displacement only inside a potential touch tap. A real
+  // drag receives its complete accumulated movement, including the first pixels.
+  if(drag.tapAim&&!wasDrag)return
   moveSight(x-drag.x,y-drag.y);drag.x=x;drag.y=y
   // An unlocked pointer is a UI cursor. Moving it to a button never tilts the horizon.
  }
@@ -524,9 +560,7 @@ export function startPassage({parseTrack,greatCircle,GAP,localFile,firstGL,nativ
    }held.add(key)}});return}
   if(key==='KeyF'&&view===screen){act(()=>{
    if(!pilot){escort.click();return}
-   if(assistId!==null){assistId=null;look.release()}
-   else if(flockView)assistId=look.confirm(flockView.slots,rig.camera,lastBearing,screen.clientWidth,screen.clientHeight)
-   redraw()
+   toggleFollow()
   });return}
   if(key==='KeyL'&&!lowKey.hidden&&ms!==end){act(()=>lowKey.click());return}
   if(key==='KeyR'&&view===screen){act(()=>$('resetView').click());return}
