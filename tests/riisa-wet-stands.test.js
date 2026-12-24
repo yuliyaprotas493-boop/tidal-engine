@@ -18,3 +18,19 @@ test('public native wet stands alone, never replacing water, old callers, dry gr
  kind=0;revision++;draw(.016,wind);assert.equal(meshes[0].geometry.instanceCount,0);assert.equal(meshes[1].visible,false);
  U.eyeAGL.value=90;kind=90;revision++;draw(.016,wind);assert.equal(meshes[1].visible,false);
 });
+
+test('sedge coverage follows the original tapered sides; water, dry herbs and measured margins stay opaque',()=>{
+ const meshes=[],U={grainMap:{value:null},origin:{value:new T.Vector2(.555,.833)},heading:{value:new T.Vector2(.7,.7)},scaleUV:{value:new T.Vector2(.00098,.001)},eyeAGL:{value:8.8}};
+ const surface=(g,v,f)=>{const m=new T.Mesh(g,new T.ShaderMaterial({vertexShader:v,fragmentShader:f,side:T.DoubleSide}));meshes.push(m);return m};
+ let root=90,rev=0,fringe=null;const wind={source:'teaching-simulation',windEastMps:2,windNorthMps:-1,monthUTC:10};
+ const update=understory(T,surface,U,false,()=>root,()=>rev,()=>fringe);update(.016,wind);
+ const [dry,sedge]=meshes,edge=sedge.geometry.getAttribute('sedgeEdge'),pos=sedge.geometry.getAttribute('position');
+ assert.equal(edge.count,pos.count);assert.equal(edge.itemSize,4);assert.equal(edge.array.byteLength,1856);
+ assert.ok(edge.array.every(Number.isFinite));assert.equal(sedge.material.forceSinglePass,true);
+ assert.equal(sedge.material.transparent,true);assert.equal(sedge.material.depthTest,true);assert.equal(sedge.material.depthWrite,false);
+ let tips=0;for(let i=0;i<edge.count;i++){const side=edge.getW(i);assert.ok(side===-1||side===0||side===1);
+  if(!side){tips++;assert.equal(Math.hypot(edge.getX(i),edge.getY(i),edge.getZ(i)),0);}}
+ assert.equal(tips,26);assert.equal(dry.material.transparent,false);
+ fringe=()=>true;rev++;update(.016,wind);assert.equal(sedge.visible,false);assert.ok(dry.children.some(m=>m.visible&&!m.material.transparent&&m.geometry.attributes.position.count===27));
+ root=0;rev++;update(.016,wind);assert.equal(sedge.visible,false);assert.equal(dry.geometry.instanceCount,0);
+});
