@@ -2,10 +2,10 @@ import {WindowGrid,decodeB64} from './stream.js';
 import init,{open_atlas} from './tidal_atlas.js';
 const el=id=>document.getElementById(id), canvas=el('view'), status=el('status');
 const qParam=new URLSearchParams(location.search).get('q');
-let lite=qParam==='low'||(!location.search&&innerWidth<750);
+let lite=qParam==='low'||(qParam===null&&innerWidth<750);
 const ultra=qParam==='ultra';
 function qualityLabel(){
- el('quality').href=lite?'?q=high':'?q=low';
+ const qp=new URLSearchParams(location.search);qp.set('q',lite?'high':'low');el('quality').href='?'+qp.toString(); // 只覆写q,保留routes/flock等参数
 el('quality').textContent=lite?'切换精细画质':'切换节能画质';
 }
 qualityLabel();
@@ -520,6 +520,7 @@ el('arrivalNight').onclick=()=>{enterNight();document.activeElement?.blur()};
 el('arrivalRoutes').onclick=()=>{setArrival(false,false);setRoutes(true)}; // 返回地球/路线总览:关抵达面板,打开路线选择面板
 el('arrivalClose').onclick=()=>setArrival(false); // 关闭:留在终点画面自由看,空格或「继续伴飞」可重飞
 el('arrivalBackdrop').onclick=e=>{if(e.target===el('arrivalBackdrop'))setArrival(false)};
+if(new URLSearchParams(location.search).get('routes')==='1')setRoutes(true); // 主站「地球·迁徙路线总览/返回地球」直达:落地自动打开地球总览面板
 function lapse(on){if(on)exitEscort();cycle=on;el('cycle').ariaPressed=String(on);el('cycle').textContent=on?'暂停':'延时';invalidate()}
 function setHour(value){exitEscort();day=value;lapse(false)}
 el('hour').oninput=e=>setHour(+e.target.value);
