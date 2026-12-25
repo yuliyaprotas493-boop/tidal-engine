@@ -39,6 +39,7 @@ function stopFlock(){
  el('wildlife').hidden=true;el('wild').textContent='自由群飞';el('wild').ariaPressed='false'
  chapSync()
  if(coast)glide()
+ escortLabel() // 退出群飞/pose/exitEscort 等全部出口刷新页脚三态;enterEscort/startNight/startWild 其后另调 escortLabel 定最终态,同步无中间帧
 }
 async function showBirds(id){
  const ticket=++serial
@@ -63,7 +64,7 @@ function startWild(chap=0){
  wild={id:el('ecoBird').value,x,z,h:clamp(h,300,1500),yaw,clock:0,steer:0}
  h=targetHeight=wild.h;pitch=-.21
  el('wildlife').hidden=false;el('wild').ariaPressed='true';el('wild').textContent='退出群飞'
- play(true);showBirds(wild.id);chapSync() // 群飞时 hudSync 不跑,章节高亮在此同步
+ play(true);showBirds(wild.id);chapSync();escortLabel() // 群飞时 hudSync 不跑,章节高亮在此同步;页脚刷群飞三态文案(空格暂停/继续群飞+G滑翔),与 fly/ecoText 同口径
 }
 el('wild').onclick=()=>{if(wild){stopFlock();play(false)}else startWild()}
 el('ecoBird').onchange=()=>startWild(chapWild===1&&el('ecoBird').value!=='barnacle-goose'?0:chapWild) // S4换物种保留标注;S1口径绑定白颊黑雁,换走即降级自由群飞(标注/高亮清除),换回不自动恢复S1,须再点S1入口
@@ -98,7 +99,7 @@ function escortLabel(){
  ['cross','low','wide','cloud','reset'].forEach(id=>el(id).title=escort?'伴飞中不可用:点此会退出伴飞,先点「退出伴飞」再用机位预设':'');
  el('wild').disabled=escort; // 伴飞中自由群飞禁用防误点静默退出伴飞(startWild 内含 exitEscort),与机位预设同口径;章节直达走 startWild(1/4) 不经此按钮,群飞中 escort=false「退出群飞」仍可点
  el('wild').title=escort?'伴飞中不可用:点此会退出伴飞,先点「退出伴飞」再进自由群飞':'';
- el('keysHint').textContent=escort?'拖动/A/D 转向 · 双指/滚轮/W/S 调高 · 空格暂停/继续伴飞 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染':'拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染'; // 页脚键位文案随伴飞态切换,非伴飞原文不变
+ el('keysHint').textContent=escort?'拖动/A/D 转向 · 双指/滚轮/W/S 调高 · 空格暂停/继续伴飞 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染':(wild?'拖动画面转向 · 滚轮或双指缩放高度 · A/D 转向 · W/S 升降 · 空格暂停/继续群飞 · G 滑翔 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染':'拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染'); // 页脚键位三态:伴飞/群飞/巡航,群飞空格暂停/继续群飞+G滑翔与空格实际 play(!auto)、fly 按钮、ecoText 同口径,伴飞与巡航原文不变
  el('hour').title=escort?'伴飞中拖动:在示意段内定位(天空/位置/HUD同步),不退出伴飞':'拖动设定示意太阳时';
  el('sun').title=el('dusk').title=el('cycle').title=escort?'伴飞中不可用:时间随航程走,拖示意太阳时滑杆可段内定位':'';
  el('escort').textContent=escort?'退出伴飞':'3104 伴飞';
