@@ -64,6 +64,7 @@ function startWild(chap=0){
  wild={id:el('ecoBird').value,x,z,h:clamp(h,300,1500),yaw,clock:0,steer:0}
  h=targetHeight=wild.h;pitch=-.21
  el('wildlife').hidden=false;el('wild').ariaPressed='true';el('wild').textContent='退出群飞'
+ cycle=false;el('cycle').textContent='延时';el('cycle').setAttribute('aria-pressed','false'); // 群飞时钟行隐藏(freeFlight #clock),延时须随入群飞停,防天空自转无处关;与 enterEscort/startNight 同口径
  play(true);showBirds(wild.id);chapSync();escortLabel() // 群飞时 hudSync 不跑,章节高亮在此同步;页脚刷群飞三态文案(空格暂停/继续群飞+G滑翔),与 fly/ecoText 同口径
 }
 el('wild').onclick=()=>{if(wild){stopFlock();play(false)}else startWild()}
