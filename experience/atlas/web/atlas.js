@@ -103,7 +103,7 @@ function escortLabel(){
  el('sun').title=el('dusk').title=el('cycle').title=escort?'伴飞中不可用:时间随航程走,拖示意太阳时滑杆可段内定位':'';
  el('escort').textContent=escort?'退出伴飞':'3104 伴飞';
  el('escort').setAttribute('aria-pressed',String(escort));
- el('fly').textContent=escort?(escortPaused?'继续伴飞':'暂停伴飞'):(auto?'暂停巡航':'开始巡航');
+ el('fly').textContent=escort?(escortPaused?'继续伴飞':'暂停伴飞'):(wild?(auto?'暂停群飞':'继续群飞'):(auto?'暂停巡航':'开始巡航')); // 群飞中开关声音调 escortLabel 不得把群飞文案误改巡航、与 play() 同口径
  el('fly').setAttribute('aria-pressed',String(escort?!escortPaused:auto));
  subtitleSync(); // 字幕/HUD显隐统一由 hudSync 管(面板开时同隐)
  hudSync();
