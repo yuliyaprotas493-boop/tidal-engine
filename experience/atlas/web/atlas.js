@@ -96,6 +96,8 @@ function escortLabel(){
  el('sun').disabled=el('dusk').disabled=el('cycle').disabled=escort; // 伴飞中时间由航程派生:正午/暮光/延时禁用防误退伴飞,滑杆改段内定位
  ['cross','low','wide','cloud','reset'].forEach(id=>el(id).disabled=escort); // 伴飞中机位预设禁用防误点静默退出伴飞(pose 内含 exitEscort),与正午/暮光/延时同口径
  ['cross','low','wide','cloud','reset'].forEach(id=>el(id).title=escort?'伴飞中不可用:点此会退出伴飞,先点「退出伴飞」再用机位预设':'');
+ el('wild').disabled=escort; // 伴飞中自由群飞禁用防误点静默退出伴飞(startWild 内含 exitEscort),与机位预设同口径;章节直达走 startWild(1/4) 不经此按钮,群飞中 escort=false「退出群飞」仍可点
+ el('wild').title=escort?'伴飞中不可用:点此会退出伴飞,先点「退出伴飞」再进自由群飞':'';
  el('keysHint').textContent=escort?'拖动/A/D 转向 · 双指/滚轮/W/S 调高 · 空格暂停/继续伴飞 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染':'拖动画面转向 · 滚轮或双指缩放高度 · W A S D 飞行 · 空格暂停巡航 · 声音为合成示意音，非真实录音 · 背景音乐：白天欢快曲（Astra 作曲）/ 黄昏夜航归乡曲，均 tsov 编曲渲染'; // 页脚键位文案随伴飞态切换,非伴飞原文不变
  el('hour').title=escort?'伴飞中拖动:在示意段内定位(天空/位置/HUD同步),不退出伴飞':'拖动设定示意太阳时';
  el('sun').title=el('dusk').title=el('cycle').title=escort?'伴飞中不可用:时间随航程走,拖示意太阳时滑杆可段内定位':'';
