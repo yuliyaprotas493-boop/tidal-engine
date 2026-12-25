@@ -73,7 +73,7 @@ button:disabled{opacity:.38;cursor:not-allowed}
 #chap1Tag,#chap4Tag{display:block;margin-top:4px;max-width:min(47em,92vw,100%);color:#efcb94;line-height:1.6;overflow-wrap:anywhere}
 #chap1Tag[hidden],#chap4Tag[hidden]{display:none}
 @media(max-width:740px){#wildlife{font-size:10px;padding:4px}#wildlife button,#wildlife select{padding:4px}}
-.freeFlight nav button:not(:is(#routes,#wild,#fly,#escort,#reset)),.freeFlight footer p{display:none}/*群飞中保留迁徙路线入口:可回章节轨看S1/S4当前章高亮/返回地球总览*/
+.freeFlight nav button:not(:is(#routes,#wild,#fly,#escort,#reset,#sound)),.freeFlight footer p:not(#keysHint){display:none}/*群飞保留迁徙路线入口与声音开关（群飞中音频仍播放，须可随时开关）；页脚仅隐藏非keysHint文案，保留群飞键位提示*/
 .freeFlight #clock{display:none}
 #coast[aria-pressed=true]{background:#e7d5a9;color:#172b2c}
 @media(max-width:740px){.freeFlight #meta{display:none}.freeFlight footer{padding-bottom:12px}}
